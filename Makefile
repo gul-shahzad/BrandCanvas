@@ -1,0 +1,45 @@
+.PHONY: help run format lint test clean install dev
+
+help:
+	@echo "Available commands:"
+	@echo "  make install  - Install dependencies"
+	@echo "  make run      - Run the FastAPI application"
+	@echo "  make dev      - Run the application in development mode with auto-reload"
+	@echo "  make format   - Format code using ruff"
+	@echo "  make lint     - Lint code using ruff"
+	@echo "  make test     - Run tests using pytest"
+	@echo "  make clean    - Remove cache files"
+
+install:
+	uv sync
+
+auth: 
+	gcloud auth login --update-adc 
+
+
+run:
+	uv run uvicorn backend.main:app --host 0.0.0.0 --port 8000
+
+dev:
+	uv run uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000
+
+format:
+	uv run ruff format .
+
+lint:
+	uv run ruff check .
+
+test:
+	uv run pytest -v
+
+
+clean:
+	find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
+	find . -type f -name "*.pyc" -delete
+	find . -type f -name "*.pyo" -delete
+	find . -type f -name "*.pyd" -delete
+	find . -type f -name ".coverage" -delete
+	find . -type d -name "*.egg-info" -exec rm -rf {} + 2>/dev/null || true
+	find . -type d -name "htmlcov" -exec rm -rf {} + 2>/dev/null || true
+	find . -type d -name ".pytest_cache" -exec rm -rf {} + 2>/dev/null || true
+	find . -type d -name ".ruff_cache" -exec rm -rf {} + 2>/dev/null || true
