@@ -1,11 +1,10 @@
-import logging
 import logging.config
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.api.v1 import health, guidelines, campaigns
+from backend.api.v1 import health, guidelines, campaigns, assets
 from backend.core.config import settings
 from backend.core.logging import LOGGING_CONFIG
 
@@ -37,6 +36,7 @@ app.add_middleware(
 app.include_router(health.router, prefix="/api/v1")
 app.include_router(guidelines.router, prefix="/api/v1")
 app.include_router(campaigns.router, prefix="/api/v1")
+app.include_router(assets.router, prefix="/api/v1")
 
 
 @app.get("/")

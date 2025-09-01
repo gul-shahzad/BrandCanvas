@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import type { Asset } from '@/lib/types';
+import { useState, useEffect } from 'react';
+import type { Asset, AssetGroup } from '@/lib/types';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import {
@@ -26,20 +26,54 @@ import {
 import { Separator } from '@/components/ui/separator';
 import { Progress } from '@/components/ui/progress';
 
-const placeholderAssets: Asset[] = [
-  { id: '1', type: 'image', name: 'Summer Campaign Image 1', url: 'https://picsum.photos/seed/1/600/400', thumbnailUrl: 'https://picsum.photos/seed/1/300/200', tags: ['summer', 'beach'], campaign: 'Summer 2024' },
-  { id: '2', type: 'image', name: 'Product Shot - Blue Bottle', url: 'https://picsum.photos/seed/2/600/400', thumbnailUrl: 'https://picsum.photos/seed/2/300/200', tags: ['product', 'blue'], campaign: 'Q3 Products', alignmentScore: { score: 0.85, justification: "The use of the primary blue color is excellent. However, the logo placement is slightly off-center.", guidelineId: '1' } },
-  { id: '3', type: 'image', name: 'Winter Ad', url: 'https://picsum.photos/seed/3/600/400', thumbnailUrl: 'https://picsum.photos/seed/3/300/200', tags: ['winter', 'ad'], campaign: 'Winter 2024' },
-  { id: '4', type: 'image', name: 'Team Photo', url: 'https://picsum.photos/seed/4/600/400', thumbnailUrl: 'https://picsum.photos/seed/4/300/200', tags: ['team', 'corporate'], campaign: 'Internal' },
-  { id: '5', type: 'image', name: 'Social Media Post', url: 'https://picsum.photos/seed/5/600/400', thumbnailUrl: 'https://picsum.photos/seed/5/300/200', tags: ['social', 'instagram'], campaign: 'Summer 2024' },
-  { id: '6', type: 'image', name: 'Logo Variation - Dark', url: 'https://picsum.photos/seed/6/600/400', thumbnailUrl: 'https://picsum.photos/seed/6/300/200', tags: ['logo', 'branding'], campaign: 'Brand Kit', alignmentScore: { score: 0.98, justification: "Perfectly adheres to the color and spacing guidelines for dark backgrounds.", guidelineId: '1' } },
-];
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+
+// Helper function to transform backend data into frontend format
+const transformAssetGroupToAsset = (group: AssetGroup): Asset => {
+  return {
+    id: group.id,
+    versionId: group.active_version.id,
+    name: group.name,
+    url: group.active_version.url,
+    thumbnailUrl: group.active_version.thumbnail_url,
+    // Backend doesn't have tags/campaigns yet, so we use category as a placeholder
+    tags: [group.category],
+    campaign: group.category,
+    // Placeholder for alignment score
+    alignmentScore: undefined,
+  };
+};
 
 export default function AssetsPage() {
-  const [assets, setAssets] = useState<Asset[]>(placeholderAssets);
+  const [assets, setAssets] = useState<Asset[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
   const [filterTag, setFilterTag] = useState('');
   const [filterCampaign, setFilterCampaign] = useState('all');
+
+  useEffect(() => {
+    const fetchAssets = async () => {
+      try {
+        setIsLoading(true);
+        setError(null);
+        const response = await fetch(`${API_URL}/api/v1/assets/groups`);
+        if (!response.ok) {
+          throw new Error('Failed to fetch assets');
+        }
+        const data: AssetGroup[] = await response.json();
+        setAssets(data.map(transformAssetGroupToAsset));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'An unknown error occurred');
+        // In case of error, keep showing empty array instead of placeholders
+        setAssets([]);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    fetchAssets();
+  }, []);
 
   const allCampaigns = ['all', ...Array.from(new Set(assets.map(a => a.campaign)))];
 
@@ -107,30 +141,40 @@ export default function AssetsPage() {
         </CardContent>
       </Card>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-        {filteredAssets.map(asset => (
-          <Card key={asset.id} className="overflow-hidden cursor-pointer hover:shadow-lg transition-shadow group" onClick={() => setSelectedAsset(asset)}>
-            <div className="relative aspect-video">
-              <Image src={asset.thumbnailUrl} alt={asset.name} fill className="object-cover transition-transform group-hover:scale-105" />
-              {asset.alignmentScore && (
-                <div className="absolute top-2 right-2">
-                  <Badge variant={asset.alignmentScore.score > 0.8 ? 'default' : 'destructive'} className={`${asset.alignmentScore.score > 0.8 ? 'bg-green-500' : 'bg-red-500'} text-white`}>
-                    {Math.round(asset.alignmentScore.score * 100)}%
-                  </Badge>
-                </div>
-              )}
-            </div>
-            <div className="p-3">
-              <h3 className="font-semibold truncate">{asset.name}</h3>
-              <div className="flex flex-wrap gap-1 mt-2">
-                {asset.tags.map(tag => (
-                  <Badge key={tag} variant="secondary">{tag}</Badge>
-                ))}
+      {isLoading ? (
+        <div className="text-center py-10">
+          <p>Loading assets...</p>
+        </div>
+      ) : error ? (
+        <div className="text-center py-10 text-red-500">
+          <p>Error: {error}</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+          {filteredAssets.map(asset => (
+            <Card key={asset.id} className="overflow-hidden cursor-pointer hover:shadow-lg transition-shadow group" onClick={() => setSelectedAsset(asset)}>
+              <div className="relative aspect-video">
+                <Image src={asset.thumbnailUrl} alt={asset.name} fill className="object-cover transition-transform group-hover:scale-105" />
+                {asset.alignmentScore && (
+                  <div className="absolute top-2 right-2">
+                    <Badge variant={asset.alignmentScore.score > 0.8 ? 'default' : 'destructive'} className={`${asset.alignmentScore.score > 0.8 ? 'bg-green-500' : 'bg-red-500'} text-white`}>
+                      {Math.round(asset.alignmentScore.score * 100)}%
+                    </Badge>
+                  </div>
+                )}
               </div>
-            </div>
-          </Card>
-        ))}
-      </div>
+              <div className="p-3">
+                <h3 className="font-semibold truncate">{asset.name}</h3>
+                <div className="flex flex-wrap gap-1 mt-2">
+                  {asset.tags.map(tag => (
+                    <Badge key={tag} variant="secondary">{tag}</Badge>
+                  ))}
+                </div>
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
 
       {selectedAsset && (
         <Dialog open={!!selectedAsset} onOpenChange={(open) => !open && setSelectedAsset(null)}>

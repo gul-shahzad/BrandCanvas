@@ -17,7 +17,7 @@ class Settings(BaseSettings):
   DEBUG: bool = Field(default=False, validation_alias="DEBUG")
 
   ALLOWED_ORIGINS: list[str] = Field(
-    default=["http://localhost:3000", "http://localhost:8000"],
+    default=["http://localhost:3000", "http://localhost:8000", "http://localhost:9002"],
     validation_alias="ALLOWED_ORIGINS",
   )
 
@@ -25,6 +25,10 @@ class Settings(BaseSettings):
 
   HOST: str = Field(default="0.0.0.0", validation_alias="HOST")
   PORT: int = Field(default=8000, validation_alias="PORT")
+
+  GCS_BUCKET_NAME: str = Field(
+    default="emea-north-fsa-brand-aligner-assets", validation_alias="GCS_BUCKET_NAME"
+  )
 
 
 settings = Settings()
