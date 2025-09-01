@@ -24,6 +24,250 @@ A web app Marketers can use to create media content (image and video) using Goog
 - Users can view all Campaigns in an Campaign page. Selecting a campaign allows users to see all assets associated with the Campaign and create an alignment report for the Campaign which runs against all assets and produce both per-asset scores and an aggregate, average score. 
 - Assets with low alignment score should have a "re-generate using AI" button that will prompt the corresponding media model (image, video) to regenerate it. 
 
+## Design
+## **1\. System Overview**
+
+**Brand Aligner** is a GenAI-powered platform designed to help marketing teams create, manage, and assess creative assets against brand guidelines. The system is composed of four primary components: **Assets**, **Guidelines**, **Campaigns**, and **Reports**.
+
+The core workflow is as follows:
+
+1. A user defines **Guidelines** by uploading documents and refining AI-extracted criteria.  
+2. Users create **Assets** (images, text, videos) using generative AI.  
+3. A **Campaign** is created, associating specific Assets with relevant Guidelines.  
+4. An evaluation is triggered, generating a **Report** that scores each asset's brand alignment.  
+5. Users can then edit assets based on the report feedback, creating new asset versions, and re-run the evaluation.  
+6. Campaign can be submitted for review by peers / management 
+
+---
+
+## **2\. Core Components & Data Models**
+
+Below are the JSON payloads for the primary resources.
+
+### **2.1 Asset**
+
+To handle asset editing and versioning, an **Asset** is split into two related objects: AssetGroup and AssetVersion. The AssetGroup is the parent container for a single creative concept, while AssetVersion represents each specific iteration of that creative.
+
+#### **AssetGroup**
+
+A container for all versions of a single asset.
+
+JSON
+
+```
+
+{
+  "asset_group_id": "asset_grp_1a2b3c",
+  "name": "Summer Sale Banner",
+  "creator_alias": "marketing_team_1",
+  "category": "LINKEDIN_POST", // Enum: IMAGE, VIDEO, TEXT, BLOG_POST, EMAIL
+  "created_at": "2025-09-15T10:00:00Z",
+  "active_version_id": "asset_ver_xyz987" // Points to the current active version
+}
+
+```
+
+#### **AssetVersion**
+
+A specific instance of an asset. Editing an asset creates a new AssetVersion.
+
+JSON
+
+```
+
+{
+  "asset_version_id": "asset_ver_xyz987",
+  "asset_group_id": "asset_grp_1a2b3c",
+  "version_number": 2,
+  "status": "ACTIVE", // Enum: ACTIVE, ARCHIVED
+  "description": "Second iteration with adjusted logo placement.",
+  "asset_uri": "https://storage.googleapis.com/brand-aligner/summer_banner_v2.png",
+  "thumbnail_uri": "https://storage.googleapis.com/brand-aligner/summer_banner_v2_thumb.png",
+  "asset_format": "PNG", // e.g., PNG, MP4, TXT
+  "created_at": "2025-09-16T14:30:00Z",
+  "source_prompt": "A bright and sunny beach scene with our new product. Logo in top right. Version with more vibrant colors."
+}
+
+```
+
+---
+
+### **2.2 Guideline**
+
+Defines the rules and criteria for brand alignment. Guidelines are versioned to track changes over time.
+
+JSON
+
+```
+
+{
+  "guideline_id": "guide_4d5e6f",
+  "guideline_version_id": "guide_ver_7g8h9i", // Active version of the guideline
+  "name": "Core Visual Identity Guide 2025",
+  "description": "Guidelines for all external marketing visuals.",
+  "pdf_uri": "https://storage.googleapis.com/brand-aligner/guides/visual_identity_2025.pdf",
+  "applicable_categories": ["IMAGE", "VIDEO", "LINKEDIN_POST"],
+  "created_at": "2025-09-10T09:00:00Z",
+  "criteria": [
+    {
+      "criterion_id": "crit_logo_usage",
+      "name": "Logo Usage",
+      "description": "Ensures the official logo is used correctly without alterations.",
+      "evaluation_prompt": "Analyze the image for the presence of the official company logo. Verify it is not stretched, recolored, or obscured. The logo must maintain a clear space of at least 10% of the asset's width from the edges.",
+      "severity": "BLOCKER" // Enum: BLOCKER, WARNING
+    },
+    {
+      "criterion_id": "crit_color_palette",
+      "name": "Color Palette",
+      "description": "Verifies that assets use the approved brand color palette.",
+      "evaluation_prompt": "Identify the dominant colors in the asset. Do they primarily belong to the approved brand palette (primary: #0A2342, secondary: #FFFFFF, accent: #2CA58D)?",
+      "severity": "WARNING"
+    }
+  ]
+}
+
+```
+
+---
+
+### **2.3 Campaign**
+
+A campaign links specific asset versions to guideline versions for evaluation.
+
+JSON
+
+```
+
+{
+  "campaign_id": "camp_j1k2l3",
+  "name": "Q4 Holiday Push",
+  "creator_alias": "social_media_manager",
+  "status": "PENDING_APPROVAL", // Enum: DRAFT, PENDING_APPROVAL, APPROVED, REJECTED
+  "created_at": "2025-09-20T11:00:00Z",
+  "updated_at": "2025-09-21T15:00:00Z",
+  "latest_report_id": "report_m4n5o6",
+  "assets_config": [
+    {
+      "asset_version_id": "asset_ver_xyz987",
+      "guideline_version_ids": ["guide_ver_7g8h9i", "guide_ver_1a2b3c"]
+    },
+    {
+      "asset_version_id": "asset_ver_abc123",
+      "guideline_version_ids": ["guide_ver_7g8h9i"]
+    }
+  ]
+}
+
+```
+
+---
+
+### **2.4 Report**
+
+Contains the results of a campaign evaluation. It's immutable and linked to the specific asset\_version\_ids and guideline\_version\_ids used at the time of the run.
+
+JSON
+
+```
+
+{
+  "report_id": "report_m4n5o6",
+  "campaign_id": "camp_j1k2l3",
+  "created_at": "2025-09-21T15:00:00Z",
+  "summary_analytics": {
+    "overall_alignment_score": 82.5,
+    "total_assets": 15,
+    "assets_with_blockers": 2,
+    "assets_with_warnings": 5
+  },
+  "asset_evaluations": [
+    {
+      "asset_version_id": "asset_ver_xyz987",
+      "alignment_score": 75.0,
+      "status": "WARNING", // Enum: PASSED, WARNING, BLOCKED
+      "summary_feedback": "Asset has minor color palette deviations. Logo usage is correct.",
+      "criterion_results": [
+        {
+          "criterion_id": "crit_logo_usage",
+          "guideline_version_id": "guide_ver_7g8h9i",
+          "score": 100,
+          "status": "PASSED",
+          "feedback": "Official logo is correctly placed and clear."
+        },
+        {
+          "criterion_id": "crit_color_palette",
+          "guideline_version_id": "guide_ver_7g8h9i",
+          "score": 50,
+          "status": "WARNING",
+          "feedback": "The background color #87CEEB is not part of the approved secondary or accent palettes."
+        }
+      ]
+    }
+  ]
+}
+
+```
+
+---
+
+## **3\. API Endpoints**
+
+The API follows RESTful conventions.
+
+### **Asset Management**
+
+* POST /v1/assets/generate: Creates a new AssetGroup and its first AssetVersion.  
+  * **Body**: { "name": "...", "category": "...", "prompt": "..." }  
+* POST /v1/assets/groups/{asset\_group\_id}/versions: Creates a new AssetVersion for an existing asset (the "Edit" flow).  
+  * **Body**: { "source\_prompt": "...", "source\_version\_id": "asset\_ver\_..." }  
+* GET /v1/assets/groups: Lists all AssetGroups with their active versions.  
+* GET /v1/assets/groups/{asset\_group\_id}/versions: Lists all AssetVersions for a given group.
+
+### **Guideline Management**
+
+* POST /v1/guidelines: Creates a new Guideline from a PDF upload. The backend AI service will parse it and return a draft guideline with extracted criteria.  
+* PUT /v1/guidelines/{guideline\_id}: Updates a guideline, creating a new guideline\_version. The body contains the full Guideline object with edits.  
+* GET /v1/guidelines: Lists all available guidelines.
+
+### **Campaign & Report Management**
+
+* POST /v1/campaigns: Creates a new campaign in DRAFT status.  
+  * **Body**: { "name": "...", "assets\_config": \[...\] }  
+* PUT /v1/campaigns/{campaign\_id}: Updates a campaign (e.g., add/remove assets).  
+* POST /v1/campaigns/{campaign\_id}/evaluate: Triggers the AI evaluation. This is an asynchronous call that creates a Report object.  
+  * Returns a report\_id that can be polled for status.  
+* GET /v1/reports/{report\_id}: Retrieves the evaluation report.  
+* POST /v1/campaigns/{campaign\_id}/submit: Submits a campaign for approval. Changes status to PENDING\_APPROVAL.
+
+---
+
+## **4\. Key Architectural Flows**
+
+### **Flow 1: New Campaign Evaluation**
+
+1. **User Creates Campaign**: Frontend sends POST /v1/campaigns with a name and an assets\_config array, mapping asset\_version\_ids to guideline\_version\_ids.  
+2. **User Runs Evaluation**: Frontend sends POST /v1/campaigns/{id}/evaluate.  
+3. **Backend Process**:  
+   * The API validates the request and queues an evaluation job.  
+   * A new Report object is created with a PROCESSING status.  
+   * For each asset in assets\_config, the evaluation service fetches the asset data and the specified guideline criteria.  
+   * The GenAI model is called with the asset and the evaluation\_prompt for each criterion.  
+   * Results are collected, scores are calculated, and the Report object is updated with the final data and a COMPLETED status.  
+4. **User Views Report**: Frontend polls and then retrieves the final results via GET /v1/reports/{report\_id}.
+
+### **Flow 2: Editing an Asset from a Report**
+
+1. **User Clicks "Edit"**: In the report view, the user decides to edit an asset (asset\_version\_id: asset\_ver\_xyz987).  
+2. **Frontend Action**: The frontend initiates the asset creation flow but passes the original asset's data and the AI feedback as context.  
+3. **User Creates New Version**: The user modifies the prompt (e.g., "Change the background to an approved brand color") and submits. The frontend sends POST /v1/assets/groups/{asset\_group\_id}/versions with the new prompt.  
+4. **Backend Process**:  
+   * A new AssetVersion (asset\_ver\_new456) is created with version\_number incremented and status: ACTIVE.  
+   * The previous version (asset\_ver\_xyz987) has its status changed to ARCHIVED.  
+   * The AssetGroup's active\_version\_id is updated to asset\_ver\_new456.  
+5. **Campaign Update**: The user updates the campaign to use the new version. The frontend sends PUT /v1/campaigns/{id} with the updated assets\_config reflecting the new asset\_version\_id.  
+6. **Re-evaluation**: The user can now re-run the campaign evaluation to get an updated report.
+
+
 
 ## Getting Started
 To contribute to the project, use GCP project ID `brand-aligner-2` (in vdantas@ Argolis org - you will need a user).

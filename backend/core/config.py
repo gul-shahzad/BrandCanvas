@@ -9,7 +9,8 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    PROJECT_NAME: str = "Brand Aligner API"
+    PROJECT_ID: str = "brand-aligner-2"
+    LOCATION: str = "europe-west1"
     VERSION: str = "0.1.0"
     API_V1_STR: str = "/api/v1"
 

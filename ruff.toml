@@ -9,6 +9,8 @@ select = [
     "UP",  # pyupgrade
 ]
 ignore = []
+exclude = ["notebooks/*"]
+
 
 
 fixable = ["ALL"]
