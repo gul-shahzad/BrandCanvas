@@ -15,23 +15,23 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info("Starting up FastAPI application")
-    yield
-    logger.info("Shutting down FastAPI application")
+  logger.info("Starting up FastAPI application")
+  yield
+  logger.info("Shutting down FastAPI application")
 
 
 app = FastAPI(
-    title=settings.PROJECT_ID,
-    version=settings.VERSION,
-    lifespan=lifespan,
+  title=settings.PROJECT_ID,
+  version=settings.VERSION,
+  lifespan=lifespan,
 )
 
 app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.ALLOWED_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+  CORSMiddleware,
+  allow_origins=settings.ALLOWED_ORIGINS,
+  allow_credentials=True,
+  allow_methods=["*"],
+  allow_headers=["*"],
 )
 
 app.include_router(health.router, prefix="/api/v1")
@@ -41,5 +41,5 @@ app.include_router(campaigns.router, prefix="/api/v1")
 
 @app.get("/")
 async def root() -> dict[str, str]:
-    logger.info("Root endpoint accessed")
-    return {"message": "Welcome to Brand Aligner API"}
+  logger.info("Root endpoint accessed")
+  return {"message": "Welcome to Brand Aligner API"}

@@ -3,28 +3,28 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(
-        env_file=".env",
-        env_ignore_empty=True,
-        extra="ignore",
-    )
+  model_config = SettingsConfigDict(
+    env_file=".env",
+    env_ignore_empty=True,
+    extra="ignore",
+  )
 
-    PROJECT_ID: str = "brand-aligner-2"
-    LOCATION: str = "europe-west1"
-    VERSION: str = "0.1.0"
-    API_V1_STR: str = "/api/v1"
+  PROJECT_ID: str = "brand-aligner-2"
+  LOCATION: str = "europe-west1"
+  VERSION: str = "0.1.0"
+  API_V1_STR: str = "/api/v1"
 
-    DEBUG: bool = Field(default=False, validation_alias="DEBUG")
+  DEBUG: bool = Field(default=False, validation_alias="DEBUG")
 
-    ALLOWED_ORIGINS: list[str] = Field(
-        default=["http://localhost:3000", "http://localhost:8000"],
-        validation_alias="ALLOWED_ORIGINS",
-    )
+  ALLOWED_ORIGINS: list[str] = Field(
+    default=["http://localhost:3000", "http://localhost:8000"],
+    validation_alias="ALLOWED_ORIGINS",
+  )
 
-    LOG_LEVEL: str = Field(default="INFO", validation_alias="LOG_LEVEL")
+  LOG_LEVEL: str = Field(default="INFO", validation_alias="LOG_LEVEL")
 
-    HOST: str = Field(default="0.0.0.0", validation_alias="HOST")
-    PORT: int = Field(default=8000, validation_alias="PORT")
+  HOST: str = Field(default="0.0.0.0", validation_alias="HOST")
+  PORT: int = Field(default=8000, validation_alias="PORT")
 
 
 settings = Settings()
