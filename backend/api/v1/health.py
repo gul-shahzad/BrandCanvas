@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, status
@@ -21,7 +21,7 @@ async def health_check() -> dict[str, Any]:
     logger.info("Health check endpoint accessed")
     return {
         "status": "healthy",
-        "timestamp": datetime.utcnow().isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "service": "Brand Aligner API",
     }
 
