@@ -1,0 +1,285 @@
+'use client';
+
+import {useState} from 'react';
+import {Button} from '@/components/ui/button';
+import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
+import {Textarea} from '@/components/ui/textarea';
+import {Label} from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import Image from 'next/image';
+import {Sparkles, Wand2, Plus, CornerDownLeft, Palette, Video, FileText} from 'lucide-react';
+import {Input} from '@/components/ui/input';
+import {Tabs, TabsContent, TabsList, TabsTrigger} from '@/components/ui/tabs';
+import {
+  generateImageFromTextPrompt,
+  refineGeneratedImage,
+  checkVideoGenerationStatus,
+  generateVideoFromTextPrompt,
+} from '@/ai/actions';
+import {useToast} from '@/hooks/use-toast';
+import {usePolling} from '@/hooks/use-polling';
+import type {Guideline} from '@/lib/types';
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+
+const placeholderGuidelines: Guideline[] = [
+  {id: '1', name: 'Primary Brand Guidelines', categories: ['core', 'marketing'], content: 'Our main colors are #4285F4 (blue) and #E3F2FD (light blue). Logo should always have 24px padding...', summary: 'Core color and logo usage rules.', keywords: ['color', 'logo', 'spacing']},
+  {id: '2', name: 'Social Media Kit', categories: ['social', 'linkedin', 'tiktok'], content: 'For TikTok videos, use upbeat music and fast cuts. For LinkedIn, maintain a professional tone.', summary: 'Guidelines for social media platforms.', keywords: ['tiktok', 'linkedin', 'tone', 'video']},
+];
+
+export default function GeneratePage() {
+  const [generationType, setGenerationType] = useState('image');
+  const [prompt, setPrompt] = useState('');
+  const [aspectRatio, setAspectRatio] = useState('1:1');
+  const [generatedImage, setGeneratedImage] = useState<string | null>(null);
+  const [generatedVideo, setGeneratedVideo] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isPolling, setIsPolling] = useState(false);
+  const [refinementPrompt, setRefinementPrompt] = useState('');
+  const [selectedGuidelines, setSelectedGuidelines] = useState<Set<string>>(new Set());
+  const {toast} = useToast();
+
+  const {startPolling, stopPolling} = usePolling(async (operationName: string) => {
+    try {
+      const status = await checkVideoGenerationStatus({operationName});
+      if (status.done) {
+        stopPolling();
+        setIsLoading(false);
+        setIsPolling(false);
+        if (status.error) {
+          toast({variant: 'destructive', title: 'Video Generation Failed', description: status.error});
+        } else if (status.videoUri) {
+          setGeneratedVideo(status.videoUri);
+        }
+      }
+    } catch (error) {
+      stopPolling();
+      setIsLoading(false);
+      setIsPolling(false);
+      toast({variant: 'destructive', title: 'Error', description: 'Failed to check video status.'});
+    }
+  });
+
+  const handleGuidelineToggle = (guidelineId: string) => {
+    setSelectedGuidelines(prev => {
+      const newSet = new Set(prev);
+      if (newSet.has(guidelineId)) {
+        newSet.delete(guidelineId);
+      } else {
+        newSet.add(guidelineId);
+      }
+      return newSet;
+    });
+  };
+
+  const getCombinedPrompt = () => {
+    if (selectedGuidelines.size === 0) {
+      return prompt;
+    }
+    const selected = placeholderGuidelines.filter(g => selectedGuidelines.has(g.id));
+    const guidelinesText = selected.map(g => `GUIDELINE: ${g.name}\nCONTENT: ${g.content}`).join('\n\n');
+    return `Using the following brand guidelines, please generate a creation based on the user's prompt.\n\n${guidelinesText}\n\nPROMPT: ${prompt}`;
+  };
+
+  const handleGenerate = async () => {
+    if (!prompt) return;
+    setIsLoading(true);
+    setGeneratedImage(null);
+    setGeneratedVideo(null);
+    const fullPrompt = getCombinedPrompt();
+
+    try {
+      if (generationType === 'image') {
+        const result = await generateImageFromTextPrompt({prompt: fullPrompt});
+        setGeneratedImage(result.image);
+      } else {
+        setIsPolling(true);
+        const result = await generateVideoFromTextPrompt({prompt: fullPrompt, aspectRatio});
+        startPolling(result.operationName);
+      }
+    } catch (error: any) {
+      toast({variant: 'destructive', title: 'Generation Failed', description: error.message});
+    } finally {
+      if (generationType === 'image') {
+        setIsLoading(false);
+      }
+    }
+  };
+
+  const handleRefine = async () => {
+    if (!refinementPrompt || !generatedImage) return;
+    setIsLoading(true);
+    try {
+      const result = await refineGeneratedImage({imageUri: generatedImage, prompt: refinementPrompt});
+      setGeneratedImage(result.refinedImageUri);
+      setRefinementPrompt('');
+    } catch (error: any) {
+      toast({variant: 'destructive', title: 'Refinement Failed', description: error.message});
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleStartOver = () => {
+    setGeneratedImage(null);
+    setGeneratedVideo(null);
+    setPrompt('');
+    setRefinementPrompt('');
+    stopPolling();
+  };
+
+  const currentResult = generationType === 'image' ? generatedImage : generatedVideo;
+  const showRefine = generationType === 'image' && currentResult;
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-3xl font-bold font-headline tracking-tight">AI Content Generation</h1>
+          <p className="text-muted-foreground">Create stunning, on-brand visuals from a simple text prompt.</p>
+        </div>
+        <Card>
+          <CardHeader>
+            <Tabs value={generationType} onValueChange={setGenerationType} className="w-full">
+              <TabsList className="grid w-full grid-cols-2">
+                <TabsTrigger value="image"><Palette className="mr-2 h-4 w-4" />Image</TabsTrigger>
+                <TabsTrigger value="video"><Video className="mr-2 h-4 w-4" />Video</TabsTrigger>
+              </TabsList>
+            </Tabs>
+          </CardHeader>
+          <CardContent className="p-6 pt-2 space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="prompt">Your Prompt</Label>
+              <Textarea
+                id="prompt"
+                placeholder="e.g., A minimalist product shot of a blue bottle on a white background, with a single water droplet."
+                className="min-h-[120px]"
+                value={prompt}
+                onChange={e => setPrompt(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label>Brand Guidelines (Optional)</Label>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" className="w-full justify-start font-normal">
+                    <FileText className="mr-2 h-4 w-4" />
+                    {selectedGuidelines.size > 0 ? `${selectedGuidelines.size} guidelines selected` : 'Select guidelines...'}
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent className="w-[--radix-dropdown-menu-trigger-width]">
+                  <DropdownMenuLabel>Apply Guidelines</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  {placeholderGuidelines.map(g => (
+                    <DropdownMenuCheckboxItem key={g.id} checked={selectedGuidelines.has(g.id)} onCheckedChange={() => handleGuidelineToggle(g.id)}>
+                      {g.name}
+                    </DropdownMenuCheckboxItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label>Aspect Ratio</Label>
+                <Select value={aspectRatio} onValueChange={setAspectRatio}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="1:1">1:1 (Square)</SelectItem>
+                    <SelectItem value="16:9">16:9 (Widescreen)</SelectItem>
+                    <SelectItem value="9:16">9:16 (Vertical)</SelectItem>
+                    <SelectItem value="4:3">4:3 (Standard)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>Resolution / Duration</Label>
+                {generationType === 'image' ? (
+                  <Select defaultValue="1024">
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="1024">1024x1024</SelectItem>
+                      <SelectItem value="2048">2048x2048</SelectItem>
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Select defaultValue="5">
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="5">5 Seconds</SelectItem>
+                      <SelectItem value="8">8 Seconds</SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
+              </div>
+            </div>
+            <Button size="lg" className="w-full" onClick={handleGenerate} disabled={isLoading || !prompt}>
+              <Sparkles className="mr-2 h-5 w-5" />
+              {isLoading ? (isPolling ? 'Generating video...' : 'Generating image...') : `Generate ${generationType}`}
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="sticky top-24">
+        <Card className="h-[70vh] flex flex-col">
+          <CardContent className="p-6 flex-1 flex flex-col items-center justify-center bg-muted/20 rounded-t-lg">
+            {isLoading && (
+              <div className="flex flex-col items-center gap-4 text-muted-foreground">
+                <Sparkles className="h-16 w-16 animate-pulse text-primary" />
+                <p className="font-semibold">{isPolling ? 'Processing video, this may take a minute...' : 'Generating your masterpiece...'}</p>
+              </div>
+            )}
+            {!isLoading && generatedImage && (
+              <div className="relative w-full h-full">
+                <Image src={generatedImage} alt={prompt} fill className="object-contain rounded-md" />
+              </div>
+            )}
+            {!isLoading && generatedVideo && (
+              <div className="relative w-full h-full">
+                <video src={generatedVideo} controls autoPlay loop className="w-full h-full object-contain rounded-md" />
+              </div>
+            )}
+            {!isLoading && !currentResult && (
+              <div className="text-center text-muted-foreground">
+                <Palette className="mx-auto h-16 w-16 mb-4" />
+                <p className="font-semibold">Your generated content will appear here.</p>
+              </div>
+            )}
+          </CardContent>
+          {currentResult && !isLoading && (
+            <div className="border-t p-4 space-y-3">
+              {showRefine && (
+                <div className="flex gap-2">
+                  <Input
+                    placeholder="Refine with another prompt... (e.g., 'make it more vibrant')"
+                    value={refinementPrompt}
+                    onChange={e => setRefinementPrompt(e.target.value)}
+                  />
+                  <Button onClick={handleRefine} disabled={!refinementPrompt}><Wand2 className="h-4 w-4" /></Button>
+                </div>
+              )}
+              <div className="flex gap-2">
+                <Button variant="outline" className="w-full" onClick={handleStartOver}><CornerDownLeft className="mr-2 h-4 w-4" /> Start Over</Button>
+                <Button className="w-full"><Plus className="mr-2 h-4 w-4" /> Add to Assets</Button>
+              </div>
+            </div>
+          )}
+        </Card>
+      </div>
+    </div>
+  );
+}
