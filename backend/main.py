@@ -21,7 +21,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title=settings.PROJECT_NAME,
+    title=settings.PROJECT_ID,
     version=settings.VERSION,
     lifespan=lifespan,
 )
