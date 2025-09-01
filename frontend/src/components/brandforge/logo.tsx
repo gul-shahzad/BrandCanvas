@@ -1,5 +1,6 @@
 import Link from 'next/link';
-import { BrandForgeIcon } from '@/components/icons';
+import Image from 'next/image';
+import mainLogo from './brandforge_logo.png';
 
 export function Logo() {
   return (
@@ -8,7 +9,7 @@ export function Logo() {
       className="flex items-center gap-2"
       aria-label="BrandForge Home"
     >
-      <BrandForgeIcon className="h-8 w-8 text-primary" />
+      <Image src={mainLogo} alt="BrandForge Logo" width={48} height={48} />
       <span className="text-xl font-bold font-headline">BrandForge</span>
     </Link>
   );
