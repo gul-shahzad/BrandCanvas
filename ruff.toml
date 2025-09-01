@@ -13,8 +13,6 @@ select = [
 ignore = []
 exclude = ["notebooks/*"]
 
-
-
 fixable = ["ALL"]
 unfixable = []
 
