@@ -8,6 +8,7 @@ dependencies = [
     "fastapi>=0.116.1",
     "google-cloud-aiplatform[evaluation,agent_engines,adk]>=1.111.0",
     "google-cloud-storage>=2.19.0",
+    "google-api-core>=2.25.1",
     "google-genai>=1.32.0",
     "google-adk>=1.13.0",
     "pillow>=11.3.0",

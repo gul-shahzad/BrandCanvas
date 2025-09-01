@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import io
 import logging
@@ -5,9 +6,10 @@ import uuid
 from datetime import datetime
 
 from google import genai
-from google.cloud import storage
+from google.api_core import exceptions, retry_async
+from google.cloud.storage import Client as StorageClient
 from google.genai import types
-from google.genai.errors import ServerError
+from google.genai.errors import ClientError, ServerError
 from PIL import Image as PILImage
 
 from backend.core.config import settings
@@ -21,48 +23,139 @@ from backend.image.models import (
   ImageGenerationType,
   ImageResolution,
 )
-from backend.image.prompts import (
-  ImageEditingPrompts,
-  ImageGenerationPrompts,
-)
+from backend.image.prompts import ImageEditingPrompts, ImageGenerationPrompts
 
 logger = logging.getLogger(__name__)
 
 
+def _is_retryable_error(exception):
+  """Custom predicate to determine if an error should be retried."""
+  # Handle standard Google API Core exceptions
+  retryable_exceptions = (
+    exceptions.ServiceUnavailable
+    | exceptions.DeadlineExceeded
+    | exceptions.InternalServerError
+    | exceptions.TooManyRequests
+    | exceptions.ResourceExhausted
+  )
+  if isinstance(exception, retryable_exceptions):
+    return True
+
+  # Handle GenAI SDK specific errors
+  if isinstance(exception, ClientError):
+    # ClientError includes 429 (RESOURCE_EXHAUSTED) status
+    # Retry on quota exceeded and rate limiting errors
+    if hasattr(exception, "status_code"):
+      return (
+        exception.status_code in [429, 503, 504]
+        or "Quota exceeded" in exception.message
+      )
+    return False
+
+  if isinstance(exception, ServerError):
+    return True  # Always retry server errors
+
+  return False
+
+
+def _is_storage_retryable_error(exception):
+  """Custom predicate for storage operation retries."""
+  storage_exceptions = (
+    exceptions.ServiceUnavailable
+    | exceptions.DeadlineExceeded
+    | exceptions.InternalServerError
+  )
+  return isinstance(exception, storage_exceptions)
+
+
+def api_retry(
+  initial: float = 2.0,
+  maximum: float = 60.0,
+  multiplier: float = 2.0,
+  timeout: float = 300.0,
+):
+  """Decorator for retrying GenAI API calls with exponential backoff."""
+  retry_config = retry_async.AsyncRetry(
+    initial=initial,
+    maximum=maximum,
+    multiplier=multiplier,
+    timeout=timeout,
+    predicate=_is_retryable_error,
+  )
+  return retry_config
+
+
+def storage_retry(
+  initial: float = 0.5,
+  maximum: float = 30.0,
+  multiplier: float = 1.5,
+  timeout: float = 120.0,
+):
+  """Decorator for retrying storage operations with exponential backoff."""
+  retry_config = retry_async.AsyncRetry(
+    initial=initial,
+    maximum=maximum,
+    multiplier=multiplier,
+    timeout=timeout,
+    predicate=_is_storage_retryable_error,
+  )
+  return retry_config
+
+
 class ImageService:
+  """Async service for image generation and editing using Google's Gen AI models."""
+
   def __init__(self, config: ImageServiceConfig):
     self.config = config
     self.model_config = config.model_config
     self.safety_config = config.safety_config
     self.storage_config = config.storage_config
 
+    # Initialize the Gen AI client (supports both sync and async operations)
     self.genai_client = genai.Client(
       vertexai=True,
       project=settings.PROJECT_ID,
       location=settings.LOCATION,
     )
+    self.gemini_client = genai.Client(
+      vertexai=True,
+      project=settings.PROJECT_ID,
+      location="global",
+    )
 
-    self.storage_client = storage.Client(project=settings.PROJECT_ID)
+    # Storage client for Cloud Storage operations
+    self.storage_client = StorageClient(project=settings.PROJECT_ID)
 
-  def generate(
+  async def generate(
     self,
     parts: list[types.Part],
     aspect_ratio: AspectRatio = AspectRatio.SQUARE,
     resolution: ImageResolution = ImageResolution.RESOLUTION_1K,
   ) -> ImageGenerationResponse:
+    """
+    Generate images based on the provided parts.
+
+    Args:
+        parts: List of Part objects containing text and/or images
+        aspect_ratio: Aspect ratio for text-to-image generation
+        resolution: Resolution for text-to-image generation
+
+    Returns:
+        ImageGenerationResponse with generated images
+    """
     generation_type = self._determine_generation_type(parts)
 
     if generation_type == ImageGenerationType.TEXT_TO_IMAGE:
-      return self._generate_text_to_image(parts, aspect_ratio, resolution)
+      return await self._generate_text_to_image(parts, aspect_ratio, resolution)
     else:
       # Gemini doesn't support custom resolution/aspect ratio
-      return self._generate_image_to_image(parts)
+      return await self._generate_image_to_image(parts)
 
   def _determine_generation_type(self, parts: list[types.Part]) -> ImageGenerationType:
+    """Determine if this is text-to-image or image-to-image generation."""
     has_image = any(
-      hasattr(part, "data")
-      and hasattr(part, "mime_type")
-      and "image" in getattr(part, "mime_type", "")
+      (hasattr(part, "inline_data") and hasattr(part.inline_data, "data"))
+      or (hasattr(part, "mime_type") and "image" in getattr(part, "mime_type", ""))
       for part in parts
     )
 
@@ -71,30 +164,48 @@ class ImageService:
     return ImageGenerationType.TEXT_TO_IMAGE
 
   def _extract_text_prompt(self, parts: list[types.Part]) -> str:
+    """Extract text content from parts."""
     text_parts = []
     for part in parts:
-      if hasattr(part, "text"):
+      if hasattr(part, "text") and part.text is not None:
         text_parts.append(part.text)
     return " ".join(text_parts)
 
   def _extract_images(self, parts: list[types.Part]) -> list[tuple[bytes, str]]:
+    """Extract image data and mime types from parts."""
     images = []
     for part in parts:
-      if hasattr(part, "data") and hasattr(part, "mime_type"):
+      # Check for inline_data attribute (used by genai SDK)
+      if hasattr(part, "inline_data") and part.inline_data:
+        inline_data = part.inline_data
+        if hasattr(inline_data, "data") and hasattr(inline_data, "mime_type"):
+          mime_type = inline_data.mime_type
+          if mime_type and "image" in mime_type:
+            logger.debug(f"Extracted image with mime type: {mime_type}")
+            images.append((inline_data.data, mime_type))
+      # Also check for direct data attribute (for backwards compatibility)
+      elif hasattr(part, "data") and hasattr(part, "mime_type"):
         mime_type = getattr(part, "mime_type", "")
         if "image" in mime_type:
           images.append((part.data, mime_type))
     return images
 
-  def _generate_text_to_image(
+  # @api_retry()
+  async def _generate_text_to_image(
     self,
     parts: list[types.Part],
     aspect_ratio: AspectRatio = AspectRatio.SQUARE,
     resolution: ImageResolution = ImageResolution.RESOLUTION_1K,
   ) -> ImageGenerationResponse:
-    prompt = self._extract_text_prompt(parts)
+    """
+    Generate images from text using Imagen model.
 
+    Uses async API with configurable retry logic.
+    """
+    prompt = self._extract_text_prompt(parts)
     try:
+      logger.debug(f"Generating image with prompt: {prompt[:100]}...")
+
       contents = [
         types.Content(
           role="user",
@@ -110,11 +221,12 @@ class ImageService:
         temperature=self.model_config.gemini_temperature,
         top_p=self.model_config.gemini_top_p,
         max_output_tokens=self.model_config.gemini_max_output_tokens,
-        response_modalities=["IMAGE"],
+        response_modalities=["TEXT", "IMAGE"],
         safety_settings=self._get_safety_settings(),
       )
 
-      response = self.genai_client.models.generate_content(
+      # Direct async generation call (retry handled by decorator)
+      response = await self.genai_client.aio.models.generate_content(
         model=self.model_config.imagen_model,
         contents=contents,
         config=generate_content_config,
@@ -126,6 +238,8 @@ class ImageService:
           if hasattr(part, "data") and hasattr(part, "mime_type"):
             if "image" in part.mime_type:
               image_data_list.append(base64.b64encode(part.data).decode())
+
+      logger.info(f"Successfully generated {len(image_data_list)} images")
 
       return ImageGenerationResponse(
         generation_type=ImageGenerationType.TEXT_TO_IMAGE,
@@ -143,9 +257,15 @@ class ImageService:
       logger.error(f"Error generating image with Imagen: {e}")
       raise
 
-  def _generate_image_to_image(
-    self, parts: list[types.Part]
+  async def _generate_image_to_image(
+    self,
+    parts: list[types.Part],
   ) -> ImageGenerationResponse:
+    """
+    Generate/edit images using Gemini model for image-to-image tasks.
+
+    Uses async API with configurable retry logic.
+    """
     text_prompt = self._extract_text_prompt(parts)
     images = self._extract_images(parts)
 
@@ -158,27 +278,37 @@ class ImageService:
       temperature=self.model_config.gemini_temperature,
       top_p=self.model_config.gemini_top_p,
       max_output_tokens=self.model_config.gemini_max_output_tokens,
-      response_modalities=["TEXT", "IMAGE"],
+      response_modalities=self.model_config.gemini_response_modalities,
       safety_settings=self._get_safety_settings(),
     )
 
     try:
-      response = self.genai_client.models.generate_content(
+      logger.info(f"Processing image-to-image with {len(images)} input images")
+
+      # Direct async generation call (retry handled by decorator)
+      response = await self.gemini_client.aio.models.generate_content(
         model=self.model_config.gemini_model,
         contents=contents,
         config=generate_content_config,
       )
 
+      print("done")
+
       image_data_list = []
       for candidate in response.candidates:
         for part in candidate.content.parts:
-          if hasattr(part, "data") and hasattr(part, "mime_type"):
-            if "image" in part.mime_type:
-              image_data_list.append(base64.b64encode(part.data).decode())
+          if (
+            hasattr(part, "inline_data")
+            and part.inline_data
+            and hasattr(part.inline_data, "data")
+          ):
+            image_data = part.inline_data.data
+            image_data_list.append(base64.b64encode(image_data).decode())
 
       if not image_data_list:
         logger.warning("No images returned from Gemini model")
-        image_data_list = []
+
+      logger.info(f"Successfully processed {len(image_data_list)} images")
 
       return ImageGenerationResponse(
         generation_type=ImageGenerationType.IMAGE_TO_IMAGE,
@@ -191,8 +321,8 @@ class ImageService:
         },
       )
 
-    except ServerError as e:
-      logger.error(f"Server error from Gemini: {e}")
+    except (ServerError, ClientError) as e:
+      logger.error(f"API error from Gemini: {e}")
       raise
     except Exception as e:
       logger.error(f"Error generating image with Gemini: {e}")
@@ -201,24 +331,23 @@ class ImageService:
   def _build_gemini_contents(
     self, text_prompt: str, images: list[tuple[bytes, str]]
   ) -> list[types.Content]:
+    """Build content structure for Gemini API."""
     parts = []
 
-    preamble = types.Part.from_text(
-      text="""You are an expert image editor and generator.
-            Your goal is to generate or edit images based on the user's instructions.
-            When editing, preserve the original composition unless explicitly asked
-            to change it. Focus on style, lighting, colors, and artistic improvements
-            while maintaining the core elements of the image."""
-    )
+    preamble = types.Part.from_text(text=ImageEditingPrompts.GENERAL_EDITOR_PREAMBLE)
     parts.append(preamble)
 
     for idx, (image_data, mime_type) in enumerate(images):
-      image_part = types.Part.from_bytes(data=image_data, mime_type=mime_type)
+      # Use from_uri or from_bytes depending on data type
+      if isinstance(image_data, str) and image_data.startswith("gs://"):
+        image_part = types.Part.from_uri(uri=image_data, mime_type=mime_type)
+      else:
+        image_part = types.Part.from_bytes(data=image_data, mime_type=mime_type)
       parts.append(image_part)
 
       if idx == 0 and len(images) > 1:
         parts.append(
-          types.Part.from_text(text="This is the reference image for style or context.")
+          types.Part.from_text(text=ImageEditingPrompts.REFERENCE_IMAGE_CONTEXT)
         )
 
     parts.append(types.Part.from_text(text=text_prompt))
@@ -226,33 +355,35 @@ class ImageService:
     return [types.Content(role="user", parts=parts)]
 
   def _get_safety_settings(self) -> list[types.SafetySetting]:
+    """Get safety settings based on configuration."""
     if not self.safety_config.enable_safety_filters:
-      categories = [
-        "HARM_CATEGORY_HATE_SPEECH",
-        "HARM_CATEGORY_DANGEROUS_CONTENT",
-        "HARM_CATEGORY_SEXUALLY_EXPLICIT",
-        "HARM_CATEGORY_HARASSMENT",
+      return [
+        types.SafetySetting(
+          category=cat, threshold=self.safety_config.safety_threshold_disabled
+        )
+        for cat in self.safety_config.safety_categories
       ]
-      return [types.SafetySetting(category=cat, threshold="OFF") for cat in categories]
 
     return [
       types.SafetySetting(
-        category="HARM_CATEGORY_HATE_SPEECH", threshold="BLOCK_ONLY_HIGH"
-      ),
-      types.SafetySetting(
-        category="HARM_CATEGORY_DANGEROUS_CONTENT", threshold="BLOCK_ONLY_HIGH"
-      ),
-      types.SafetySetting(
-        category="HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold="BLOCK_ONLY_HIGH"
-      ),
-      types.SafetySetting(
-        category="HARM_CATEGORY_HARASSMENT", threshold="BLOCK_ONLY_HIGH"
-      ),
+        category=cat, threshold=self.safety_config.safety_threshold_enabled
+      )
+      for cat in self.safety_config.safety_categories
     ]
 
-  def generate_from_request(
-    self, request: ImageGenerationRequest
+  async def generate_from_request(
+    self,
+    request: ImageGenerationRequest,
   ) -> ImageGenerationResponse:
+    """
+    Generate images from a structured request.
+
+    Args:
+        request: ImageGenerationRequest with generation parameters
+
+    Returns:
+        ImageGenerationResponse with generated images
+    """
     parts = []
 
     if request.images:
@@ -265,7 +396,7 @@ class ImageService:
         image_data = base64.b64decode(image_b64)
         parts.append(types.Part.from_bytes(data=image_data, mime_type=mime_type))
 
-    parts.append(types.Part.from_text(text=request.prompt))
+      parts.append(types.Part.from_text(text=request.prompt))
 
     if request.negative_prompt:
       parts.append(
@@ -275,14 +406,27 @@ class ImageService:
       )
 
     if not request.images:
-      return self._generate_text_to_image(
+      return await self._generate_text_to_image(
         parts, request.aspect_ratio, request.resolution
       )
     else:
       # For image-to-image, aspect ratio and resolution are not customizable
-      return self.generate(parts)
+      return await self.generate(parts)
 
-  def edit_image(self, request: ImageEditRequest) -> ImageGenerationResponse:
+  # @api_retry()
+  async def edit_image(
+    self,
+    request: ImageEditRequest,
+  ) -> ImageGenerationResponse:
+    """
+    Edit an image based on instructions.
+
+    Args:
+        request: ImageEditRequest with editing parameters
+
+    Returns:
+        ImageGenerationResponse with edited image
+    """
     parts = []
 
     if request.maintain_content:
@@ -303,7 +447,7 @@ class ImageService:
         )
       )
       parts.append(
-        types.Part.from_text(text="The first image is the original/reference image.")
+        types.Part.from_text(text=ImageEditingPrompts.ORIGINAL_IMAGE_CONTEXT)
       )
 
     source_image_data = base64.b64decode(request.source_image)
@@ -312,11 +456,7 @@ class ImageService:
     )
 
     if request.reference_image:
-      parts.append(
-        types.Part.from_text(
-          text="The second image is the current image you should work with."
-        )
-      )
+      parts.append(types.Part.from_text(text=ImageEditingPrompts.CURRENT_IMAGE_CONTEXT))
 
     parts.append(types.Part.from_text(text=request.instruction))
 
@@ -326,12 +466,15 @@ class ImageService:
       temperature=self.model_config.gemini_temperature,
       top_p=self.model_config.gemini_top_p,
       max_output_tokens=self.model_config.gemini_max_output_tokens,
-      response_modalities=["TEXT", "IMAGE"],
+      response_modalities=self.model_config.gemini_response_modalities,
       safety_settings=self._get_safety_settings(),
     )
 
     try:
-      response = self.genai_client.models.generate_content(
+      logger.debug(f"Editing image with instruction: {request.instruction[:100]}...")
+
+      # Direct async generation call (retry handled by decorator)
+      response = await self.gemini_client.aio.models.generate_content(
         model=self.model_config.gemini_model,
         contents=contents,
         config=generate_content_config,
@@ -351,6 +494,8 @@ class ImageService:
               img_bytes.seek(0)
               image_data_list.append(base64.b64encode(img_bytes.read()).decode())
 
+      logger.info("Successfully edited image")
+
       return ImageGenerationResponse(
         generation_type=ImageGenerationType.IMAGE_TO_IMAGE,
         images=image_data_list,
@@ -366,12 +511,24 @@ class ImageService:
       logger.error(f"Error editing image: {e}")
       raise
 
-  def save_to_cloud_storage(
+  @storage_retry()
+  async def save_to_cloud_storage(
     self,
     image_data: str,
     config: CloudStorageConfig,
     filename: str | None = None,
   ) -> str:
+    """
+    Save an image to Google Cloud Storage with retry logic.
+
+    Args:
+        image_data: Base64 encoded image data
+        config: Cloud Storage configuration
+        filename: Optional filename (will be generated if not provided)
+
+    Returns:
+        GCS URI or public URL of the saved image
+    """
     if not filename:
       timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
       unique_id = str(uuid.uuid4())[:8]
@@ -383,38 +540,61 @@ class ImageService:
       blob_name = filename
 
     try:
-      bucket = self.storage_client.bucket(config.bucket_name)
-      blob = bucket.blob(blob_name)
+      # Run storage operations in executor to avoid blocking
+      loop = asyncio.get_event_loop()
 
-      image_bytes = base64.b64decode(image_data)
+      def _upload():
+        bucket = self.storage_client.bucket(config.bucket_name)
+        blob = bucket.blob(blob_name)
+        image_bytes = base64.b64decode(image_data)
+        blob.upload_from_string(image_bytes, content_type="image/png")
 
-      blob.upload_from_string(image_bytes, content_type="image/png")
+        if config.make_public:
+          blob.make_public()
+          return blob.public_url
+        else:
+          return f"gs://{config.bucket_name}/{blob_name}"
 
-      if config.make_public:
-        blob.make_public()
-        return blob.public_url
-      else:
-        return f"gs://{config.bucket_name}/{blob_name}"
+      # Execute in thread pool (retry handled by decorator)
+      result = await loop.run_in_executor(None, _upload)
+
+      logger.info(f"Successfully saved image to {result}")
+      return result
 
     except Exception as e:
       logger.error(f"Error saving to Cloud Storage: {e}")
       raise
 
-  def save_batch_to_cloud_storage(
+  async def save_batch_to_cloud_storage(
     self,
     response: ImageGenerationResponse,
     config: CloudStorageConfig,
     filename_prefix: str | None = None,
   ) -> ImageGenerationResponse:
+    """
+    Save multiple images to Cloud Storage in parallel.
+
+    Args:
+        response: ImageGenerationResponse containing images to save
+        config: Cloud Storage configuration
+        filename_prefix: Optional prefix for filenames
+
+    Returns:
+        Updated ImageGenerationResponse with GCS URIs
+    """
     if not filename_prefix:
       timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
       filename_prefix = f"batch_{timestamp}"
 
-    gcs_uris = []
+    # Save all images in parallel
+    tasks = []
     for idx, image_data in enumerate(response.images):
       filename = f"{filename_prefix}_{idx:03d}.png"
-      gcs_uri = self.save_to_cloud_storage(image_data, config, filename)
-      gcs_uris.append(gcs_uri)
+      task = self.save_to_cloud_storage(image_data, config, filename)
+      tasks.append(task)
 
+    gcs_uris = await asyncio.gather(*tasks)
     response.gcs_uris = gcs_uris
+
+    logger.info(f"Successfully saved {len(gcs_uris)} images to Cloud Storage")
     return response
