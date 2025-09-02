@@ -1,6 +1,6 @@
 import logging
-
 import uuid
+
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
 
@@ -37,7 +37,9 @@ def _populate_mock_db():
   url1, thumb1 = _generate_mock_urls()
   ver1 = AssetVersion(
     id="asset_ver_abc123",
-    source_prompt="A professional photo of our new wireless headphones on a clean white background.",
+    source_prompt=(
+      "A professional photo of our new wireless headphones on a clean white background."
+    ),
     url=url1,
     thumbnail_url=thumb1,
   )
@@ -61,7 +63,10 @@ def _populate_mock_db():
   url3, thumb3 = _generate_mock_urls()
   ver3 = AssetVersion(
     id="asset_ver_ghi789",
-    source_prompt="A close-up of the running shoes, showing the new sole design, with a blurred park background.",
+    source_prompt=(
+      "A close-up of the running shoes, showing the new sole design, "
+      "with a blurred park background."
+    ),
     source_version_id=ver2.id,
     url=url3,
     thumbnail_url=thumb3,
@@ -79,7 +84,9 @@ def _populate_mock_db():
   url4, thumb4 = _generate_mock_urls()
   ver4 = AssetVersion(
     id="asset_ver_jkl012",
-    source_prompt="A vibrant and eye-catching graphic for a summer sale social media post.",
+    source_prompt=(
+      "A vibrant and eye-catching graphic for a summer sale social media post."
+    ),
     url=url4,
     thumbnail_url=thumb4,
   )
