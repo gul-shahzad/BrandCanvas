@@ -72,7 +72,7 @@ class Guideline(BaseModel):
 class Campaign(BaseModel):
   campaign_id: str = Field(..., description="Unique identifier for the campaign")
   campaign_version_id: str
-  campaign_status: CampaignStatus
+  campaign_status: CampaignStatus = Field(default_factory=lambda: CampaignStatus.DRAFT)
   additional_guidance: str
   name: str
   description: str
@@ -82,8 +82,37 @@ class Campaign(BaseModel):
   last_updated: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
+class CriterionEvaluation(BaseModel):
+  criterion_id: str
+  name: str
+  score: float
+  explanation: str
+  severity: Severity
+
+
+class GuidelineEvaluation(BaseModel):
+  guideline_id: str
+  name: str
+  overall_score: float
+  explanation: str
+  criteria_evaluations: list[CriterionEvaluation]
+
+
+class AssetEvaluation(BaseModel):
+  asset_id: str
+  overall_score: float
+  explanation: str
+  guideline_evaluations: list[GuidelineEvaluation]
+
+
+class CampaignEvaluationResult(BaseModel):
+  campaign_id: str
+  overall_score: float
+  asset_evaluations: list[AssetEvaluation]
+
+
 class Report(BaseModel):
   report_id: str = Field(..., description="Unique identifier for the report")
   status: ReportStatus
-  result: dict[str, Any] | None = None
+  result: CampaignEvaluationResult | None = None
   created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))

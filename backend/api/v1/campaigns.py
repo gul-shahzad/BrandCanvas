@@ -71,12 +71,14 @@ async def create_campaign(campaign_create: CampaignCreate) -> Campaign:
   campaign = Campaign(
     campaign_id=campaign_id,
     campaign_version_id=campaign_version_id,
+    campaign_status=CampaignStatus.DRAFT,
     name=campaign_create.name,
     description=campaign_create.description,
     additional_guidance=campaign_create.additional_guidance or "",
     assets=campaign_create.assets,
     guidelines=campaign_create.guidelines,
     created_at=datetime.now(UTC),
+    last_updated=datetime.now(UTC),
   )
   await (
     firestore_db.collection("campaigns")
@@ -104,7 +106,8 @@ async def update_campaign(
     )
 
   update_data = campaign_update.model_dump(exclude_unset=True)
-  update_data["campaign_version_id"] = str(uuid.uuid4())  # New version on update
+  update_data["campaign_version_id"] = str(uuid.uuid4())
+  update_data["last_updated"] = datetime.now(UTC)
   await doc_ref.update(update_data)
 
   updated_doc = await doc_ref.get()
@@ -130,9 +133,11 @@ async def evaluate_campaign(campaign_id: str) -> dict[str, str]:
     )
 
   campaign = Campaign(**doc.to_dict())
-  report = CampaignEvaluator.evaluate(campaign=campaign)
+  campaign_eval_result = None  # CampaignEvaluator.evaluate(campaign=campaign)
   report_id = str(uuid.uuid4())
-  report = Report(report_id=report_id, status=ReportStatus.PENDING)
+  report = Report(
+    report_id=report_id, status=ReportStatus.PENDING, result=campaign_eval_result
+  )
   await firestore_db.collection("reports").document(report_id).set(report.model_dump())
 
   return {"report_id": report_id}
@@ -172,7 +177,7 @@ async def submit_campaign(campaign_id: str) -> Campaign:
       status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
     )
 
-  await doc_ref.update({"status": CampaignStatus.PENDING_APPROVAL.value})
+  await doc_ref.update({"campaign_status": CampaignStatus.PENDING_APPROVAL.value})
 
   updated_doc = await doc_ref.get()
   return Campaign(**updated_doc.to_dict())
