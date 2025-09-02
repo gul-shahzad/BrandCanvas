@@ -309,3 +309,78 @@ make lint
 ```
 make test
 ```
+
+## Testing with cURL
+
+Once the server is running (`make run`), you can use the following `curl` commands to test the API endpoints.
+
+### 1. Create a Campaign
+
+This command creates a new campaign with a sample asset and guideline.
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/campaigns \
+-H "Content-Type: application/json" \
+-d '{ \
+    "name": "Boat Ad Campaign", \
+    "description": "A campaign for boat advertisements.", \
+    "assets": [ \
+        { \
+            "id": "group-1", \
+            "name": "Boat Ad Campaign", \
+            "category": "Marketing Imagery", \
+            "active_version": { \
+                "id": "version-1", \
+                "source_prompt": "A photo of boats in a harbor.", \
+                "gcs_path": "gs://cloud-samples-data/generative-ai/image/boats.jpeg", \
+                "url": "http://example.com/temp-url", \
+                "thumbnail_url": "http://example.com/temp-thumbnail-url", \
+                "source_version_id": null, \
+                "created_at": "2025-09-02T10:00:00.000Z" \
+            }, \
+            "versions": [], \
+            "created_at": "2025-09-02T10:00:00.000Z" \
+        } \
+    ], \
+    "guidelines": [ \
+        { \
+            "guideline_id": "guideline-1", \
+            "guideline_version_id": "gv-1", \
+            "name": "Core Visual Elements", \
+            "description": "Guidelines for required visual elements.", \
+            "file_uri": "http://example.com/guideline.pdf", \
+            "applicable_categories": [ \
+                "IMAGE" \
+            ], \
+            "criteria": [ \
+                { \
+                    "criterion_id": "crit-1", \
+                    "name": "Must Contain Boats", \
+                    "criterion_value": "The image must prominently feature one or more boats.", \
+                    "severity": "BLOCKER" \
+                }, \
+                { \
+                    "criterion_id": "crit-2", \
+                    "name": "Daylight Setting", \
+                    "criterion_value": "The image must be set during the daytime.", \
+                    "severity": "WARNING" \
+                } \
+            ], \
+            "created_at": "2025-09-02T10:00:00.000Z" \
+        } \
+    ], \
+    "additional_guidance": "Avoid overly saturated colors. The mood should be calm and serene." \
+}'
+```
+
+The server will respond with the created campaign object. Look for the `"campaign_id"` in the response. You'll need it for the next step.
+
+### 2. Evaluate a Campaign
+
+This command triggers the evaluation for the campaign you just created. Replace `{campaign_id}` with the actual ID from the previous step's response.
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/campaigns/{campaign_id}/evaluate
+```
+
+The server will respond with a detailed evaluation report.

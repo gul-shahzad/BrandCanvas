@@ -124,7 +124,7 @@ async def evaluate_campaign(campaign_id: str) -> Report:
   )
   await firestore_db.collection("reports").document(report_id).set(report.model_dump())
 
-  return {"report_id": report_id}
+  return report
 
 
 @reports_router.get(

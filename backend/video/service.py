@@ -532,6 +532,7 @@ class VideoService:
           "aspect_ratio": veo_aspect_ratio,
           "has_start_frame": bool(request.start_frame),
           "has_end_frame": bool(request.end_frame),
+          "duration_seconds": request.duration_seconds,
           "status": "processing",
           "message": "Image-to-video generation started. Poll for status updates.",
         },
