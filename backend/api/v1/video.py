@@ -4,15 +4,21 @@ import logging
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, status
+from google.cloud import storage
 from pydantic import BaseModel
 
-from backend.video.config import VideoServiceConfig
+from backend.video.config import VideoServiceConfig, ModelConfig, SafetyConfig, StorageConfig
 from backend.video.models import (
     VideoEditRequest,
     VideoGenerationRequest,
     VideoGenerationResponse,
+    VideoOperationStatus,
+    AspectRatio,
+    VideoResolution,
+    VideoFormat,
 )
 from backend.video.service import VideoService
+from backend.core.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -21,8 +27,23 @@ router = APIRouter(
     tags=["video"],
 )
 
-# Initialize the video service
-video_service = VideoService(VideoServiceConfig())
+# Initialize the video service with proper configuration
+model_config = ModelConfig(
+    veo_model="veo-3.0-generate-001",
+    gemini_model="gemini-2.5-pro",
+)
+
+storage_config = StorageConfig(
+    default_bucket_name=settings.GCS_BUCKET_NAME,  # Use the actual bucket from settings
+    default_folder_path="generated-videos",
+)
+
+config = VideoServiceConfig(
+    model_config=model_config,
+    safety_config=SafetyConfig(),
+    storage_config=storage_config,
+)
+video_service = VideoService(config)
 
 
 # Request/Response models for the API
@@ -62,15 +83,39 @@ async def generate_video(request: GenerateVideoRequest):
     - If prompt + start/end frames: Image-to-video generation
     """
     try:
-        # Convert API request to service request
+        # Convert API request to service request with proper enums
+        # Map aspect ratio string to enum
+        aspect_ratio_map = {
+            "16:9": AspectRatio.LANDSCAPE,
+            "9:16": AspectRatio.PORTRAIT,
+            "1:1": AspectRatio.SQUARE,
+        }
+        aspect_ratio = aspect_ratio_map.get(request.aspect_ratio, AspectRatio.LANDSCAPE)
+        
+        # Map resolution string to enum
+        resolution_map = {
+            "1080p": VideoResolution.RESOLUTION_HD,
+            "720p": VideoResolution.RESOLUTION_SD,
+            "HD": VideoResolution.RESOLUTION_HD,
+            "SD": VideoResolution.RESOLUTION_SD,
+        }
+        resolution = resolution_map.get(request.resolution, VideoResolution.RESOLUTION_HD)
+        
+        # Map format string to enum
+        format_map = {
+            "MP4": VideoFormat.MP4,
+            "WEBM": VideoFormat.WEBM,
+        }
+        output_format = format_map.get(request.output_format, VideoFormat.MP4)
+        
         service_request = VideoGenerationRequest(
             prompt=request.prompt,
             negative_prompt=request.negative_prompt,
-            aspect_ratio=request.aspect_ratio,
-            resolution=request.resolution,
+            aspect_ratio=aspect_ratio,
+            resolution=resolution,
             duration_seconds=request.duration_seconds,
             include_audio=request.include_audio,
-            output_format=request.output_format,
+            output_format=output_format,
             start_frame=request.start_frame,
             end_frame=request.end_frame,
         )
@@ -122,6 +167,71 @@ async def edit_video(request: EditVideoRequest):
         )
 
 
+@router.get("/status/{operation_id:path}", response_model=VideoOperationStatus)
+async def check_video_status(operation_id: str):
+    """
+    Check the status of a video generation operation.
+    
+    Returns the current status and video URIs if generation is complete.
+    """
+    try:
+        status = video_service.check_video_operation_status(operation_id)
+        return status
+    except Exception as e:
+        logger.error(f"Error checking video status: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to check video status: {str(e)}",
+        )
+
+
+@router.get("/stream/{video_path:path}")
+async def stream_video(video_path: str):
+    """
+    Stream a video from GCS.
+    
+    This endpoint acts as a proxy to serve videos from GCS without requiring public access.
+    """
+    try:
+        # Parse the video path to get bucket and blob path
+        # Expected format: bucket-name/path/to/file.mp4
+        parts = video_path.split('/', 1)
+        if len(parts) != 2:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid video path format",
+            )
+        
+        bucket_name, blob_path = parts
+        
+        # Get the video from GCS
+        storage_client = storage.Client(project=settings.PROJECT_ID)
+        bucket = storage_client.bucket(bucket_name)
+        blob = bucket.blob(blob_path)
+        
+        # Download the video content
+        video_content = blob.download_as_bytes()
+        
+        # Return the video with appropriate headers
+        from fastapi.responses import Response
+        return Response(
+            content=video_content,
+            media_type="video/mp4",
+            headers={
+                "Content-Disposition": f"inline; filename={blob_path.split('/')[-1]}",
+                "Accept-Ranges": "bytes",
+                "Cache-Control": "public, max-age=3600",
+            }
+        )
+        
+    except Exception as e:
+        logger.error(f"Error streaming video: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to stream video: {str(e)}",
+        )
+
+
 @router.get("/health")
 async def video_health_check():
     """Check if video service is operational."""
@@ -130,4 +240,6 @@ async def video_health_check():
         "service": "video",
         "veo_model": video_service.model_config.veo_model,
         "gemini_model": video_service.model_config.gemini_model,
+        "project_id": settings.PROJECT_ID,
+        "location": "global",
     }
