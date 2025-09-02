@@ -175,8 +175,10 @@ async def test_edit_image_request(mock_image_service):
   mock_response = MagicMock()
   mock_candidate = MagicMock()
   mock_part = MagicMock()
-  mock_part.data = b"edited_image_data"
-  mock_part.mime_type = "image/png"
+  # Use inline_data structure to match actual Gemini response
+  mock_part.inline_data = MagicMock()
+  mock_part.inline_data.data = b"edited_image_data"
+  mock_part.inline_data.mime_type = "image/png"
 
   mock_candidate.content.parts = [mock_part]
   mock_response.candidates = [mock_candidate]

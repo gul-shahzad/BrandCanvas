@@ -225,7 +225,11 @@ class ImageService:
     warning_constraints = []
 
     for criterion in all_criteria:
-      constraint = f"- {criterion['name']}: {criterion['description']}"
+      # Example: 'Logo Usage: Images should always have the official...'
+      constraint = (
+        f"{criterion.get('name', '')}: {criterion.get('criterion_value', '')}"
+      )
+
       if criterion.get("severity") == "BLOCKER":
         blocker_constraints.append(constraint)
       else:
@@ -595,18 +599,26 @@ class ImageService:
       image_data_list = []
       for candidate in response.candidates:
         for part in candidate.content.parts:
-          if hasattr(part, "data") and hasattr(part, "mime_type"):
-            if "image" in part.mime_type:
-              img = PILImage.open(io.BytesIO(part.data))
-              img_bytes = io.BytesIO()
-              format_str = request.output_format.value.split("/")[-1].upper()
-              if format_str == "JPEG":
-                format_str = "JPEG"
-              img.save(img_bytes, format=format_str)
-              img_bytes.seek(0)
-              image_data_list.append(base64.b64encode(img_bytes.read()).decode())
+          # Check for inline_data structure (same as in _generate_image_to_image)
+          if (
+            hasattr(part, "inline_data")
+            and part.inline_data
+            and hasattr(part.inline_data, "data")
+          ):
+            image_data = part.inline_data.data
+            img = PILImage.open(io.BytesIO(image_data))
+            img_bytes = io.BytesIO()
+            format_str = request.output_format.value.split("/")[-1].upper()
+            if format_str == "JPEG":
+              format_str = "JPEG"
+            img.save(img_bytes, format=format_str)
+            img_bytes.seek(0)
+            image_data_list.append(base64.b64encode(img_bytes.read()).decode())
 
-      logger.info("Successfully edited image")
+      if not image_data_list:
+        logger.warning("No images returned from Gemini model in edit_image")
+
+      logger.info(f"Successfully edited {len(image_data_list)} image(s)")
 
       return ImageGenerationResponse(
         generation_type=ImageGenerationType.IMAGE_TO_IMAGE,
