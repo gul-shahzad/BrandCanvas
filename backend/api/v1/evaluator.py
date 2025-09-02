@@ -4,22 +4,21 @@
 
 import json
 import logging
+import mimetypes
 import re
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
+from functools import lru_cache
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import vertexai
+from fastapi import APIRouter, Depends
 from vertexai.generative_models import GenerativeModel, Part
-from vertexai.preview.evaluation import (
-  CustomOutputConfig,
-  EvalTask,
-  PointwiseMetric,
-  RubricBasedMetric,
-  RubricGenerationConfig,
-)
+
+from backend.core.config import settings
+from backend.core.models import Criterion, EvaluateRequest
 
 logger = logging.getLogger(__name__)
 
@@ -27,117 +26,58 @@ _QUESTION_REGEX = re.compile(r"Question:(.*?)Verdict:", re.DOTALL)
 _VERDICT_REGEX = re.compile("Verdict:(.*)")
 _QUESTION_BLOCK_REGEX = re.compile("<question>(.*?)</question>", re.DOTALL)
 
-RUBRIC_GENERATION_PROMPT = """
-Given a description of a visual asset (image or video), generate precise multiple-choice questions that verify if the description is correct.
+# This is now a template, with placeholders for dynamic content.
+RUBRIC_GENERATION_PROMPT_TEMPLATE = """
+Given a description of a visual asset (image or video) and a set of brand guidelines, generate precise multiple-choice questions that verify if the asset complies with the guidelines based on its description.
 
-The goal is to test key elements like entities, objects, attributes, actions, colors, materials, spatial relations, temporal relations, styles, and scenes.
-
-Instructions for question generation:
-- For each key element in the description, create one corresponding question.
-- All multiple-choice options must be substantially different from each other.
-- Only one option can be correct based on the provided description.
-- The correct answer should not be obvious from common sense alone; it must require analyzing the description.
-- For simple checks (e.g., presence of an object), binary choices like "a) Yes, b) No" are acceptable, but for attributes like color or actions, provide distinct and plausible alternatives.
-
-Your output must be a JSON object in the exact format shown in the examples below. The `answer` must always be the lowercase letter of the correct choice.
-
-Given a "description", your answer must respond using this format:
-{
-  "keywords": "Your {1}[itemized] {2}[keywords]",
-  "qas": [
-    The list of QAs in the format "{
-      \"question_id\": i,
-      \"question\": \"the question\",
-      \"choices\": [\"a) option 1\", \"b) option 2\", \"c) option 3\", \"d) option 4\"],
-      \"justification\": \"why this question is relevant to the keyword\",
-      \"answer\": \"the identifier of the right answer (i.e. a, b, c, or d)\" 
-      }",
-  ]
-}
+Your output must be a JSON object in the exact format shown in the example below. The `answer` must always be the lowercase letter of the correct choice.
 
 ===
-Some examples are below.
+BRAND GUIDELINES TO ENFORCE:
+{guidelines}
 
-Description: (Video) A sleek, red sports car races down a winding coastal highway at sunset.
-Answer:
-{
-  "keywords": "A {1}[sleek, attribute, 1.0] {2}[red, color, 1.0] {3}[sports car, object, 1.0] {4}[races, action, 1.0] down a {5}[winding coastal highway, scene, 1.0] at {6}[sunset, temporal relation, 1.0].",
-  "qas": [
-    {
-      "question_id": 1,
-      "question": "What color is the car featured in the ad?",
-      "choices": ["a) blue", "b) black", "c) red", "d) silver"],
-      "justification": "The car is explicitly described as red ({2}). The other options are common car colors to make the question challenging.",
-      "answer": "c"
-    },
-    {
-      "question_id": 2,
-      "question": "What is the primary action of the vehicle?",
-      "choices": ["a) parking", "b) cruising slowly", "c) racing", "d) drifting"],
-      "justification": "The description states the car 'races' ({4}), implying high speed and performance.",
-      "answer": "c"
-    },
-    {
-      "question_id": 3,
-      "question": "What time of day does the ad take place?",
-      "choices": ["a) sunrise", "b) midday", "c) afternoon", "d) sunset"],
-      "justification": "The ad is set at sunset ({6}), used to create a dramatic and visually appealing mood.",
-      "answer": "d"
-    }
-  ]
-}
+ADDITIONAL GUIDANCE (e.g., negative prompts):
+{additional_guidance}
+===
 
-Description: (Image) A close-up of a luxurious gold watch with a leather strap on a man's wrist.
+EXAMPLE:
+Description: A close-up of a luxurious gold watch with a leather strap on a man's wrist.
 Answer:
-{
-  "keywords": "A {1}[close-up] of a {2}[luxurious] {3}[gold] {4}[watch] with a {5}[leather strap] on a {6}[man's wrist].",
+{{
+  "keywords": "A {{1}}[close-up] of a {{2}}[luxurious] {{3}}[gold] {{4}}[watch] with a {{5}}[leather strap] on a {{6}}[man's wrist].",
   "qas": [
-    {
+    {{
       "question_id": 1,
-      "question": "What is the camera perspective in this shot?",
-      "choices": ["a) wide shot", "b) close-up", "c) medium shot", "d) aerial view"],
-      "justification": "The image is described as a 'close-up' ({1}) to focus on the product's details.",
-      "answer": "b"
-    },
-    {
-      "question_id": 2,
       "question": "What is the material of the watch case?",
       "choices": ["a) silver", "b) titanium", "c) gold", "d) ceramic"],
-      "justification": "The watch is specified as being 'gold' ({3}).",
+      "justification": "The watch is specified as being 'gold' ({{3}}).",
       "answer": "c"
-    },
-    {
-      "question_id": 3,
+    }},
+    {{
+      "question_id": 2,
       "question": "What is the strap made of?",
       "choices": ["a) metal links", "b) rubber", "c) nylon", "d) leather"],
-      "justification": "The description states the watch has a 'leather strap' ({5}).",
+      "justification": "The description states the watch has a 'leather strap' ({{5}}).",
       "answer": "d"
-    },
-    {
-      "question_id": 4,
-      "question": "Is there a person visible in the image?",
-      "choices": ["a) yes", "b) no"],
-      "justification": "The watch is shown on a 'man's wrist' ({6}), confirming a human presence.",
-      "answer": "a"
-    }
+    }}
   ]
-}
+}}
+===
 
 Description:
 {prompt}
+
 Answer:
 """
 
-RUBRIC_VALIDATOR_PROMPT = """
+
+RUBRIC_VALIDATOR_PROMPT_TEMPLATE = """
 # Instructions
 Analyze the visual asset (image or video) below carefully. For each question,
 provide the letter (a, b, c, or d) that corresponds to the best answer based
 on the visual content.
 
 {rubrics}
-
-# Asset
-{asset}
 
 # Output Format
 <question>
@@ -178,86 +118,68 @@ class AssetEvaluator:
     self.model_name = model_name
     vertexai.init(project=project_id, location=location)
     self.model = GenerativeModel(self.model_name)
-    self._configure_metrics()
 
-  def _configure_metrics(self):
-    """Configures the rubric-based evaluation metric."""
-    rubric_generation_config = RubricGenerationConfig(
-      prompt_template=RUBRIC_GENERATION_PROMPT,
-      parsing_fn=self._parse_json_to_qa_records,
-    )
-    pointwise_metric = PointwiseMetric(
-      metric="gecko_metric",
-      metric_prompt_template=RUBRIC_VALIDATOR_PROMPT,
-      custom_output_config=CustomOutputConfig(
-        return_raw_output=True,
-        parsing_fn=self._parse_rubric_results,
-      ),
-    )
-    self.rubric_based_gecko = RubricBasedMetric(
-      generation_config=rubric_generation_config,
-      critique_metric=pointwise_metric,
-    )
-
-  def evaluate(self, assets: list[dict]) -> dict:
+  def evaluate(
+    self,
+    assets: list[dict],
+    guidelines: list[Criterion],
+    additional_guidance: str,
+  ) -> dict:
     """
-    Evaluates a list of visual assets against dynamically generated rubrics.
+    Evaluates a list of visual assets against a dynamic set of guidelines.
     """
     logger.info("Starting asset evaluation...")
+    all_results = []
 
-    prompts, assets_for_df = self._prepare_assets_and_prompts(assets)
-    eval_dataset = pd.DataFrame({"prompt": prompts, "asset": assets_for_df})
-
-    logger.info("Generating evaluation rubrics...")
-    dataset_with_rubrics = self.rubric_based_gecko.generate_rubrics(eval_dataset)
-
-    logger.info("Evaluating with generated rubrics...")
-    eval_task = EvalTask(
-      dataset=dataset_with_rubrics,
-      metrics=[self.rubric_based_gecko],
-    )
-    eval_result = eval_task.evaluate(response_column_name="asset")
-
-    logger.info("Evaluation complete. Calculating final scores...")
-    dataset_with_final_scores = self._compute_scores(eval_result.metrics_table)
-    mean_score = np.mean(dataset_with_final_scores["final_score"])
-    logger.info(f"Mean final score: {mean_score}")
-
-    results = self._format_results_for_json(dataset_with_final_scores)
-    return {"mean_score": mean_score, "results": results}
-
-  def _prepare_assets_and_prompts(self, assets: list[dict]) -> tuple[list, list]:
-    """Generates descriptions and formats assets for the evaluation task."""
-    logger.info("Generating asset descriptions...")
-    prompts = []
-    assets_for_df = []
     for asset in assets:
-      logger.info(f"  - Describing asset: {asset['file_uri']}")
-      description = self._generate_asset_description(asset)
-      prompts.append(description)
-      asset_json_string = json.dumps(
+      logger.info(f"Processing asset: {asset['file_uri']}")
+      asset_part = Part.from_uri(
+        uri=asset["file_uri"],
+        mime_type=asset["mime_type"],
+      )
+
+      # Step 1: Generate a description of the asset
+      description = self._generate_asset_description(asset_part)
+      if "Error" in description:
+        logger.error(f"Could not generate description for {asset['file_uri']}")
+        continue
+
+      # Step 2: Generate the questions (rubrics) based on the description
+      qa_records_data = self._generate_qa_records(
+        description, guidelines, additional_guidance
+      )
+      if not qa_records_data or not qa_records_data["qa_records"]:
+        logger.error(f"Could not generate QA records for {asset['file_uri']}")
+        continue
+
+      qa_records = qa_records_data["qa_records"]
+
+      # Step 3: Get the AI's verdict by showing it the asset and the questions
+      verdicts = self._get_verdicts_for_asset(asset_part, qa_records)
+
+      # Step 4: Compute the score by comparing ground truth to verdicts
+      final_score, qa_results = self._compute_score_for_asset(qa_records, verdicts)
+
+      all_results.append(
         {
-          "contents": [
-            {
-              "parts": [
-                {
-                  "file_data": {
-                    "mime_type": asset["mime_type"],
-                    "file_uri": asset["file_uri"],
-                  }
-                }
-              ]
-            }
-          ]
+          "asset_uri": asset["file_uri"],
+          "description": description,
+          "qa_records": [asdict(qr) for qr in qa_records],
+          "verdicts": verdicts,
+          "qa_results": [asdict(qr) for qr in qa_results],
+          "final_score": final_score,
         }
       )
-      assets_for_df.append(asset_json_string)
-    logger.info("Asset descriptions generated.")
-    return prompts, assets_for_df
 
-  def _generate_asset_description(self, asset: dict) -> str:
+    mean_score = (
+      np.mean([res["final_score"] for res in all_results]) if all_results else 0
+    )
+    logger.info(f"Mean final score: {mean_score}")
+
+    return {"mean_score": mean_score, "results": all_results}
+
+  def _generate_asset_description(self, asset_part: Part) -> str:
     """Generates a text description for a visual asset."""
-    asset_part = Part.from_uri(uri=asset["file_uri"], mime_type=asset["mime_type"])
     prompt = """
         Provide a detailed, single-paragraph description of this asset.
         Focus on the main subjects, composition, depicted actions, the setting,
@@ -269,13 +191,76 @@ class AssetEvaluator:
       response = self.model.generate_content([asset_part, prompt])
       return response.text.strip()
     except Exception as e:
-      logger.error(f"Error generating description for {asset['file_uri']}: {e}")
+      logger.error(f"Error in _generate_asset_description: {e}")
       return "Error generating description."
+
+  def _generate_qa_records(
+    self,
+    description: str,
+    guidelines: list[Criterion],
+    additional_guidance: str,
+  ) -> dict:
+    """Generates the questions and ground-truth answers from the description."""
+    guidelines_str = "\n".join(
+      [f"- {c.criterion_value} (Severity: {c.severity.value})" for c in guidelines]
+    )
+    prompt = RUBRIC_GENERATION_PROMPT_TEMPLATE.format(
+      guidelines=guidelines_str,
+      additional_guidance=additional_guidance or "None",
+      prompt=description,
+    )
+    try:
+      response = self.model.generate_content(prompt)
+      return self._parse_json_to_qa_records(response.text)
+    except Exception as e:
+      logger.error(f"Error in _generate_qa_records: {e}")
+      return {}
+
+  def _get_verdicts_for_asset(
+    self,
+    asset_part: Part,
+    qa_records: list[QARecord],
+  ) -> dict[str, str]:
+    """Gets the AI's answers to the questions based on the visual asset."""
+    rubrics_str = "\n".join(
+      [
+        f"<question>{qr.question}<choices>{','.join(qr.answer_choices)}</question>"
+        for qr in qa_records
+      ]
+    )
+    prompt = RUBRIC_VALIDATOR_PROMPT_TEMPLATE.format(rubrics=rubrics_str)
+    try:
+      response = self.model.generate_content([asset_part, prompt])
+      logger.debug(f"Raw verdict response from model:\n{response.text}")
+      return self._parse_rubric_results(response.text)
+    except Exception as e:
+      logger.error(f"Error in _get_verdicts_for_asset: {e}")
+      return {}
+
+  def _compute_score_for_asset(
+    self, qa_records: list[QARecord], verdicts: dict
+  ) -> tuple[float, list[QAResult]]:
+    """Compares ground truth with verdicts to calculate a score."""
+    scores = []
+    qa_results = []
+    for qa in qa_records:
+      q_lower = qa.question.lower()
+      verdict = verdicts.get(q_lower)
+      if verdict and qa.gt_answer.lower() in verdict:
+        scores.append(1)
+        qa_results.append(QAResult(qa, f"{verdict} ✓"))
+      else:
+        scores.append(0)
+        qa_results.append(QAResult(qa, f"{verdict or 'No verdict'} 🗴"))
+
+    final_score = np.mean(scores) if scores else 0
+    return final_score, qa_results
 
   @staticmethod
   def _parse_json_to_qa_records(json_response: str) -> dict[str, Any]:
     """Parses JSON response into QARecords."""
-    json_response = re.sub(r"(.*```json|```.*)", "", json_response.strip())
+    if "```json" in json_response:
+      json_response = json_response.split("```json")[1].split("```")[0]
     try:
       data = json.loads(json_response)
       qa_records = [
@@ -285,138 +270,70 @@ class AssetEvaluator:
           answer_choices=qa["choices"],
           justification=qa["justification"],
         )
-        for qa in data["qas"]
+        for qa in data.get("qas", [])
       ]
-      rubrics = [
-        f"<question>{rec.question}<choices>{','.join(rec.answer_choices)}"
-        for rec in qa_records
-      ]
-      return {
-        "questions": "\n".join(rubrics),
-        "keywords": data["keywords"],
-        "qa_records": qa_records,
-      }
+      return {"qa_records": qa_records}
     except (json.JSONDecodeError, KeyError) as e:
-      logger.error(f"Error parsing JSON to QA records: {e}")
-      return {"questions": "", "keywords": "", "qa_records": []}
+      logger.error(
+        f"Error parsing JSON to QA records: {e}\nResponse was:\n{json_response}"
+      )
+      return {"qa_records": []}
 
   @staticmethod
-  def _parse_rubric_results(results: list[str]) -> dict[str, Any]:
-    """Parses rubric results from the validator response."""
-    rubric_results = {}
-    for result in results:
-      rubric_verdicts = AssetEvaluator._parse_question_blocks(result)
-      for rubric, verdict in rubric_verdicts:
-        rubric_results[rubric.lower()] = verdict.lower()
-    return {"rubric_results": rubric_results}
-
-  @staticmethod
-  def _parse_question_blocks(txt: str) -> list[tuple[str, str]]:
-    """Parses question blocks from the validator response."""
-    responses = []
-    question_blocks = _QUESTION_BLOCK_REGEX.findall(txt) or [txt]
+  def _parse_rubric_results(response_text: str) -> dict[str, str]:
+    """Parses the raw model output for verdicts."""
+    verdicts = {}
+    question_blocks = _QUESTION_BLOCK_REGEX.findall(response_text)
     for block in question_blocks:
-      q = AssetEvaluator._parse_question(block)
-      v = AssetEvaluator._parse_verdict(block)
-      if q and v:
-        responses.append((q, v))
-    return responses
-
-  @staticmethod
-  def _parse_question(txt: str) -> str | None:
-    """Parses the question from a text block."""
-    if not isinstance(txt, str) or not txt:
-      return None
-    try:
-      txt = txt.split("Verdict:")[0]
-      if "Question:" in txt:
-        return txt.split("Question:")[-1].strip()
-      if question := _QUESTION_REGEX.findall(txt):
-        return question[0].strip()
-    except Exception as e:
-      logger.error(f"Failed to parse question: {e}")
-    return None
-
-  @staticmethod
-  def _parse_verdict(txt: str) -> str | None:
-    """Parses the verdict from a text block."""
-    if not isinstance(txt, str) or not txt:
-      return None
-    try:
-      if verdict := _VERDICT_REGEX.findall(txt):
-        return verdict[0].strip()
-    except Exception as e:
-      logger.error(f"Failed to parse verdict: {e}")
-    return None
-
-  @staticmethod
-  def _compute_scores(df: pd.DataFrame) -> pd.DataFrame:
-    """Computes scores for each row based on QA results."""
-    qa_results = []
-    final_scores = []
-    for _, row in df.iterrows():
-      rubric_results = row.get("gecko_metric/rubric_results", {})
-      scores = []
-      results = []
-      for qa in row["qa_records"]:
-        q = qa.question.lower()
-        if q in rubric_results:
-          if qa.gt_answer.lower() in rubric_results[q]:
-            results.append(QAResult(qa, f"{qa.gt_answer} ✓"))
-            scores.append(1)
-          else:
-            results.append(QAResult(qa, f"{rubric_results[q]} 🗴"))
-            scores.append(0)
-        else:
-          results.append(QAResult(qa, "no result"))
-          scores.append(0)
-      qa_results.append(results)
-      final_scores.append(np.mean(scores) if scores else 0)
-    return df.assign(qa_results=qa_results, final_score=final_scores)
-
-  @staticmethod
-  def _format_results_for_json(df: pd.DataFrame) -> list[dict]:
-    """Converts the results DataFrame to a JSON-serializable list."""
-    results = df.to_dict(orient="records")
-    for record in results:
-      if "qa_records" in record:
-        record["qa_records"] = [asdict(qa) for qa in record["qa_records"]]
-      if "qa_results" in record:
-        record["qa_results"] = [asdict(qa) for qa in record["qa_results"]]
-    return results
+      question_match = _QUESTION_REGEX.search(block)
+      verdict_match = _VERDICT_REGEX.search(block)
+      if question_match and verdict_match:
+        question = question_match.group(1).strip().lower()
+        verdict = verdict_match.group(1).strip().lower()
+        verdicts[question] = verdict
+    return verdicts
 
 
-if __name__ == "__main__":
-  logging.basicConfig(level=logging.INFO)
+router = APIRouter()
 
-  # Configuration
-  PROJECT_ID = "brand-aligner-2"
-  LOCATION = "us-central1"
-  MODEL_NAME = "gemini-2.5-flash"
 
-  # Example Assets
-  example_assets = [
-    {
-      "mime_type": "video/mp4",
-      "file_uri": "gs://cloud-samples-data/generative-ai/evaluation/videos/mountain.mp4",
-    },
-    # {
-    #   "mime_type": "video/mp4",
-    #   "file_uri": "gs://cloud-samples-data/generative-ai/evaluation/videos/couple.mp4",
-    # },
-    # {
-    #   "mime_type": "image/jpeg",
-    #   "file_uri": "gs://cloud-samples-data/generative-ai/evaluation/images/coffee.png",
-    # },
-    # {
-    #   "mime_type": "image/jpeg",
-    #   "file_uri": "gs://cloud-samples-data/generative-ai/evaluation/images/camera.png",
-    # },
-  ]
+def get_mime_type(file_path: str) -> str:
+  """Infers the MIME type from a file path."""
+  mime_type, _ = mimetypes.guess_type(file_path)
+  return mime_type or "application/octet-stream"
 
-  # Execution
-  evaluator = AssetEvaluator(
-    project_id=PROJECT_ID, location=LOCATION, model_name=MODEL_NAME
+
+@lru_cache
+def get_asset_evaluator() -> AssetEvaluator:
+  """Dependency function that creates a single, cached instance of the AssetEvaluator."""
+  return AssetEvaluator(
+    project_id=settings.PROJECT_ID,
+    location=settings.LOCATION,
+    model_name=settings.MODEL,
   )
-  evaluation_results = evaluator.evaluate(example_assets)
-  print(json.dumps(evaluation_results, indent=2))
+
+
+@router.post("/evaluate")
+def evaluate_assets(
+  request: EvaluateRequest,
+  evaluator: AssetEvaluator = Depends(get_asset_evaluator),
+) -> Any:
+  """Runs a brand alignment evaluation on a set of assets against a set of guidelines."""
+  assets_to_evaluate = []
+  for group in request.asset_groups:
+    asset_version = group.active_version
+    assets_to_evaluate.append(
+      {
+        "file_uri": asset_version.gcs_path,
+        "mime_type": get_mime_type(asset_version.gcs_path),
+      }
+    )
+
+  all_criteria = []
+  for guideline in request.guidelines:
+    all_criteria.extend(guideline.criteria)
+
+  evaluation_results = evaluator.evaluate(
+    assets_to_evaluate, all_criteria, request.additional_guidance
+  )
+  return evaluation_results

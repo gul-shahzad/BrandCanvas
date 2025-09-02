@@ -9,7 +9,7 @@ export function Logo() {
       className="flex items-center gap-2"
       aria-label="BrandForge Home"
     >
-      <Image src={mainLogo} alt="BrandForge Logo" width={48} height={48} />
+      <Image src={mainLogo} alt="BrandForge Logo" width={24} height={24} />
       <span className="text-xl font-bold font-headline">BrandForge</span>
     </Link>
   );

@@ -11,6 +11,7 @@ class Settings(BaseSettings):
 
   PROJECT_ID: str = "brand-aligner-2"
   LOCATION: str = "europe-west1"
+  MODEL: str = "gemini-2.5-flash"
   VERSION: str = "0.1.0"
   API_V1_STR: str = "/api/v1"
 

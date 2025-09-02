@@ -23,8 +23,8 @@ from backend.core.config import settings
 logger = logging.getLogger(__name__)
 
 router = APIRouter(
-    prefix="/video",
-    tags=["video"],
+  prefix="/video",
+  tags=["video"],
 )
 
 # Initialize the video service with proper configuration
@@ -48,32 +48,32 @@ video_service = VideoService(config)
 
 # Request/Response models for the API
 class GenerateVideoRequest(BaseModel):
-    """Request model for video generation."""
+  """Request model for video generation."""
 
-    prompt: str
-    negative_prompt: Optional[str] = None
-    aspect_ratio: str = "16:9"
-    resolution: str = "1080p"
-    duration_seconds: int = 5
-    include_audio: bool = False
-    output_format: str = "MP4"
-    start_frame: Optional[str] = None  # Base64 encoded image
-    end_frame: Optional[str] = None  # Base64 encoded image
+  prompt: str
+  negative_prompt: Optional[str] = None
+  aspect_ratio: str = "16:9"
+  resolution: str = "1080p"
+  duration_seconds: int = 5
+  include_audio: bool = False
+  output_format: str = "MP4"
+  start_frame: Optional[str] = None  # Base64 encoded image
+  end_frame: Optional[str] = None  # Base64 encoded image
 
 
 class EditVideoRequest(BaseModel):
-    """Request model for video editing."""
+  """Request model for video editing."""
 
-    source_video: str  # Base64 encoded video
-    instruction: str
-    output_format: str = "MP4"
+  source_video: str  # Base64 encoded video
+  instruction: str
+  output_format: str = "MP4"
 
 
 # API Endpoints
 @router.post(
-    "/generate",
-    response_model=VideoGenerationResponse,
-    status_code=status.HTTP_201_CREATED,
+  "/generate",
+  response_model=VideoGenerationResponse,
+  status_code=status.HTTP_201_CREATED,
 )
 async def generate_video(request: GenerateVideoRequest):
     """
@@ -137,34 +137,34 @@ async def generate_video(request: GenerateVideoRequest):
 
 
 @router.post(
-    "/edit",
-    response_model=VideoGenerationResponse,
-    status_code=status.HTTP_201_CREATED,
+  "/edit",
+  response_model=VideoGenerationResponse,
+  status_code=status.HTTP_201_CREATED,
 )
 async def edit_video(request: EditVideoRequest):
-    """
-    Edit an existing video based on instructions.
-    """
-    try:
-        # Convert API request to service request
-        service_request = VideoEditRequest(
-            source_video=request.source_video,
-            instruction=request.instruction,
-            output_format=request.output_format,
-        )
-        
-        # Edit video using the service
-        response = video_service.edit_video(service_request)
-        
-        logger.info("Video editing completed")
-        return response
-        
-    except Exception as e:
-        logger.error(f"Error editing video: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to edit video: {str(e)}",
-        )
+  """
+  Edit an existing video based on instructions.
+  """
+  try:
+    # Convert API request to service request
+    service_request = VideoEditRequest(
+      source_video=request.source_video,
+      instruction=request.instruction,
+      output_format=request.output_format,
+    )
+
+    # Edit video using the service
+    response = video_service.edit_video(service_request)
+
+    logger.info("Video editing completed")
+    return response
+
+  except Exception as e:
+    logger.error(f"Error editing video: {e}")
+    raise HTTPException(
+      status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+      detail=f"Failed to edit video: {str(e)}",
+    )
 
 
 @router.get("/status/{operation_id:path}", response_model=VideoOperationStatus)

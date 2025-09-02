@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.api.v1 import assets, campaigns, guidelines, health, video
+from backend.api.v1 import assets, campaigns, guidelines, health, video, evaluator
 from backend.core.config import settings
 from backend.core.logging import LOGGING_CONFIG
 
@@ -36,8 +36,10 @@ app.add_middleware(
 app.include_router(health.router, prefix="/api/v1")
 app.include_router(guidelines.router, prefix="/api/v1")
 app.include_router(campaigns.router, prefix="/api/v1")
+app.include_router(campaigns.reports_router, prefix="/api/v1")
 app.include_router(assets.router, prefix="/api/v1")
 app.include_router(video.router, prefix="/api/v1")
+app.include_router(evaluator.router, prefix="/api/v1")
 
 
 @app.get("/")
