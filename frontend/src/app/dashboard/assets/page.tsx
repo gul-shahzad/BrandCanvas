@@ -133,9 +133,6 @@ export default function AssetsPage() {
                 </SelectContent>
               </Select>
             </div>
-            <Button variant="outline" className="w-full md:w-auto">
-              <SlidersHorizontal className="mr-2 h-4 w-4" /> More Filters
-            </Button>
           </div>
         </CardContent>
       </Card>
