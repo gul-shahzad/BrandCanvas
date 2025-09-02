@@ -42,7 +42,8 @@ const placeholderGuidelines: Guideline[] = [
 export default function GeneratePage() {
   const [generationType, setGenerationType] = useState('image');
   const [prompt, setPrompt] = useState('');
-  const [aspectRatio, setAspectRatio] = useState('1:1');
+  const [aspectRatio, setAspectRatio] = useState('16:9');
+  const [videoDuration, setVideoDuration] = useState(8);
   const [generatedImage, setGeneratedImage] = useState<string | null>(null);
   const [generatedVideo, setGeneratedVideo] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -110,7 +111,11 @@ export default function GeneratePage() {
         setGeneratedImage(result.image);
       } else {
         setIsPolling(true);
-        const result = await generateVideoFromTextPrompt({prompt: fullPrompt, aspectRatio});
+        const result = await generateVideoFromTextPrompt({
+          prompt: fullPrompt, 
+          aspectRatio,
+          durationSeconds: videoDuration
+        });
         startPolling(result.operationName);
       }
     } catch (error: any) {
@@ -202,10 +207,21 @@ export default function GeneratePage() {
                 <Select value={aspectRatio} onValueChange={setAspectRatio}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="1:1">1:1 (Square)</SelectItem>
-                    <SelectItem value="16:9">16:9 (Widescreen)</SelectItem>
-                    <SelectItem value="9:16">9:16 (Vertical)</SelectItem>
-                    <SelectItem value="4:3">4:3 (Standard)</SelectItem>
+                    {generationType === 'image' ? (
+                      <>
+                        <SelectItem value="1:1">1:1 (Square)</SelectItem>
+                        <SelectItem value="16:9">16:9 (Widescreen)</SelectItem>
+                        <SelectItem value="9:16">9:16 (Vertical)</SelectItem>
+                        <SelectItem value="4:3">4:3 (Standard)</SelectItem>
+                      </>
+                    ) : (
+                      <>
+                        <SelectItem value="16:9">16:9 (Widescreen)</SelectItem>
+                        <SelectItem value="9:16">9:16 (Vertical)</SelectItem>
+                        <SelectItem value="1:1">1:1 (Square - Converts to 16:9)</SelectItem>
+                        <SelectItem value="4:3">4:3 (Standard - Converts to 16:9)</SelectItem>
+                      </>
+                    )}
                   </SelectContent>
                 </Select>
               </div>
@@ -220,10 +236,10 @@ export default function GeneratePage() {
                     </SelectContent>
                   </Select>
                 ) : (
-                  <Select defaultValue="5">
+                  <Select value={videoDuration.toString()} onValueChange={(value) => setVideoDuration(parseInt(value))}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="5">5 Seconds</SelectItem>
+                      <SelectItem value="5" disabled>5 Seconds (Coming Soon)</SelectItem>
                       <SelectItem value="8">8 Seconds</SelectItem>
                     </SelectContent>
                   </Select>

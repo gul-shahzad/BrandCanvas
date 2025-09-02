@@ -59,6 +59,9 @@ class VideoGenerationRequest(BaseModel):
   output_format: VideoFormat = Field(
     VideoFormat.MP4, description="Output format for generated video"
   )
+  guideline_ids: list[str] | None = Field(
+    None, description="Guideline identifiers for aligned video generation"
+  )
 
 
 class VideoGenerationResponse(BaseModel):
@@ -106,6 +109,9 @@ class VideoEditRequest(BaseModel):
   )
   output_format: VideoFormat = Field(
     VideoFormat.MP4, description="Output format for edited video"
+  )
+  guideline_ids: list[str] | None = Field(
+    None, description="Guideline identifiers for aligned video editing"
   )
 
 

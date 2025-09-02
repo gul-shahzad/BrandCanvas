@@ -64,6 +64,7 @@ class GenerateVideoRequest(BaseModel):
   output_format: str = "MP4"
   start_frame: Optional[str] = None  # Base64 encoded image
   end_frame: Optional[str] = None  # Base64 encoded image
+  guideline_ids: Optional[list[str]] = None  # Brand guideline IDs
 
 
 class EditVideoRequest(BaseModel):
@@ -72,6 +73,7 @@ class EditVideoRequest(BaseModel):
   source_video: str  # Base64 encoded video
   instruction: str
   output_format: str = "MP4"
+  guideline_ids: Optional[list[str]] = None  # Brand guideline IDs
 
 
 # API Endpoints
@@ -94,6 +96,7 @@ async def generate_video(request: GenerateVideoRequest):
       "16:9": AspectRatio.LANDSCAPE,
       "9:16": AspectRatio.PORTRAIT,
       "1:1": AspectRatio.SQUARE,
+      "4:3": AspectRatio.LANDSCAPE,  # Map 4:3 to LANDSCAPE as Veo doesn't support 4:3
     }
     aspect_ratio = aspect_ratio_map.get(request.aspect_ratio, AspectRatio.LANDSCAPE)
 
@@ -123,10 +126,11 @@ async def generate_video(request: GenerateVideoRequest):
       output_format=output_format,
       start_frame=request.start_frame,
       end_frame=request.end_frame,
+      guideline_ids=request.guideline_ids,
     )
 
     # Generate video using the service
-    response = video_service.generate(service_request)
+    response = await video_service.generate(service_request)
 
     logger.info(f"Video generation completed. Type: {response.generation_type.value}")
     return response
@@ -154,10 +158,11 @@ async def edit_video(request: EditVideoRequest):
       source_video=request.source_video,
       instruction=request.instruction,
       output_format=request.output_format,
+      guideline_ids=request.guideline_ids,
     )
 
     # Edit video using the service
-    response = video_service.edit_video(service_request)
+    response = await video_service.edit_video(service_request)
 
     logger.info("Video editing completed")
     return response
