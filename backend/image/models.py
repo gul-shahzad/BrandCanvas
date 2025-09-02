@@ -77,6 +77,9 @@ class ImageGenerationRequest(BaseModel):
   output_format: ImageFormat = Field(
     ImageFormat.PNG, description="Output format for generated images"
   )
+  guideline_ids: list[str] | None = Field(
+    None, description="Guideline identifiers for aligned image generation"
+  )
 
   @field_validator("images")
   @classmethod
@@ -133,6 +136,9 @@ class ImageEditRequest(BaseModel):
   )
   output_format: ImageFormat = Field(
     ImageFormat.PNG, description="Output format for edited image"
+  )
+  guideline_ids: list[str] | None = Field(
+    None, description="Guideline identifiers for aligned image editing"
   )
 
 
