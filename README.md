@@ -1,28 +1,28 @@
 # Brand Aligner 2
-This is the codebase for the BrandAligner 2.0 project. 
+This is the codebase for the BrandAligner 2.0 project.
 
 ## User Stories and Requirements
 
 - **User Story 1: Create media content (image, video) with brand alignment assistance**: As a marketer, I want to generate image and videos aligned with brand guidelines
-- **User Story 2: Add content/assets to campaign and have a “Campaign view”**: As a marketer, I want to group my assets into campaigns, and have a Campaign View where I see all the assets in a campaign and the overall brand alignment score 
+- **User Story 2: Add content/assets to campaign and have a “Campaign view”**: As a marketer, I want to group my assets into campaigns, and have a Campaign View where I see all the assets in a campaign and the overall brand alignment score
 - **User Story 3: Produce a brand alignment report**: As a marketer, I want to upload an existing asset and assess brand alignment based on my company's guidelines
 - **User Story 4: Use AI to improve asset alignment (text revision, precise image editing, video remake)**: As a marketer, I want to one-click regenerate assets (image, video) that do not follow brand guidelines
 
 **High-level requirements (to be refined)**:
-A web app Marketers can use to create media content (image and video) using Google Cloud's generative media models (Gemini 2.5, Imagen 4, Veo 3), in such a way that the content is aligned to brand guidelines of their organization. 
+A web app Marketers can use to create media content (image and video) using Google Cloud's generative media models (Gemini 2.5, Imagen 4, Veo 3), in such a way that the content is aligned to brand guidelines of their organization.
 
 - Users will be able to upload their brand guidelines as PDF (or input text). Guidelines can have categories (e.g. Linkedin, TikTok) which users can create. A brand guidelines can have multiple categories.
-- Users should also be able to upload existing assets (image, video, text - including the ability to provide a public link to a webpage, e.g. blog article) and have an alignment score produced by Gemini for each of the guideline(s) that the user selected. 
-- The alignment score criteria (rubrics) should be inferred from the guidelines and created by Gemini, but should be editable by users. 
+- Users should also be able to upload existing assets (image, video, text - including the ability to provide a public link to a webpage, e.g. blog article) and have an alignment score produced by Gemini for each of the guideline(s) that the user selected.
+- The alignment score criteria (rubrics) should be inferred from the guidelines and created by Gemini, but should be editable by users.
 - When creating an asset, users can tag the asset and/or add it to a campaign
 - When creating an image, users provide text and optionally up to 4 images as input. Users can specify the resolution and aspect ratio.
 - When creating a video, users provide text and optionally 1 image as start frame and/or 1 image as end frame. Users can specify resolution and whether or not to include audio in the generated video.
-- After creating an image, users should be able to refine (i.e. re-generate) the image by prompting for edits, without leaving the page or breaking the workflow. 
+- After creating an image, users should be able to refine (i.e. re-generate) the image by prompting for edits, without leaving the page or breaking the workflow.
 - Users can download assets.
 - Users can create campaigns and add assets to it. A campaign has a title, description, goal, start date, and end date.
 - Users can view all assets in an "Assets" page in a grid view, with thumbnails shown for each asset. Users should be able to filter assets by tags and/or campaigns.
-- Users can view all Campaigns in an Campaign page. Selecting a campaign allows users to see all assets associated with the Campaign and create an alignment report for the Campaign which runs against all assets and produce both per-asset scores and an aggregate, average score. 
-- Assets with low alignment score should have a "re-generate using AI" button that will prompt the corresponding media model (image, video) to regenerate it. 
+- Users can view all Campaigns in an Campaign page. Selecting a campaign allows users to see all assets associated with the Campaign and create an alignment report for the Campaign which runs against all assets and produce both per-asset scores and an aggregate, average score.
+- Assets with low alignment score should have a "re-generate using AI" button that will prompt the corresponding media model (image, video) to regenerate it.
 
 ## Design
 ## **1\. System Overview**
@@ -31,12 +31,12 @@ A web app Marketers can use to create media content (image and video) using Goog
 
 The core workflow is as follows:
 
-1. A user defines **Guidelines** by uploading documents and refining AI-extracted criteria.  
-2. Users create **Assets** (images, text, videos) using generative AI.  
-3. A **Campaign** is created, associating specific Assets with relevant Guidelines.  
-4. An evaluation is triggered, generating a **Report** that scores each asset's brand alignment.  
-5. Users can then edit assets based on the report feedback, creating new asset versions, and re-run the evaluation.  
-6. Campaign can be submitted for review by peers / management 
+1. A user defines **Guidelines** by uploading documents and refining AI-extracted criteria.
+2. Users create **Assets** (images, text, videos) using generative AI.
+3. A **Campaign** is created, associating specific Assets with relevant Guidelines.
+4. An evaluation is triggered, generating a **Report** that scores each asset's brand alignment.
+5. Users can then edit assets based on the report feedback, creating new asset versions, and re-run the evaluation.
+6. Campaign can be submitted for review by peers / management
 
 ---
 
@@ -105,22 +105,20 @@ JSON
   "guideline_version_id": "guide_ver_7g8h9i", // Active version of the guideline
   "name": "Core Visual Identity Guide 2025",
   "description": "Guidelines for all external marketing visuals.",
-  "pdf_uri": "https://storage.googleapis.com/brand-aligner/guides/visual_identity_2025.pdf",
+  "file_uri": "https://storage.googleapis.com/brand-aligner/guides/visual_identity_2025.pdf",
   "applicable_categories": ["IMAGE", "VIDEO", "LINKEDIN_POST"],
   "created_at": "2025-09-10T09:00:00Z",
   "criteria": [
     {
       "criterion_id": "crit_logo_usage",
       "name": "Logo Usage",
-      "description": "Ensures the official logo is used correctly without alterations.",
-      "evaluation_prompt": "Analyze the image for the presence of the official company logo. Verify it is not stretched, recolored, or obscured. The logo must maintain a clear space of at least 10% of the asset's width from the edges.",
+      "criterion_value": "Images should always have the official company logo. It should not be stretched, recolored, or obscured. The logo must maintain a clear space of at least 10% of the asset's width from the edges.",
       "severity": "BLOCKER" // Enum: BLOCKER, WARNING
     },
     {
       "criterion_id": "crit_color_palette",
       "name": "Color Palette",
-      "description": "Verifies that assets use the approved brand color palette.",
-      "evaluation_prompt": "Identify the dominant colors in the asset. Do they primarily belong to the approved brand palette (primary: #0A2342, secondary: #FFFFFF, accent: #2CA58D)?",
+      "criterion_value": "Our dominant colors must adhere to the approved brand palette (primary: #0A2342, secondary: #FFFFFF, accent: #2CA58D)?",
       "severity": "WARNING"
     }
   ]
@@ -216,27 +214,27 @@ The API follows RESTful conventions.
 
 ### **Asset Management**
 
-* POST /v1/assets/generate: Creates a new AssetGroup and its first AssetVersion.  
-  * **Body**: { "name": "...", "category": "...", "prompt": "..." }  
-* POST /v1/assets/groups/{asset\_group\_id}/versions: Creates a new AssetVersion for an existing asset (the "Edit" flow).  
-  * **Body**: { "source\_prompt": "...", "source\_version\_id": "asset\_ver\_..." }  
-* GET /v1/assets/groups: Lists all AssetGroups with their active versions.  
+* POST /v1/assets/generate: Creates a new AssetGroup and its first AssetVersion.
+  * **Body**: { "name": "...", "category": "...", "prompt": "..." }
+* POST /v1/assets/groups/{asset\_group\_id}/versions: Creates a new AssetVersion for an existing asset (the "Edit" flow).
+  * **Body**: { "source\_prompt": "...", "source\_version\_id": "asset\_ver\_..." }
+* GET /v1/assets/groups: Lists all AssetGroups with their active versions.
 * GET /v1/assets/groups/{asset\_group\_id}/versions: Lists all AssetVersions for a given group.
 
 ### **Guideline Management**
 
-* POST /v1/guidelines: Creates a new Guideline from a PDF upload. The backend AI service will parse it and return a draft guideline with extracted criteria.  
-* PUT /v1/guidelines/{guideline\_id}: Updates a guideline, creating a new guideline\_version. The body contains the full Guideline object with edits.  
+* POST /v1/guidelines: Creates a new Guideline from a PDF upload. The backend AI service will parse it and return a draft guideline with extracted criteria.
+* PUT /v1/guidelines/{guideline\_id}: Updates a guideline, creating a new guideline\_version. The body contains the full Guideline object with edits.
 * GET /v1/guidelines: Lists all available guidelines.
 
 ### **Campaign & Report Management**
 
-* POST /v1/campaigns: Creates a new campaign in DRAFT status.  
-  * **Body**: { "name": "...", "assets\_config": \[...\] }  
-* PUT /v1/campaigns/{campaign\_id}: Updates a campaign (e.g., add/remove assets).  
-* POST /v1/campaigns/{campaign\_id}/evaluate: Triggers the AI evaluation. This is an asynchronous call that creates a Report object.  
-  * Returns a report\_id that can be polled for status.  
-* GET /v1/reports/{report\_id}: Retrieves the evaluation report.  
+* POST /v1/campaigns: Creates a new campaign in DRAFT status.
+  * **Body**: { "name": "...", "assets\_config": \[...\] }
+* PUT /v1/campaigns/{campaign\_id}: Updates a campaign (e.g., add/remove assets).
+* POST /v1/campaigns/{campaign\_id}/evaluate: Triggers the AI evaluation. This is an asynchronous call that creates a Report object.
+  * Returns a report\_id that can be polled for status.
+* GET /v1/reports/{report\_id}: Retrieves the evaluation report.
 * POST /v1/campaigns/{campaign\_id}/submit: Submits a campaign for approval. Changes status to PENDING\_APPROVAL.
 
 ---
@@ -245,26 +243,26 @@ The API follows RESTful conventions.
 
 ### **Flow 1: New Campaign Evaluation**
 
-1. **User Creates Campaign**: Frontend sends POST /v1/campaigns with a name and an assets\_config array, mapping asset\_version\_ids to guideline\_version\_ids.  
-2. **User Runs Evaluation**: Frontend sends POST /v1/campaigns/{id}/evaluate.  
-3. **Backend Process**:  
-   * The API validates the request and queues an evaluation job.  
-   * A new Report object is created with a PROCESSING status.  
-   * For each asset in assets\_config, the evaluation service fetches the asset data and the specified guideline criteria.  
-   * The GenAI model is called with the asset and the evaluation\_prompt for each criterion.  
-   * Results are collected, scores are calculated, and the Report object is updated with the final data and a COMPLETED status.  
+1. **User Creates Campaign**: Frontend sends POST /v1/campaigns with a name and an assets\_config array, mapping asset\_version\_ids to guideline\_version\_ids.
+2. **User Runs Evaluation**: Frontend sends POST /v1/campaigns/{id}/evaluate.
+3. **Backend Process**:
+   * The API validates the request and queues an evaluation job.
+   * A new Report object is created with a PROCESSING status.
+   * For each asset in assets\_config, the evaluation service fetches the asset data and the specified guideline criteria.
+   * The GenAI model is called with the asset and the evaluation\_prompt for each criterion.
+   * Results are collected, scores are calculated, and the Report object is updated with the final data and a COMPLETED status.
 4. **User Views Report**: Frontend polls and then retrieves the final results via GET /v1/reports/{report\_id}.
 
 ### **Flow 2: Editing an Asset from a Report**
 
-1. **User Clicks "Edit"**: In the report view, the user decides to edit an asset (asset\_version\_id: asset\_ver\_xyz987).  
-2. **Frontend Action**: The frontend initiates the asset creation flow but passes the original asset's data and the AI feedback as context.  
-3. **User Creates New Version**: The user modifies the prompt (e.g., "Change the background to an approved brand color") and submits. The frontend sends POST /v1/assets/groups/{asset\_group\_id}/versions with the new prompt.  
-4. **Backend Process**:  
-   * A new AssetVersion (asset\_ver\_new456) is created with version\_number incremented and status: ACTIVE.  
-   * The previous version (asset\_ver\_xyz987) has its status changed to ARCHIVED.  
-   * The AssetGroup's active\_version\_id is updated to asset\_ver\_new456.  
-5. **Campaign Update**: The user updates the campaign to use the new version. The frontend sends PUT /v1/campaigns/{id} with the updated assets\_config reflecting the new asset\_version\_id.  
+1. **User Clicks "Edit"**: In the report view, the user decides to edit an asset (asset\_version\_id: asset\_ver\_xyz987).
+2. **Frontend Action**: The frontend initiates the asset creation flow but passes the original asset's data and the AI feedback as context.
+3. **User Creates New Version**: The user modifies the prompt (e.g., "Change the background to an approved brand color") and submits. The frontend sends POST /v1/assets/groups/{asset\_group\_id}/versions with the new prompt.
+4. **Backend Process**:
+   * A new AssetVersion (asset\_ver\_new456) is created with version\_number incremented and status: ACTIVE.
+   * The previous version (asset\_ver\_xyz987) has its status changed to ARCHIVED.
+   * The AssetGroup's active\_version\_id is updated to asset\_ver\_new456.
+5. **Campaign Update**: The user updates the campaign to use the new version. The frontend sends PUT /v1/campaigns/{id} with the updated assets\_config reflecting the new asset\_version\_id.
 6. **Re-evaluation**: The user can now re-run the campaign evaluation to get an updated report.
 
 
@@ -284,6 +282,12 @@ gcloud auth application-default set-quota-project brand-aligner-2
 gcloud config configurations create brandaligner
 ```
 
+Also, impersonate the service account which will be used to sign google cloud URLs, so that you don't have to download keys locally:
+
+```
+gcloud auth application-default login --impersonate-service-account brand-aligner-sa@brand-aligner-2.iam.gserviceaccount.com
+```
+
 Later, you can then just run:
 ```
 gcloud config configurations activate brandaligner
@@ -292,13 +296,13 @@ gcloud config configurations activate brandaligner
 3. To run the app:
 ```
 cp .env.example .env # Edit values if needed
-make run 
+make run
 ```
 
 4. We're using ruff for formatting and linting. Before commits, run:
 ```
-make format 
-make lint 
+make format
+make lint
 ```
 
 5. We're using pytest for unit testing. After creating tests for your features, run:

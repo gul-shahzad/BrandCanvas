@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import type { Asset, AssetGroup } from '@/lib/types';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -12,9 +12,10 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import Image from 'next/image';
-import { PlusCircle, SlidersHorizontal, Tag, Folder, Sparkles } from 'lucide-react';
+import { PlusCircle, SlidersHorizontal, Tag, Folder, Sparkles, UploadCloud, X } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -36,10 +37,8 @@ const transformAssetGroupToAsset = (group: AssetGroup): Asset => {
     name: group.name,
     url: group.active_version.url,
     thumbnailUrl: group.active_version.thumbnail_url,
-    // Backend doesn't have tags/campaigns yet, so we use category as a placeholder
     tags: [group.category],
     campaign: group.category,
-    // Placeholder for alignment score
     alignmentScore: undefined,
   };
 };
@@ -51,27 +50,27 @@ export default function AssetsPage() {
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
   const [filterTag, setFilterTag] = useState('');
   const [filterCampaign, setFilterCampaign] = useState('all');
+  const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
+
+  const fetchAssets = async () => {
+    try {
+      setIsLoading(true);
+      setError(null);
+      const response = await fetch(`${API_URL}/api/v1/assets/groups`);
+      if (!response.ok) {
+        throw new Error('Failed to fetch assets');
+      }
+      const data: AssetGroup[] = await response.json();
+      setAssets(data.map(transformAssetGroupToAsset));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'An unknown error occurred');
+      setAssets([]);
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   useEffect(() => {
-    const fetchAssets = async () => {
-      try {
-        setIsLoading(true);
-        setError(null);
-        const response = await fetch(`${API_URL}/api/v1/assets/groups`);
-        if (!response.ok) {
-          throw new Error('Failed to fetch assets');
-        }
-        const data: AssetGroup[] = await response.json();
-        setAssets(data.map(transformAssetGroupToAsset));
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'An unknown error occurred');
-        // In case of error, keep showing empty array instead of placeholders
-        setAssets([]);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
     fetchAssets();
   }, []);
 
@@ -90,7 +89,7 @@ export default function AssetsPage() {
         ...selectedAsset,
         alignmentScore: {
           score: newScore,
-          justification: `This is a new justification for the score of ${newScore.toFixed(2)}. The analysis was run again.`,
+          justification: `This is a new justification for the score of ${newScore.toFixed(2)}.`,
           guidelineId: '1',
         },
       });
@@ -104,7 +103,7 @@ export default function AssetsPage() {
           <h1 className="text-3xl font-bold font-headline tracking-tight">Assets</h1>
           <p className="text-muted-foreground">Browse, filter, and manage your brand assets.</p>
         </div>
-        <Button size="lg">
+        <Button size="lg" onClick={() => setIsUploadModalOpen(true)}>
           <PlusCircle className="mr-2 h-5 w-5" />
           Upload Asset
         </Button>
@@ -134,9 +133,6 @@ export default function AssetsPage() {
                 </SelectContent>
               </Select>
             </div>
-            <Button variant="outline" className="w-full md:w-auto">
-              <SlidersHorizontal className="mr-2 h-4 w-4" /> More Filters
-            </Button>
           </div>
         </CardContent>
       </Card>
@@ -154,7 +150,7 @@ export default function AssetsPage() {
           {filteredAssets.map(asset => (
             <Card key={asset.id} className="overflow-hidden cursor-pointer hover:shadow-lg transition-shadow group" onClick={() => setSelectedAsset(asset)}>
               <div className="relative aspect-video">
-                <Image src={asset.thumbnailUrl} alt={asset.name} fill className="object-cover transition-transform group-hover:scale-105" />
+                <Image src={asset.thumbnailUrl} alt={asset.name} fill sizes="(max-width: 640px) 100vw, (max-width: 768px) 50vw, (max-width: 1024px) 33vw, (max-width: 1280px) 25vw, 20vw" className="object-cover transition-transform group-hover:scale-105" />
                 {asset.alignmentScore && (
                   <div className="absolute top-2 right-2">
                     <Badge variant={asset.alignmentScore.score > 0.8 ? 'default' : 'destructive'} className={`${asset.alignmentScore.score > 0.8 ? 'bg-green-500' : 'bg-red-500'} text-white`}>
@@ -176,6 +172,16 @@ export default function AssetsPage() {
         </div>
       )}
 
+      <UploadAssetModal
+        isOpen={isUploadModalOpen}
+        onClose={() => setIsUploadModalOpen(false)}
+        onUploadSuccess={() => {
+          setIsUploadModalOpen(false);
+          fetchAssets(); // Refresh the asset list
+          alert("Upload Successful: Your new asset has been added.");
+        }}
+      />
+
       {selectedAsset && (
         <Dialog open={!!selectedAsset} onOpenChange={(open) => !open && setSelectedAsset(null)}>
           <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
@@ -188,7 +194,7 @@ export default function AssetsPage() {
             <Separator />
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6 flex-1 overflow-y-auto pr-2">
               <div className="md:col-span-2 relative bg-muted/30 rounded-lg">
-                <Image src={selectedAsset.url} alt={selectedAsset.name} fill className="object-contain rounded-md" />
+                <Image src={selectedAsset.url} alt={selectedAsset.name} fill sizes="(max-width: 768px) 100vw, 66vw" className="object-contain rounded-md" />
               </div>
               <div className="space-y-6">
                 <div>
@@ -238,5 +244,148 @@ export default function AssetsPage() {
         </Dialog>
       )}
     </div>
+  );
+}
+
+// --- Upload Asset Modal Component ---
+interface UploadAssetModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onUploadSuccess: () => void;
+}
+
+function UploadAssetModal({ isOpen, onClose, onUploadSuccess }: UploadAssetModalProps) {
+  const [name, setName] = useState('');
+  const [category, setCategory] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!file) {
+      setPreview(null);
+      return;
+    }
+    const objectUrl = URL.createObjectURL(file);
+    setPreview(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [file]);
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files[0]) {
+      setFile(e.target.files[0]);
+    }
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+      setFile(e.dataTransfer.files[0]);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!file || !name || !category) {
+      setError('Please fill in all fields and select a file.');
+      return;
+    }
+
+    setIsUploading(true);
+    setError(null);
+
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('name', name);
+    formData.append('category', category);
+
+    try {
+      const response = await fetch(`${API_URL}/api/v1/assets/upload`, {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.detail || 'Failed to upload asset');
+      }
+
+      onUploadSuccess();
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'An unknown error occurred';
+      setError(errorMessage);
+      alert(`Upload Failed: ${errorMessage}`);
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  return (
+    <Dialog open={isOpen} onOpenChange={onClose}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Upload New Asset</DialogTitle>
+          <DialogDescription>
+            Add a new asset by providing a name, category, and media file.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="name">Asset Name</Label>
+            <Input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g., 'Summer Campaign Logo'" required />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="category">Category</Label>
+            <Input id="category" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="e.g., 'Logos'" required />
+          </div>
+          <div className="space-y-2">
+            <Label>Asset File</Label>
+            <div
+              className="relative border-2 border-dashed border-muted-foreground/30 rounded-lg p-6 text-center cursor-pointer hover:border-primary"
+              onClick={() => fileInputRef.current?.click()}
+              onDragOver={handleDragOver}
+              onDrop={handleDrop}
+            >
+              <input
+                type="file"
+                ref={fileInputRef}
+                onChange={handleFileChange}
+                className="hidden"
+                accept="image/*,video/*"
+              />
+              {preview ? (
+                <>
+                  <Image src={preview} alt="File preview" width={150} height={150} className="mx-auto rounded-md object-contain" />
+                   <Button variant="ghost" size="icon" className="absolute top-2 right-2" onClick={(e) => { e.stopPropagation(); setFile(null); }}>
+                    <X className="h-4 w-4" />
+                  </Button>
+                </>
+              ) : (
+                <div className="flex flex-col items-center gap-2 text-muted-foreground">
+                  <UploadCloud className="h-10 w-10" />
+                  <span>Drag & drop a file or click to select</span>
+                  <span className="text-xs">Images or videos</span>
+                </div>
+              )}
+            </div>
+          </div>
+          {error && <p className="text-sm text-red-500">{error}</p>}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose} disabled={isUploading}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={isUploading || !file}>
+              {isUploading ? 'Uploading...' : 'Upload'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

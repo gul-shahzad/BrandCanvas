@@ -3,15 +3,15 @@
 # - https://colab.research.google.com/github/GoogleCloudPlatform/generative-ai/blob/main/gemini/evaluation/evaltask_approach/evaluate_videos_with_gecko.ipynb
 
 import json
+import logging
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import vertexai
-
 from vertexai.generative_models import GenerativeModel, Part
 from vertexai.preview.evaluation import (
   CustomOutputConfig,
@@ -21,288 +21,11 @@ from vertexai.preview.evaluation import (
   RubricGenerationConfig,
 )
 
-MODEL = "gemini-2.5-flash"
-PROJECT_ID = "brand-aligner-2"
-LOCATION = "us-central1"
-
-vertexai.init(project=PROJECT_ID, location=LOCATION)
-
-
-def generate_asset_description(asset: dict) -> str:
-  """Generates a detailed text description for a given visual asset file."""
-  model = GenerativeModel(MODEL)
-  asset_part = Part.from_uri(uri=asset["file_uri"], mime_type=asset["mime_type"])
-
-  description_prompt = """
-    Provide a detailed, single-paragraph description of this asset.
-    Focus on the main subjects, composition, depicted actions, the setting, lighting, color palette, style, and overall mood.
-    This description will be used as a prompt to evaluate quality, so be specific and capture key visual details.
-  """
-
-  try:
-    response = model.generate_content([asset_part, description_prompt])
-    return response.text.strip()
-  except Exception as e:
-    print(f"Error generating description for {asset['file_uri']}: {e}")
-    return "Error generating description."
-
+logger = logging.getLogger(__name__)
 
 _QUESTION_REGEX = re.compile(r"Question:(.*?)Verdict:", re.DOTALL)
 _VERDICT_REGEX = re.compile("Verdict:(.*)")
 _QUESTION_BLOCK_REGEX = re.compile("<question>(.*?)</question>", re.DOTALL)
-_TABLE_STYLE = [
-  {
-    "selector": "th",
-    "props": [
-      ("background-color", "#f2f2f2"),
-      ("border", "1px solid gray"),
-      ("color", "black"),
-      ("font-size", "11pt"),
-      ("text-align", "center"),
-      ("word-break", "break-all"),
-    ],
-  },
-  {"selector": "tr:nth-child(even)", "props": [("background-color", "#f9f9f9")]},
-  {"selector": "tr:nth-child(odd)", "props": [("background-color", "white")]},
-  {"selector": "tr:hover", "props": [("background-color", "#94e6ff")]},
-  {"selector": "td:hover", "props": [("background-color", "#ffffb3")]},
-]
-
-
-@dataclass(kw_only=True, frozen=True)
-class QARecord:
-  """A basic QA Record for storing question-answer pairs."""
-
-  question: str = ""
-  question_type: str = ""
-  gt_answer: str = ""
-  answer_choices: Sequence[str] = field(default_factory=list)
-  justification: str = ""
-
-
-class QAResult(QARecord):
-  """A basic QA Result for storing question-answer results."""
-
-  result: str = ""
-
-  def __init__(self, qa_record: QARecord, result: str):
-    super().__init__(
-      question=qa_record.question,
-      gt_answer=qa_record.gt_answer,
-      answer_choices=qa_record.answer_choices,
-      justification=qa_record.justification,
-    )
-    self.result = result
-
-
-def parse_json_to_qa_records(json_response: str) -> dict[str, Any]:
-  """
-  Parse the JSON response and convert it to a questions and QARecords.
-  """
-  json_response = re.sub(
-    r"(.*```json|```.*)",
-    "",
-    json_response.strip(),
-  )
-  try:
-    data = json.loads(json_response)
-    qa_records = []
-    rubrics = []
-    for qa in data["qas"]:
-      record = QARecord(
-        question=qa["question"],
-        gt_answer=qa["answer"],
-        answer_choices=qa["choices"],
-        justification=qa["justification"],
-      )
-      qa_records.append(record)
-      rubrics.append(
-        f"<question>{record.question}<choices>{','.join(record.answer_choices)}"
-      )
-    return {
-      "questions": "\n".join(rubrics),
-      "keywords": data["keywords"],
-      "qa_records": qa_records,
-    }
-  except json.JSONDecodeError as e:
-    return {
-      "questions": f"Error decoding JSON response: {str(e)}",
-      "keywords": "",
-      "qa_records": json_response,
-    }
-  except KeyError as e:
-    return {
-      "questions": f"Missing required key in JSON structure: {str(e)}",
-      "keywords": "",
-      "qa_records": json_response,
-    }
-
-
-def parse_rubric_results(results: list[str]) -> dict[str, Any]:
-  """Parses the rubric results from the rubric validator response."""
-  rubric_results = {}
-  for result in results:
-    rubric_verdicts = _parse_question_blocks(result)
-    for rubric, verdict in rubric_verdicts:
-      rubric_results[rubric.lower()] = verdict.lower()
-  return {"rubric_results": rubric_results}
-
-
-def _parse_question_blocks(txt: str) -> list[tuple[str, bool]]:
-  """Parses the question blocks from the rubric validator response."""
-  responses = []
-  question_blocks = _QUESTION_BLOCK_REGEX.findall(txt)
-  if not question_blocks:
-    question_blocks = [txt]
-  for block in question_blocks:
-    q = _parse_question(block)
-    v = _parse_verdict(block)
-    if q is not None and v is not None:
-      responses.append((q, v))
-  return responses
-
-
-def _parse_question(txt: str):
-  """Parses the question from the rubric validator response."""
-  if not isinstance(txt, str) or not txt:
-    return None
-  try:
-    txt = txt.split("Verdict:")[0]
-    if "Question:" in txt:
-      return txt.split("Question:")[-1].strip()
-    if question := _QUESTION_REGEX.findall(txt):
-      return question[0].strip()
-  except Exception as e:
-    print(f"Failed to parse question: {str(e)}")
-    return None
-
-
-def _parse_verdict(txt: str):
-  """Parses the verdict from the rubric validator response."""
-  if not isinstance(txt, str) or not txt:
-    return None
-  try:
-    if verdict := _VERDICT_REGEX.findall(txt):
-      verdict = verdict[0].strip()
-      return verdict
-  except Exception as e:
-    print(f"Failed to parse question: {str(e)}")
-    return None
-
-
-def compute_scores(df: "pd.DataFrame") -> "pd.DataFrame":
-  """Computes scores for each row based on QA results."""
-  qa_results = []
-  final_scores = []
-  for idx, row in df.iterrows():
-    rubric_results = {}
-    for key in row.keys():
-      if "rubric_results" in key:
-        rubric_results = row[key]
-    scores = []
-    results = []
-    for qa in row["qa_records"]:
-      q = qa.question.lower()
-      if q in rubric_results:
-        if qa.gt_answer.lower() in rubric_results[q]:
-          results.append(QAResult(qa, f"{qa.gt_answer} ✓"))
-          scores.append(1)
-        else:
-          results.append(QAResult(qa, f"{rubric_results[q]} 🗴"))
-          scores.append(0)
-      else:
-        results.append(QAResult(qa, "no result"))
-        scores.append(0)
-    qa_results.append(results)
-    final_scores.append(np.mean(scores))
-  df_with_score = df.assign(qa_results=qa_results, final_score=final_scores)
-  return df_with_score
-
-
-def pretty_print_qa_records_df(
-  df: "pd.DataFrame", hide_columns: list[str]
-) -> "pd.Styler":
-  """Prints QA records data frame as stylized HTML table."""
-  styled_df = df.copy()
-  for col in df.columns:
-    if (
-      isinstance(df[col][0], list)
-      and df[col][0]
-      and isinstance(df[col][0][0], QARecord)
-    ):
-      styled_df[col] = styled_df[col].apply(lambda x: _qa_records_to_html_table(x))
-  styles = _TABLE_STYLE.copy()
-  styles.append(
-    {
-      "selector": "td",
-      "props": [
-        ("border", "1px solid gray"),
-        ("color", "black"),
-        ("min-width", "100px"),
-        ("text-align", "center"),
-      ],
-    }
-  )
-  return (
-    styled_df.style.hide(axis="index")
-    .hide(subset=hide_columns, axis=1)
-    .set_table_styles(styles)
-  )
-
-
-def pretty_print_result_df(df: "pd.DataFrame", hide_columns: list[str]) -> "pd.Styler":
-  """Prints results data frame as stylized HTML table."""
-  styled_df = df.copy()
-  for col in df.columns:
-    if (
-      isinstance(df[col][0], list)
-      and df[col][0]
-      and isinstance(df[col][0][0], QARecord)
-    ):
-      styled_df[col] = styled_df[col].apply(lambda x: _qa_records_to_html_table(x))
-  styles = _TABLE_STYLE.copy()
-  styles.append(
-    {
-      "selector": "td",
-      "props": [
-        ("border", "1px solid gray"),
-        ("color", "black"),
-        ("min-width", "120px"),
-        ("text-align", "center"),
-      ],
-    }
-  )
-  return (
-    styled_df.style.hide(axis="index")
-    .hide(subset=hide_columns, axis=1)
-    .format({"final_score": "{:,.1f}"})
-    .set_table_styles(styles)
-  )
-
-
-def _qa_records_to_html_table(data: list[QARecord]) -> str:
-  """Converts a list to an HTML table."""
-  if not data:
-    return "<i>No data to display.</i>"
-  html_table = "<table style='border-collapse: collapse'><thead><tr>"
-  # Extract headers from the first element.
-  keys = ["question", "answer_choices", "gt_answer"]
-  if isinstance(data[0], QAResult):
-    keys.append("result")
-  else:
-    keys.append("justification")
-  for key in keys:
-    html_table += f"<th>{key}</th>"
-  html_table += "</tr></thead><tbody>"
-  # Add rows
-  for item in data:
-    html_table += "<tr>"
-    for key in keys:
-      html_table += f"<td>{item.__dict__[key]}</td>"
-    html_table += "</tr>"
-  html_table += "</tbody></table>"
-  return html_table
-
 
 RUBRIC_GENERATION_PROMPT = """
 Given a description of a visual asset (image or video), generate precise multiple-choice questions that verify if the description is correct.
@@ -323,11 +46,11 @@ Given a "description", your answer must respond using this format:
   "keywords": "Your {1}[itemized] {2}[keywords]",
   "qas": [
     The list of QAs in the format "{
-      "question_id": i,
-      "question": "the question",
-      "choices": ["a) option 1", "b) option 2", "c) option 3", "d) option 4"],
-      "justification": "why this question is relevant to the keyword",
-      "answer": "the identifier of the right answer (i.e. a, b, c, or d)"
+      \"question_id\": i,
+      \"question\": \"the question\",
+      \"choices\": [\"a) option 1\", \"b) option 2\", \"c) option 3\", \"d) option 4\"],
+      \"justification\": \"why this question is relevant to the keyword\",
+      \"answer\": \"the identifier of the right answer (i.e. a, b, c, or d)\" 
       }",
   ]
 }
@@ -424,119 +147,276 @@ Verdict: a|b|c|d
 """
 
 
-# Rubric Generation
-rubric_generation_config = RubricGenerationConfig(
-  prompt_template=RUBRIC_GENERATION_PROMPT,
-  parsing_fn=parse_json_to_qa_records,
-)
+@dataclass(kw_only=True, frozen=True)
+class QARecord:
+  """A basic QA Record for storing question-answer pairs."""
 
-# Rubric Validation
-pointwise_metric = PointwiseMetric(
-  metric="gecko_metric",
-  metric_prompt_template=RUBRIC_VALIDATOR_PROMPT,
-  custom_output_config=CustomOutputConfig(
-    return_raw_output=True,
-    parsing_fn=parse_rubric_results,
-  ),
-)
+  question: str = ""
+  question_type: str = ""
+  gt_answer: str = ""
+  answer_choices: Sequence[str] = field(default_factory=list)
+  justification: str = ""
 
-# Rubric Metric
-rubric_based_gecko = RubricBasedMetric(
-  generation_config=rubric_generation_config,
-  critique_metric=pointwise_metric,
-)
 
-assets = [
-  {
-    "mime_type": "video/mp4",
-    "file_uri": "gs://cloud-samples-data/generative-ai/evaluation/videos/mountain.mp4",
-  },
-  {
-    "mime_type": "video/mp4",
-    "file_uri": "gs://cloud-samples-data/generative-ai/evaluation/videos/couple.mp4",
-  },
-  {
-    "mime_type": "image/jpeg",
-    "file_uri": "gs://cloud-samples-data/generative-ai/evaluation/images/coffee.png",
-  },
-  {
-    "mime_type": "image/jpeg",
-    "file_uri": "gs://cloud-samples-data/generative-ai/evaluation/images/camera.png",
-  },
-]
+class QAResult(QARecord):
+  """A basic QA Result for storing question-answer results."""
 
-# 1. Dynamically generate prompts from visual assets
-print("Generating asset descriptions...")
-prompts = []
-assets_for_df = []
-for asset in assets:
-  print(f"  - Describing asset: {asset['file_uri']}")
-  description = generate_asset_description(asset)
-  prompts.append(description)
+  result: str = ""
 
-  # Format the asset into the JSON string required by the evaluation task
-  asset_json_string = json.dumps(
-    {
-      "contents": [
+  def __init__(self, qa_record: QARecord, result: str):
+    super().__init__(
+      question=qa_record.question,
+      gt_answer=qa_record.gt_answer,
+      answer_choices=qa_record.answer_choices,
+      justification=qa_record.justification,
+    )
+    self.result = result
+
+
+class AssetEvaluator:
+  def __init__(self, project_id: str, location: str, model_name: str):
+    self.model_name = model_name
+    vertexai.init(project=project_id, location=location)
+    self.model = GenerativeModel(self.model_name)
+    self._configure_metrics()
+
+  def _configure_metrics(self):
+    """Configures the rubric-based evaluation metric."""
+    rubric_generation_config = RubricGenerationConfig(
+      prompt_template=RUBRIC_GENERATION_PROMPT,
+      parsing_fn=self._parse_json_to_qa_records,
+    )
+    pointwise_metric = PointwiseMetric(
+      metric="gecko_metric",
+      metric_prompt_template=RUBRIC_VALIDATOR_PROMPT,
+      custom_output_config=CustomOutputConfig(
+        return_raw_output=True,
+        parsing_fn=self._parse_rubric_results,
+      ),
+    )
+    self.rubric_based_gecko = RubricBasedMetric(
+      generation_config=rubric_generation_config,
+      critique_metric=pointwise_metric,
+    )
+
+  def evaluate(self, assets: list[dict]) -> dict:
+    """
+    Evaluates a list of visual assets against dynamically generated rubrics.
+    """
+    logger.info("Starting asset evaluation...")
+
+    prompts, assets_for_df = self._prepare_assets_and_prompts(assets)
+    eval_dataset = pd.DataFrame({"prompt": prompts, "asset": assets_for_df})
+
+    logger.info("Generating evaluation rubrics...")
+    dataset_with_rubrics = self.rubric_based_gecko.generate_rubrics(eval_dataset)
+
+    logger.info("Evaluating with generated rubrics...")
+    eval_task = EvalTask(
+      dataset=dataset_with_rubrics,
+      metrics=[self.rubric_based_gecko],
+    )
+    eval_result = eval_task.evaluate(response_column_name="asset")
+
+    logger.info("Evaluation complete. Calculating final scores...")
+    dataset_with_final_scores = self._compute_scores(eval_result.metrics_table)
+    mean_score = np.mean(dataset_with_final_scores["final_score"])
+    logger.info(f"Mean final score: {mean_score}")
+
+    results = self._format_results_for_json(dataset_with_final_scores)
+    return {"mean_score": mean_score, "results": results}
+
+  def _prepare_assets_and_prompts(self, assets: list[dict]) -> tuple[list, list]:
+    """Generates descriptions and formats assets for the evaluation task."""
+    logger.info("Generating asset descriptions...")
+    prompts = []
+    assets_for_df = []
+    for asset in assets:
+      logger.info(f"  - Describing asset: {asset['file_uri']}")
+      description = self._generate_asset_description(asset)
+      prompts.append(description)
+      asset_json_string = json.dumps(
         {
-          "parts": [
+          "contents": [
             {
-              "file_data": {
-                "mime_type": asset["mime_type"],
-                "file_uri": asset["file_uri"],
-              }
+              "parts": [
+                {
+                  "file_data": {
+                    "mime_type": asset["mime_type"],
+                    "file_uri": asset["file_uri"],
+                  }
+                }
+              ]
             }
           ]
         }
+      )
+      assets_for_df.append(asset_json_string)
+    logger.info("Asset descriptions generated.")
+    return prompts, assets_for_df
+
+  def _generate_asset_description(self, asset: dict) -> str:
+    """Generates a text description for a visual asset."""
+    asset_part = Part.from_uri(uri=asset["file_uri"], mime_type=asset["mime_type"])
+    prompt = """
+        Provide a detailed, single-paragraph description of this asset.
+        Focus on the main subjects, composition, depicted actions, the setting,
+        lighting, color palette, style, and overall mood. This description will
+        be used as a prompt to evaluate quality, so be specific and capture
+        key visual details.
+        """
+    try:
+      response = self.model.generate_content([asset_part, prompt])
+      return response.text.strip()
+    except Exception as e:
+      logger.error(f"Error generating description for {asset['file_uri']}: {e}")
+      return "Error generating description."
+
+  @staticmethod
+  def _parse_json_to_qa_records(json_response: str) -> dict[str, Any]:
+    """Parses JSON response into QARecords."""
+    json_response = re.sub(r"(.*```json|```.*)", "", json_response.strip())
+    try:
+      data = json.loads(json_response)
+      qa_records = [
+        QARecord(
+          question=qa["question"],
+          gt_answer=qa["answer"],
+          answer_choices=qa["choices"],
+          justification=qa["justification"],
+        )
+        for qa in data["qas"]
       ]
-    }
+      rubrics = [
+        f"<question>{rec.question}<choices>{','.join(rec.answer_choices)}"
+        for rec in qa_records
+      ]
+      return {
+        "questions": "\n".join(rubrics),
+        "keywords": data["keywords"],
+        "qa_records": qa_records,
+      }
+    except (json.JSONDecodeError, KeyError) as e:
+      logger.error(f"Error parsing JSON to QA records: {e}")
+      return {"questions": "", "keywords": "", "qa_records": []}
+
+  @staticmethod
+  def _parse_rubric_results(results: list[str]) -> dict[str, Any]:
+    """Parses rubric results from the validator response."""
+    rubric_results = {}
+    for result in results:
+      rubric_verdicts = AssetEvaluator._parse_question_blocks(result)
+      for rubric, verdict in rubric_verdicts:
+        rubric_results[rubric.lower()] = verdict.lower()
+    return {"rubric_results": rubric_results}
+
+  @staticmethod
+  def _parse_question_blocks(txt: str) -> list[tuple[str, str]]:
+    """Parses question blocks from the validator response."""
+    responses = []
+    question_blocks = _QUESTION_BLOCK_REGEX.findall(txt) or [txt]
+    for block in question_blocks:
+      q = AssetEvaluator._parse_question(block)
+      v = AssetEvaluator._parse_verdict(block)
+      if q and v:
+        responses.append((q, v))
+    return responses
+
+  @staticmethod
+  def _parse_question(txt: str) -> str | None:
+    """Parses the question from a text block."""
+    if not isinstance(txt, str) or not txt:
+      return None
+    try:
+      txt = txt.split("Verdict:")[0]
+      if "Question:" in txt:
+        return txt.split("Question:")[-1].strip()
+      if question := _QUESTION_REGEX.findall(txt):
+        return question[0].strip()
+    except Exception as e:
+      logger.error(f"Failed to parse question: {e}")
+    return None
+
+  @staticmethod
+  def _parse_verdict(txt: str) -> str | None:
+    """Parses the verdict from a text block."""
+    if not isinstance(txt, str) or not txt:
+      return None
+    try:
+      if verdict := _VERDICT_REGEX.findall(txt):
+        return verdict[0].strip()
+    except Exception as e:
+      logger.error(f"Failed to parse verdict: {e}")
+    return None
+
+  @staticmethod
+  def _compute_scores(df: pd.DataFrame) -> pd.DataFrame:
+    """Computes scores for each row based on QA results."""
+    qa_results = []
+    final_scores = []
+    for _, row in df.iterrows():
+      rubric_results = row.get("gecko_metric/rubric_results", {})
+      scores = []
+      results = []
+      for qa in row["qa_records"]:
+        q = qa.question.lower()
+        if q in rubric_results:
+          if qa.gt_answer.lower() in rubric_results[q]:
+            results.append(QAResult(qa, f"{qa.gt_answer} ✓"))
+            scores.append(1)
+          else:
+            results.append(QAResult(qa, f"{rubric_results[q]} 🗴"))
+            scores.append(0)
+        else:
+          results.append(QAResult(qa, "no result"))
+          scores.append(0)
+      qa_results.append(results)
+      final_scores.append(np.mean(scores) if scores else 0)
+    return df.assign(qa_results=qa_results, final_score=final_scores)
+
+  @staticmethod
+  def _format_results_for_json(df: pd.DataFrame) -> list[dict]:
+    """Converts the results DataFrame to a JSON-serializable list."""
+    results = df.to_dict(orient="records")
+    for record in results:
+      if "qa_records" in record:
+        record["qa_records"] = [asdict(qa) for qa in record["qa_records"]]
+      if "qa_results" in record:
+        record["qa_results"] = [asdict(qa) for qa in record["qa_results"]]
+    return results
+
+
+if __name__ == "__main__":
+  logging.basicConfig(level=logging.INFO)
+
+  # Configuration
+  PROJECT_ID = "brand-aligner-2"
+  LOCATION = "us-central1"
+  MODEL_NAME = "gemini-2.5-flash"
+
+  # Example Assets
+  example_assets = [
+    {
+      "mime_type": "video/mp4",
+      "file_uri": "gs://cloud-samples-data/generative-ai/evaluation/videos/mountain.mp4",
+    },
+    # {
+    #   "mime_type": "video/mp4",
+    #   "file_uri": "gs://cloud-samples-data/generative-ai/evaluation/videos/couple.mp4",
+    # },
+    # {
+    #   "mime_type": "image/jpeg",
+    #   "file_uri": "gs://cloud-samples-data/generative-ai/evaluation/images/coffee.png",
+    # },
+    # {
+    #   "mime_type": "image/jpeg",
+    #   "file_uri": "gs://cloud-samples-data/generative-ai/evaluation/images/camera.png",
+    # },
+  ]
+
+  # Execution
+  evaluator = AssetEvaluator(
+    project_id=PROJECT_ID, location=LOCATION, model_name=MODEL_NAME
   )
-  assets_for_df.append(asset_json_string)
-
-print("\nAsset descriptions generated.")
-
-# 2. Create the evaluation dataset from the generated prompts
-eval_dataset = pd.DataFrame(
-  {
-    "prompt": prompts,
-    "asset": assets_for_df,
-  }
-)
-
-# 3. Generate rubrics based on the new prompts
-print("\nGenerating evaluation rubrics...")
-dataset_with_rubrics = rubric_based_gecko.generate_rubrics(eval_dataset)
-print("Rubrics generated. Displaying QA records (use display() if in a notebook):")
-print(
-  pretty_print_qa_records_df(
-    dataset_with_rubrics, hide_columns=["prompt", "asset", "rubrics"]
-  )
-)
-
-# 4. Evaluate with rubrics
-print("\nEvaluating with generated rubrics...")
-eval_task = EvalTask(
-  dataset=dataset_with_rubrics,
-  metrics=[rubric_based_gecko],
-)
-eval_result = eval_task.evaluate(response_column_name="asset")
-
-# 5. Calculate and display final scores
-print("Evaluation complete. Calculating final scores...")
-dataset_with_final_scores = compute_scores(eval_result.metrics_table)
-mean_score = np.mean(dataset_with_final_scores["final_score"])
-print(f"Mean final score: {mean_score}")
-
-print("\nDisplaying final results (use display() if in a notebook):")
-print(
-  pretty_print_result_df(
-    dataset_with_final_scores,
-    hide_columns=[
-      "prompt",
-      "asset",
-      "rubrics",
-      "qa_records",
-      "gecko_metric/rubric_results",
-    ],
-  )
-)
+  evaluation_results = evaluator.evaluate(example_assets)
+  print(json.dumps(evaluation_results, indent=2))

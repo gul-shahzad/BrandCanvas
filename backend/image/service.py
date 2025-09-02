@@ -6,11 +6,18 @@ import uuid
 from datetime import datetime
 
 from google import genai
-from google.api_core import exceptions, retry_async
+from google.api_core import exceptions
 from google.cloud.storage import Client as StorageClient
 from google.genai import types
 from google.genai.errors import ClientError, ServerError
 from PIL import Image as PILImage
+from tenacity import (
+  retry,
+  retry_if_exception,
+  stop_after_attempt,
+  stop_after_delay,
+  wait_exponential,
+)
 
 from backend.core.config import settings
 from backend.image.config import ImageServiceConfig
@@ -23,20 +30,25 @@ from backend.image.models import (
   ImageGenerationType,
   ImageResolution,
 )
-from backend.image.prompts import ImageEditingPrompts, ImageGenerationPrompts
+from backend.image.prompts import (
+  BrandAlignmentPrompts,
+  ImageEditingPrompts,
+  ImageGenerationPrompts,
+)
 
 logger = logging.getLogger(__name__)
+logger.setLevel(settings.LOG_LEVEL)
 
 
-def _is_retryable_error(exception):
+def _is_vertex_retryable_error(exception):
   """Custom predicate to determine if an error should be retried."""
   # Handle standard Google API Core exceptions
   retryable_exceptions = (
-    exceptions.ServiceUnavailable
-    | exceptions.DeadlineExceeded
-    | exceptions.InternalServerError
-    | exceptions.TooManyRequests
-    | exceptions.ResourceExhausted
+    exceptions.ServiceUnavailable,
+    exceptions.DeadlineExceeded,
+    exceptions.InternalServerError,
+    exceptions.TooManyRequests,
+    exceptions.ResourceExhausted,
   )
   if isinstance(exception, retryable_exceptions):
     return True
@@ -46,9 +58,8 @@ def _is_retryable_error(exception):
     # ClientError includes 429 (RESOURCE_EXHAUSTED) status
     # Retry on quota exceeded and rate limiting errors
     if hasattr(exception, "status_code"):
-      return (
-        exception.status_code in [429, 503, 504]
-        or "Quota exceeded" in exception.message
+      return exception.status_code in [429, 503, 504] or "Quota exceeded" in str(
+        exception
       )
     return False
 
@@ -61,28 +72,26 @@ def _is_retryable_error(exception):
 def _is_storage_retryable_error(exception):
   """Custom predicate for storage operation retries."""
   storage_exceptions = (
-    exceptions.ServiceUnavailable
-    | exceptions.DeadlineExceeded
-    | exceptions.InternalServerError
+    exceptions.ServiceUnavailable,
+    exceptions.DeadlineExceeded,
+    exceptions.InternalServerError,
   )
   return isinstance(exception, storage_exceptions)
 
 
-def api_retry(
+def vertex_api_retry(
   initial: float = 2.0,
   maximum: float = 60.0,
   multiplier: float = 2.0,
   timeout: float = 300.0,
 ):
   """Decorator for retrying GenAI API calls with exponential backoff."""
-  retry_config = retry_async.AsyncRetry(
-    initial=initial,
-    maximum=maximum,
-    multiplier=multiplier,
-    timeout=timeout,
-    predicate=_is_retryable_error,
+  return retry(
+    retry=retry_if_exception(_is_vertex_retryable_error),
+    wait=wait_exponential(multiplier=multiplier, min=initial, max=maximum),
+    stop=stop_after_delay(timeout) | stop_after_attempt(10),
+    reraise=True,
   )
-  return retry_config
 
 
 def storage_retry(
@@ -92,14 +101,12 @@ def storage_retry(
   timeout: float = 120.0,
 ):
   """Decorator for retrying storage operations with exponential backoff."""
-  retry_config = retry_async.AsyncRetry(
-    initial=initial,
-    maximum=maximum,
-    multiplier=multiplier,
-    timeout=timeout,
-    predicate=_is_storage_retryable_error,
+  return retry(
+    retry=retry_if_exception(_is_storage_retryable_error),
+    wait=wait_exponential(multiplier=multiplier, min=initial, max=maximum),
+    stop=stop_after_delay(timeout) | stop_after_attempt(10),
+    reraise=True,
   )
-  return retry_config
 
 
 class ImageService:
@@ -112,10 +119,10 @@ class ImageService:
     self.storage_config = config.storage_config
 
     # Initialize the Gen AI client (supports both sync and async operations)
-    self.genai_client = genai.Client(
+    self.imagen_client = genai.Client(
       vertexai=True,
       project=settings.PROJECT_ID,
-      location=settings.LOCATION,
+      location="us-central1",
     )
     self.gemini_client = genai.Client(
       vertexai=True,
@@ -126,11 +133,25 @@ class ImageService:
     # Storage client for Cloud Storage operations
     self.storage_client = StorageClient(project=settings.PROJECT_ID)
 
+  async def get_guideline_criteria(self, guideline_id: str) -> list[dict]:
+    """
+    Placeholder method. Will be implemented by an external service.
+
+    Args:
+        guideline_id: Identifier for the brand guideline
+
+    Returns:
+        List of criteria dictionaries with evaluation prompts
+    """
+    # TODO: Invoke actual method here when ready.
+    return []
+
   async def generate(
     self,
     parts: list[types.Part],
     aspect_ratio: AspectRatio = AspectRatio.SQUARE,
     resolution: ImageResolution = ImageResolution.RESOLUTION_1K,
+    guideline_ids: list[str] | None = None,
   ) -> ImageGenerationResponse:
     """
     Generate images based on the provided parts.
@@ -139,6 +160,7 @@ class ImageService:
         parts: List of Part objects containing text and/or images
         aspect_ratio: Aspect ratio for text-to-image generation
         resolution: Resolution for text-to-image generation
+        guideline_ids: Optional list of guideline IDs for brand alignment
 
     Returns:
         ImageGenerationResponse with generated images
@@ -146,10 +168,12 @@ class ImageService:
     generation_type = self._determine_generation_type(parts)
 
     if generation_type == ImageGenerationType.TEXT_TO_IMAGE:
-      return await self._generate_text_to_image(parts, aspect_ratio, resolution)
+      return await self._generate_text_to_image(
+        parts, aspect_ratio, resolution, guideline_ids
+      )
     else:
       # Gemini doesn't support custom resolution/aspect ratio
-      return await self._generate_image_to_image(parts)
+      return await self._generate_image_to_image(parts, guideline_ids)
 
   def _determine_generation_type(self, parts: list[types.Part]) -> ImageGenerationType:
     """Determine if this is text-to-image or image-to-image generation."""
@@ -171,6 +195,60 @@ class ImageService:
         text_parts.append(part.text)
     return " ".join(text_parts)
 
+  async def _build_brand_aligned_prompt(
+    self, base_prompt: str, guideline_ids: list[str] | None
+  ) -> str:
+    """
+    Enhance prompt with brand guideline constraints.
+
+    Args:
+        base_prompt: Original generation prompt
+        guideline_ids: List of guideline IDs to incorporate
+
+    Returns:
+        Enhanced prompt with brand alignment instructions
+    """
+    if not guideline_ids:
+      return base_prompt
+
+    # Collect all criteria from all guidelines
+    all_criteria = []
+    for guideline_id in guideline_ids:
+      criteria = await self.get_guideline_criteria(guideline_id)
+      all_criteria.extend(criteria)
+
+    if not all_criteria:
+      return base_prompt
+
+    # Build brand-specific constraints
+    blocker_constraints = []
+    warning_constraints = []
+
+    for criterion in all_criteria:
+      constraint = f"- {criterion['name']}: {criterion['description']}"
+      if criterion.get("severity") == "BLOCKER":
+        blocker_constraints.append(constraint)
+      else:
+        warning_constraints.append(constraint)
+
+    # Construct the enhanced prompt
+    enhanced_prompt = f"{base_prompt}\n\n"
+    enhanced_prompt += "BRAND GUIDELINES REQUIREMENTS:\n"
+
+    if blocker_constraints:
+      enhanced_prompt += "\nCRITICAL (Must Follow):\n"
+      enhanced_prompt += "\n".join(blocker_constraints)
+
+    if warning_constraints:
+      enhanced_prompt += "\n\nIMPORTANT (Should Follow):\n"
+      enhanced_prompt += "\n".join(warning_constraints)
+
+    enhanced_prompt += (
+      "\n\nEnsure the generated image adheres to these brand guidelines."
+    )
+
+    return enhanced_prompt
+
   def _extract_images(self, parts: list[types.Part]) -> list[tuple[bytes, str]]:
     """Extract image data and mime types from parts."""
     images = []
@@ -190,12 +268,13 @@ class ImageService:
           images.append((part.data, mime_type))
     return images
 
-  # @api_retry()
+  @vertex_api_retry()
   async def _generate_text_to_image(
     self,
     parts: list[types.Part],
     aspect_ratio: AspectRatio = AspectRatio.SQUARE,
     resolution: ImageResolution = ImageResolution.RESOLUTION_1K,
+    guideline_ids: list[str] | None = None,
   ) -> ImageGenerationResponse:
     """
     Generate images from text using Imagen model.
@@ -203,6 +282,10 @@ class ImageService:
     Uses async API with configurable retry logic.
     """
     prompt = self._extract_text_prompt(parts)
+
+    # Enhance prompt with brand guidelines if provided
+    prompt = await self._build_brand_aligned_prompt(prompt, guideline_ids)
+
     try:
       logger.debug(f"Generating image with prompt: {prompt[:100]}...")
 
@@ -226,7 +309,7 @@ class ImageService:
       )
 
       # Direct async generation call (retry handled by decorator)
-      response = await self.genai_client.aio.models.generate_content(
+      response = await self.imagen_client.aio.models.generate_content(
         model=self.model_config.imagen_model,
         contents=contents,
         config=generate_content_config,
@@ -250,6 +333,7 @@ class ImageService:
           "prompt": prompt,
           "aspect_ratio": aspect_ratio.value,
           "resolution": resolution.value,
+          "guideline_ids": guideline_ids,
         },
       )
 
@@ -257,9 +341,11 @@ class ImageService:
       logger.error(f"Error generating image with Imagen: {e}")
       raise
 
+  @vertex_api_retry()
   async def _generate_image_to_image(
     self,
     parts: list[types.Part],
+    guideline_ids: list[str] | None = None,
   ) -> ImageGenerationResponse:
     """
     Generate/edit images using Gemini model for image-to-image tasks.
@@ -267,12 +353,16 @@ class ImageService:
     Uses async API with configurable retry logic.
     """
     text_prompt = self._extract_text_prompt(parts)
+
+    # Enhance prompt with brand guidelines if provided
+    text_prompt = await self._build_brand_aligned_prompt(text_prompt, guideline_ids)
+
     images = self._extract_images(parts)
 
     if not images:
       raise ValueError("No images found in parts for image-to-image generation")
 
-    contents = self._build_gemini_contents(text_prompt, images)
+    contents = self._build_gemini_contents(text_prompt, images, guideline_ids)
 
     generate_content_config = types.GenerateContentConfig(
       temperature=self.model_config.gemini_temperature,
@@ -318,6 +408,7 @@ class ImageService:
           "model": self.model_config.gemini_model,
           "prompt": text_prompt,
           "input_images_count": len(images),
+          "guideline_ids": guideline_ids,
         },
       )
 
@@ -329,12 +420,21 @@ class ImageService:
       raise
 
   def _build_gemini_contents(
-    self, text_prompt: str, images: list[tuple[bytes, str]]
+    self,
+    text_prompt: str,
+    images: list[tuple[bytes, str]],
+    guideline_ids: list[str] | None = None,
   ) -> list[types.Content]:
     """Build content structure for Gemini API."""
     parts = []
 
-    preamble = types.Part.from_text(text=ImageEditingPrompts.GENERAL_EDITOR_PREAMBLE)
+    # Use brand compliance editor if guidelines are provided
+    if guideline_ids:
+      preamble = types.Part.from_text(
+        text=BrandAlignmentPrompts.BRAND_COMPLIANCE_EDITOR
+      )
+    else:
+      preamble = types.Part.from_text(text=ImageEditingPrompts.GENERAL_EDITOR_PREAMBLE)
     parts.append(preamble)
 
     for idx, (image_data, mime_type) in enumerate(images):
@@ -407,29 +507,36 @@ class ImageService:
 
     if not request.images:
       return await self._generate_text_to_image(
-        parts, request.aspect_ratio, request.resolution
+        parts, request.aspect_ratio, request.resolution, request.guideline_ids
       )
     else:
       # For image-to-image, aspect ratio and resolution are not customizable
-      return await self.generate(parts)
+      return await self._generate_image_to_image(parts, request.guideline_ids)
 
   # @api_retry()
   async def edit_image(
     self,
     request: ImageEditRequest,
+    guideline_ids: list[str] | None = None,
   ) -> ImageGenerationResponse:
     """
     Edit an image based on instructions.
 
     Args:
         request: ImageEditRequest with editing parameters
+        guideline_ids: Optional list of guideline IDs for brand alignment
 
     Returns:
         ImageGenerationResponse with edited image
     """
     parts = []
 
-    if request.maintain_content:
+    # Use brand compliance editor if guidelines are provided
+    if guideline_ids:
+      preamble = types.Part.from_text(
+        text=BrandAlignmentPrompts.BRAND_COMPLIANCE_EDITOR
+      )
+    elif request.maintain_content:
       preamble = types.Part.from_text(
         text=ImageEditingPrompts.CONTENT_PRESERVING_EDITOR
       )
@@ -458,7 +565,12 @@ class ImageService:
     if request.reference_image:
       parts.append(types.Part.from_text(text=ImageEditingPrompts.CURRENT_IMAGE_CONTEXT))
 
-    parts.append(types.Part.from_text(text=request.instruction))
+    # Enhance instruction with brand guidelines if provided
+    instruction = request.instruction
+    if guideline_ids:
+      instruction = await self._build_brand_aligned_prompt(instruction, guideline_ids)
+
+    parts.append(types.Part.from_text(text=instruction))
 
     contents = [types.Content(role="user", parts=parts)]
 
@@ -504,6 +616,7 @@ class ImageService:
           "model": self.model_config.gemini_model,
           "instruction": request.instruction,
           "maintain_content": request.maintain_content,
+          "guideline_ids": guideline_ids,
         },
       )
 

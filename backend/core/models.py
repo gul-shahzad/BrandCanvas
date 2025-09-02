@@ -7,8 +7,9 @@ from pydantic import BaseModel, Field
 class AssetVersion(BaseModel):
   id: str = Field(..., description="Unique identifier for the asset version")
   source_prompt: str
-  url: str
-  thumbnail_url: str
+  gcs_path: str  # Permanent path to the object in GCS
+  url: str  # Temporary signed URL for client access
+  thumbnail_url: str  # Temporary signed URL for client access
   source_version_id: str | None = None
   created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
@@ -36,8 +37,7 @@ class Category(str, Enum):
 class Criterion(BaseModel):
   criterion_id: str
   name: str
-  description: str
-  evaluation_prompt: str
+  criterion_value: str
   severity: Severity
 
 
@@ -47,6 +47,16 @@ class Guideline(BaseModel):
   name: str
   description: str
   file_uri: str
-  applicable_categories: Category
-  created_at: datetime
+  applicable_categories: list[Category]
   criteria: list[Criterion]
+  created_at: datetime
+
+class Campaign(BaseModel):
+  campaign_id: str
+  campaign_version_id: str
+  additional_guidance: str
+  name: str
+  description: str
+  assets: list[AssetGroup]
+  guidelines: list[Guideline]
+  created_at: datetime

@@ -2,7 +2,9 @@ import base64
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
+from google.api_core import exceptions
 from google.genai import types
+from google.genai.errors import ClientError, ServerError
 
 from backend.image import (
   AspectRatio,
@@ -11,8 +13,13 @@ from backend.image import (
   ImageFormat,
   ImageGenerationRequest,
   ImageGenerationType,
+  ImageResolution,
   ImageService,
   ImageServiceConfig,
+)
+from backend.image.service import (
+  _is_storage_retryable_error,
+  _is_vertex_retryable_error,
 )
 
 
@@ -119,7 +126,7 @@ async def test_generate_from_request_text_to_image(mock_image_service):
   mock_response.candidates = [mock_candidate]
 
   # Mock the actual async API call
-  mock_image_service.genai_client.aio.models.generate_content = AsyncMock(
+  mock_image_service.imagen_client.aio.models.generate_content = AsyncMock(
     return_value=mock_response
   )
 
@@ -182,7 +189,7 @@ async def test_edit_image_request(mock_image_service):
       mock_buffer.read.return_value = b"edited_image_data"
       mock_bytesio.return_value = mock_buffer
 
-      mock_image_service.genai_client.aio.models.generate_content = AsyncMock(
+      mock_image_service.gemini_client.aio.models.generate_content = AsyncMock(
         return_value=mock_response
       )
 
@@ -191,3 +198,155 @@ async def test_edit_image_request(mock_image_service):
   assert response.generation_type == ImageGenerationType.IMAGE_TO_IMAGE
   assert len(response.images) == 1
   assert response.metadata["maintain_content"] is True
+
+
+@pytest.mark.asyncio
+async def test_generate_from_request_with_guidelines(mock_image_service):
+  """Test image generation with brand guidelines."""
+  request = ImageGenerationRequest(
+    prompt="Create a product image",
+    aspect_ratio=AspectRatio.SQUARE,
+    resolution=ImageResolution.RESOLUTION_1K,
+    guideline_ids=["guideline_1", "guideline_2"],
+  )
+
+  # Mock the guideline criteria retrieval
+  mock_image_service.get_guideline_criteria = AsyncMock(
+    side_effect=[
+      [
+        {
+          "criterion_id": "crit_logo_usage",
+          "name": "Logo Usage",
+          "description": "Ensure proper logo placement",
+          "severity": "BLOCKER",
+        }
+      ],
+      [
+        {
+          "criterion_id": "crit_colors",
+          "name": "Brand Colors",
+          "description": "Use approved brand colors",
+          "severity": "WARNING",
+        }
+      ],
+    ]
+  )
+
+  mock_response = MagicMock()
+  mock_candidate = MagicMock()
+  mock_part = MagicMock()
+  mock_part.data = b"generated_image"
+  mock_part.mime_type = "image/png"
+
+  mock_candidate.content.parts = [mock_part]
+  mock_response.candidates = [mock_candidate]
+
+  mock_image_service.imagen_client.aio.models.generate_content = AsyncMock(
+    return_value=mock_response
+  )
+
+  response = await mock_image_service.generate_from_request(request)
+
+  assert response.generation_type == ImageGenerationType.TEXT_TO_IMAGE
+  assert len(response.images) == 1
+  assert response.metadata["guideline_ids"] == ["guideline_1", "guideline_2"]
+
+  # Verify that get_guideline_criteria was called for each guideline
+  assert mock_image_service.get_guideline_criteria.call_count == 2
+
+
+class TestRetryLogic:
+  """Test retry logic functionality with tenacity."""
+
+  def test_is_retryable_error_api_exceptions(self):
+    """Test that standard Google API exceptions are retryable."""
+    retryable_exceptions = [
+      exceptions.ServiceUnavailable("Service unavailable"),
+      exceptions.DeadlineExceeded("Deadline exceeded"),
+      exceptions.InternalServerError("Internal server error"),
+      exceptions.TooManyRequests("Too many requests"),
+      exceptions.ResourceExhausted("Resource exhausted"),
+    ]
+
+    for exc in retryable_exceptions:
+      assert _is_vertex_retryable_error(exc) is True
+
+  def test_is_retryable_error_genai_errors(self):
+    """Test that GenAI SDK errors are properly handled."""
+    # Mock ClientError with status_code
+    client_error_429 = MagicMock(spec=ClientError)
+    client_error_429.status_code = 429
+    assert _is_vertex_retryable_error(client_error_429) is True
+
+    client_error_503 = MagicMock(spec=ClientError)
+    client_error_503.status_code = 503
+    assert _is_vertex_retryable_error(client_error_503) is True
+
+    client_error_400 = MagicMock(spec=ClientError)
+    client_error_400.status_code = 400
+    assert _is_vertex_retryable_error(client_error_400) is False
+
+    # ServerError should always be retryable
+    server_error = MagicMock(spec=ServerError)
+    assert _is_vertex_retryable_error(server_error) is True
+
+  def test_is_storage_retryable_error(self):
+    """Test storage retry logic."""
+    retryable_exceptions = [
+      exceptions.ServiceUnavailable("Service unavailable"),
+      exceptions.DeadlineExceeded("Deadline exceeded"),
+      exceptions.InternalServerError("Internal server error"),
+    ]
+
+    for exc in retryable_exceptions:
+      assert _is_storage_retryable_error(exc) is True
+
+    # Non-retryable exceptions
+    non_retryable = [
+      exceptions.InvalidArgument("Invalid argument"),
+      ValueError("Value error"),
+    ]
+
+    for exc in non_retryable:
+      assert _is_storage_retryable_error(exc) is False
+
+  @pytest.mark.asyncio
+  async def test_retry_on_api_error(self):
+    """Test that the retry decorator actually retries on API errors."""
+    config = MagicMock(spec=ImageServiceConfig)
+    config.model_config = MagicMock()
+    config.model_config.imagen_model = "test-model"
+    config.model_config.gemini_model = "test-gemini"
+    config.model_config.gemini_temperature = 0.7
+    config.model_config.gemini_top_p = 0.9
+    config.model_config.gemini_max_output_tokens = 1000
+    config.model_config.gemini_response_modalities = ["TEXT", "IMAGE"]
+    config.safety_config = MagicMock()
+    config.storage_config = MagicMock()
+
+    service = ImageService(config)
+
+    # Mock the client's generate_content to fail twice then succeed
+    mock_response = MagicMock()
+    mock_response.candidates = [MagicMock()]
+    mock_response.candidates[0].content.parts = []
+
+    with patch.object(
+      service.imagen_client.aio.models, "generate_content", new_callable=AsyncMock
+    ) as mock_gen:
+      mock_gen.side_effect = [
+        exceptions.ServiceUnavailable("Service unavailable"),
+        exceptions.ServiceUnavailable("Service unavailable"),
+        mock_response,
+      ]
+
+      part = MagicMock(spec=types.Part)
+      part.text = "Test prompt"
+      parts = [part]
+
+      # This should retry and eventually succeed
+      result = await service._generate_text_to_image(parts)
+
+      # Verify it was called 3 times (2 failures + 1 success)
+      assert mock_gen.call_count == 3
+      assert result is not None

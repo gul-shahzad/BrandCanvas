@@ -1,20 +1,29 @@
 'use client';
 
+import { useState, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import Image from 'next/image';
 import { ArrowRight, Folder, ImageIcon, Sparkles } from 'lucide-react';
 import Link from 'next/link';
-import type { Asset } from '@/lib/types';
+import type { Asset, AssetGroup } from '@/lib/types';
 
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
-const placeholderAssets: Asset[] = [
-  { id: '1', type: 'image', name: 'Summer Campaign Image 1', url: 'https://picsum.photos/seed/1/600/400', thumbnailUrl: 'https://picsum.photos/seed/1/300/200', tags: ['summer', 'beach'], campaign: 'Summer 2024' },
-  { id: '2', type: 'image', name: 'Product Shot - Blue Bottle', url: 'https://picsum.photos/seed/2/600/400', thumbnailUrl: 'https://picsum.photos/seed/2/300/200', tags: ['product', 'blue'], campaign: 'Q3 Products', alignmentScore: { score: 0.85, justification: "The use of the primary blue color is excellent. However, the logo placement is slightly off-center.", guidelineId: '1' } },
-  { id: '3', type: 'image', name: 'Winter Ad', url: 'https://picsum.photos/seed/3/600/400', thumbnailUrl: 'https://picsum.photos/seed/3/300/200', tags: ['winter', 'ad'], campaign: 'Winter 2024' },
-  { id: '4', type: 'image', name: 'Team Photo', url: 'https://picsum.photos/seed/4/600/400', thumbnailUrl: 'https://picsum.photos/seed/4/300/200', tags: ['team', 'corporate'], campaign: 'Internal' },
-];
+// Helper function to transform backend data into frontend format
+const transformAssetGroupToAsset = (group: AssetGroup): Asset => {
+  return {
+    id: group.id,
+    versionId: group.active_version.id,
+    name: group.name,
+    url: group.active_version.url,
+    thumbnailUrl: group.active_version.thumbnail_url,
+    tags: [group.category],
+    campaign: group.category,
+    alignmentScore: undefined,
+  };
+};
 
 const placeholderCampaigns = [
     { id: '1', name: 'Summer 2024', assetCount: 2, status: 'In Progress' },
@@ -23,6 +32,35 @@ const placeholderCampaigns = [
 ];
 
 export default function DashboardPage() {
+  const [recentAssets, setRecentAssets] = useState<Asset[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const fetchRecentAssets = async () => {
+      try {
+        setIsLoading(true);
+        setError(null);
+        const response = await fetch(`${API_URL}/api/v1/assets/groups`);
+        if (!response.ok) {
+          throw new Error('Failed to fetch recent assets');
+        }
+        const data: AssetGroup[] = await response.json();
+        // Sort by name descending as a proxy for recency and take the first 4
+        const sortedAssets = data
+          .sort((a, b) => b.name.localeCompare(a.name))
+          .slice(0, 4);
+        setRecentAssets(sortedAssets.map(transformAssetGroupToAsset));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'An unknown error occurred');
+        setRecentAssets([]);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    fetchRecentAssets();
+  }, []);
 
   return (
     <div className="space-y-8">
@@ -41,16 +79,26 @@ export default function DashboardPage() {
             </Button>
           </CardHeader>
           <CardContent>
-            <div className="grid grid-cols-2 gap-4">
-                {placeholderAssets.slice(0, 4).map(asset => (
-                    <Link href="/dashboard/assets" key={asset.id} className="group relative">
-                        <Image src={asset.thumbnailUrl} alt={asset.name} width={300} height={200} className="rounded-md object-cover aspect-video transition-transform group-hover:scale-105" data-ai-hint="stock image" />
-                        <div className="absolute bottom-0 left-0 right-0 bg-black/50 p-2 text-white rounded-b-md">
-                            <p className="text-xs font-semibold truncate">{asset.name}</p>
-                        </div>
-                    </Link>
-                ))}
-            </div>
+            {isLoading ? (
+              <div className="text-center py-10">
+                <p>Loading recent assets...</p>
+              </div>
+            ) : error ? (
+              <div className="text-center py-10 text-red-500">
+                <p>Error: {error}</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-4">
+                  {recentAssets.map(asset => (
+                      <Link href="/dashboard/assets" key={asset.id} className="group relative">
+                          <Image src={asset.thumbnailUrl} alt={asset.name} width={300} height={200} className="rounded-md object-cover aspect-video transition-transform group-hover:scale-105" />
+                          <div className="absolute bottom-0 left-0 right-0 bg-black/50 p-2 text-white rounded-b-md">
+                              <p className="text-xs font-semibold truncate">{asset.campaign} - {asset.name}</p>
+                          </div>
+                      </Link>
+                  ))}
+              </div>
+            )}
           </CardContent>
         </Card>
 
