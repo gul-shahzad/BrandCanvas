@@ -6,19 +6,20 @@ import json
 import logging
 import mimetypes
 import re
-from collections.abc import Sequence
-from dataclasses import asdict, dataclass, field
-from functools import lru_cache
 from typing import Any
 
 import numpy as np
-import pandas as pd
 import vertexai
-from fastapi import APIRouter, Depends
 from vertexai.generative_models import GenerativeModel, Part
 
-from backend.core.config import settings
-from backend.core.models import Criterion, EvaluateRequest
+from backend.core.models import (
+  AssetEvaluation,
+  Campaign,
+  CampaignEvaluationResult,
+  Criterion,
+  GuidelineRubric,
+  GuidelineVerdict,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +27,6 @@ _QUESTION_REGEX = re.compile(r"Question:(.*?)Verdict:", re.DOTALL)
 _VERDICT_REGEX = re.compile("Verdict:(.*)")
 _QUESTION_BLOCK_REGEX = re.compile("<question>(.*?)</question>", re.DOTALL)
 
-# This is now a template, with placeholders for dynamic content.
 RUBRIC_GENERATION_PROMPT_TEMPLATE = """
 Given a description of a visual asset (image or video) and a set of brand guidelines, generate precise multiple-choice questions that verify if the asset complies with the guidelines based on its description.
 
@@ -87,96 +87,78 @@ Verdict: a|b|c|d
 """
 
 
-@dataclass(kw_only=True, frozen=True)
-class QARecord:
-  """A basic QA Record for storing question-answer pairs."""
-
-  question: str = ""
-  question_type: str = ""
-  gt_answer: str = ""
-  answer_choices: Sequence[str] = field(default_factory=list)
-  justification: str = ""
-
-
-class QAResult(QARecord):
-  """A basic QA Result for storing question-answer results."""
-
-  result: str = ""
-
-  def __init__(self, qa_record: QARecord, result: str):
-    super().__init__(
-      question=qa_record.question,
-      gt_answer=qa_record.gt_answer,
-      answer_choices=qa_record.answer_choices,
-      justification=qa_record.justification,
-    )
-    self.result = result
-
-
-class AssetEvaluator:
+class CampaignEvaluator:
   def __init__(self, project_id: str, location: str, model_name: str):
     self.model_name = model_name
     vertexai.init(project=project_id, location=location)
     self.model = GenerativeModel(self.model_name)
 
-  def evaluate(
-    self,
-    assets: list[dict],
-    guidelines: list[Criterion],
-    additional_guidance: str,
-  ) -> dict:
+  def evaluate(self, campaign: Campaign) -> CampaignEvaluationResult:
     """
     Evaluates a list of visual assets against a dynamic set of guidelines.
     """
     logger.info("Starting asset evaluation...")
-    all_results = []
+    all_results: list[AssetEvaluation] = []
 
-    for asset in assets:
-      logger.info(f"Processing asset: {asset['file_uri']}")
+    for asset_group in campaign.assets:
+      asset_version = asset_group.active_version
+      asset_id = asset_group.id
+      asset_uri = asset_version.gcs_path
+      logger.info(f"Processing asset: {asset_id} ({asset_uri})")
+
       asset_part = Part.from_uri(
-        uri=asset["file_uri"],
-        mime_type=asset["mime_type"],
+        uri=asset_uri,
+        mime_type=get_mime_type(asset_uri),
       )
 
-      # Step 1: Generate a description of the asset
+      # Step 1: Generate a description of the asset (once per asset)
       description = self._generate_asset_description(asset_part)
       if "Error" in description:
-        logger.error(f"Could not generate description for {asset['file_uri']}")
+        logger.error(f"Could not generate description for {asset_uri}")
         continue
 
-      # Step 2: Generate the questions (rubrics) based on the description
-      qa_records_data = self._generate_qa_records(
-        description, guidelines, additional_guidance
-      )
-      if not qa_records_data or not qa_records_data["qa_records"]:
-        logger.error(f"Could not generate QA records for {asset['file_uri']}")
+      # Step 2: Generate questions for each guideline associated with the asset
+      all_rubrics_for_asset = []
+      for guideline in campaign.guidelines:
+        guideline_rubrics = self._generate_guideline_rubrics(
+          description=description,
+          criteria=guideline.criteria,
+          additional_guidance=campaign.additional_guidance,
+          guideline_id=guideline.guideline_id,
+        )
+        if guideline_rubrics and guideline_rubrics.get("rubrics"):
+          all_rubrics_for_asset.extend(guideline_rubrics["rubrics"])
+        else:
+          logger.warning(
+            f"Could not generate rubrics for asset {asset_id} and guideline {guideline.guideline_id}"
+          )
+
+      if not all_rubrics_for_asset:
+        logger.error(f"No rubrics generated for asset {asset_id}. Skipping.")
         continue
 
-      qa_records = qa_records_data["qa_records"]
+      # Step 3: Get verdicts for all generated questions for the asset
+      verdicts = self._get_verdicts_for_asset(asset_part, all_rubrics_for_asset)
 
-      # Step 3: Get the AI's verdict by showing it the asset and the questions
-      verdicts = self._get_verdicts_for_asset(asset_part, qa_records)
-
-      # Step 4: Compute the score by comparing ground truth to verdicts
-      final_score, qa_results = self._compute_score_for_asset(qa_records, verdicts)
-
-      all_results.append(
-        {
-          "asset_uri": asset["file_uri"],
-          "description": description,
-          "qa_records": [asdict(qr) for qr in qa_records],
-          "verdicts": verdicts,
-          "qa_results": [asdict(qr) for qr in qa_results],
-          "final_score": final_score,
-        }
+      # Step 4: Compute the score and results
+      final_score, guideline_verdicts = self._compute_score_for_asset(
+        all_rubrics_for_asset, verdicts
       )
 
-    mean_score = (
-      np.mean([res["final_score"] for res in all_results]) if all_results else 0
-    )
+      asset_evaluation = AssetEvaluation(
+        asset_id=asset_id,
+        description=description,
+        guideline_verdicts=guideline_verdicts,
+        final_score=final_score,
+      )
+      all_results.append(asset_evaluation)
+
+    mean_score = np.mean([res.final_score for res in all_results]) if all_results else 0
     logger.info(f"Mean final score: {mean_score}")
 
-    return {"mean_score": mean_score, "results": all_results}
+    return CampaignEvaluationResult(
+      campaign_id=campaign.campaign_id, mean_score=mean_score, results=all_results
+    )
 
   def _generate_asset_description(self, asset_part: Part) -> str:
     """Generates a text description for a visual asset."""
@@ -194,15 +176,16 @@ class AssetEvaluator:
       logger.error(f"Error in _generate_asset_description: {e}")
       return "Error generating description."
 
-  def _generate_qa_records(
+  def _generate_guideline_rubrics(
     self,
     description: str,
-    guidelines: list[Criterion],
+    criteria: list[Criterion],
     additional_guidance: str,
+    guideline_id: str,
   ) -> dict:
-    """Generates the questions and ground-truth answers from the description."""
+    """Generates questions and answers from description for a specific guideline."""
     guidelines_str = "\n".join(
-      [f"- {c.criterion_value} (Severity: {c.severity.value})" for c in guidelines]
+      [f"- {c.criterion_value} (Severity: {c.severity.value})" for c in criteria]
     )
     prompt = RUBRIC_GENERATION_PROMPT_TEMPLATE.format(
       guidelines=guidelines_str,
@@ -211,21 +194,23 @@ class AssetEvaluator:
     )
     try:
       response = self.model.generate_content(prompt)
-      return self._parse_json_to_qa_records(response.text)
+      return self._parse_json_to_guideline_rubrics(
+        response.text, guideline_id=guideline_id
+      )
     except Exception as e:
-      logger.error(f"Error in _generate_qa_records: {e}")
+      logger.error(f"Error in _generate_guideline_rubrics: {e}")
       return {}
 
   def _get_verdicts_for_asset(
     self,
     asset_part: Part,
-    qa_records: list[QARecord],
+    guideline_rubrics: list[GuidelineRubric],
   ) -> dict[str, str]:
     """Gets the AI's answers to the questions based on the visual asset."""
     rubrics_str = "\n".join(
       [
-        f"<question>{qr.question}<choices>{','.join(qr.answer_choices)}</question>"
-        for qr in qa_records
+        f"<question>{rubric.question}<choices>{','.join(rubric.answer_choices)}</question>"
+        for rubric in guideline_rubrics
       ]
     )
     prompt = RUBRIC_VALIDATOR_PROMPT_TEMPLATE.format(rubrics=rubrics_str)
@@ -238,33 +223,39 @@ class AssetEvaluator:
       return {}
 
   def _compute_score_for_asset(
-    self, qa_records: list[QARecord], verdicts: dict
-  ) -> tuple[float, list[QAResult]]:
+    self, guideline_rubrics: list[GuidelineRubric], verdicts: dict
+  ) -> tuple[float, list[GuidelineVerdict]]:
     """Compares ground truth with verdicts to calculate a score."""
     scores = []
-    qa_results = []
-    for qa in qa_records:
-      q_lower = qa.question.lower()
+    guideline_verdicts = []
+    for rubric in guideline_rubrics:
+      q_lower = rubric.question.lower()
       verdict = verdicts.get(q_lower)
-      if verdict and qa.gt_answer.lower() in verdict:
+      if verdict and rubric.gt_answer.lower() in verdict:
         scores.append(1)
-        qa_results.append(QAResult(qa, f"{verdict} ✓"))
+        result_text = f"{verdict} ✓"
       else:
         scores.append(0)
-        qa_results.append(QAResult(qa, f"{verdict or 'No verdict'} 🗴"))
+        result_text = f"{verdict or 'No verdict'} 🗴"
+
+      guideline_verdicts.append(
+        GuidelineVerdict(**rubric.model_dump(), verdict=result_text)
+      )
 
     final_score = np.mean(scores) if scores else 0
-    return final_score, qa_results
+    return final_score, guideline_verdicts
 
   @staticmethod
-  def _parse_json_to_qa_records(json_response: str) -> dict[str, Any]:
-    """Parses JSON response into QARecords."""
+  def _parse_json_to_guideline_rubrics(
+    json_response: str, guideline_id: str
+  ) -> dict[str, Any]:
     if "```json" in json_response:
       json_response = json_response.split("```json")[1].split("```")[0]
     try:
       data = json.loads(json_response)
-      qa_records = [
-        QARecord(
+      guideline_rubrics = [
+        GuidelineRubric(
+          guideline_id=guideline_id,
           question=qa["question"],
           gt_answer=qa["answer"],
           answer_choices=qa["choices"],
@@ -272,12 +263,12 @@ class AssetEvaluator:
         )
         for qa in data.get("qas", [])
       ]
-      return {"qa_records": qa_records}
+      return {"rubrics": guideline_rubrics}
     except (json.JSONDecodeError, KeyError) as e:
       logger.error(
-        f"Error parsing JSON to QA records: {e}\nResponse was:\n{json_response}"
+        f"Error parsing JSON to rubrics: {e}\nResponse was:\n{json_response}"
       )
-      return {"qa_records": []}
+      return {"rubrics": []}
 
   @staticmethod
   def _parse_rubric_results(response_text: str) -> dict[str, str]:
@@ -294,46 +285,7 @@ class AssetEvaluator:
     return verdicts
 
 
-router = APIRouter()
-
-
 def get_mime_type(file_path: str) -> str:
   """Infers the MIME type from a file path."""
   mime_type, _ = mimetypes.guess_type(file_path)
   return mime_type or "application/octet-stream"
-
-
-@lru_cache
-def get_asset_evaluator() -> AssetEvaluator:
-  """Dependency function that creates a single, cached instance of the AssetEvaluator."""
-  return AssetEvaluator(
-    project_id=settings.PROJECT_ID,
-    location=settings.LOCATION,
-    model_name=settings.MODEL,
-  )
-
-
-@router.post("/evaluate")
-def evaluate_assets(
-  request: EvaluateRequest,
-  evaluator: AssetEvaluator = Depends(get_asset_evaluator),
-) -> Any:
-  """Runs a brand alignment evaluation on a set of assets against a set of guidelines."""
-  assets_to_evaluate = []
-  for group in request.asset_groups:
-    asset_version = group.active_version
-    assets_to_evaluate.append(
-      {
-        "file_uri": asset_version.gcs_path,
-        "mime_type": get_mime_type(asset_version.gcs_path),
-      }
-    )
-
-  all_criteria = []
-  for guideline in request.guidelines:
-    all_criteria.extend(guideline.criteria)
-
-  evaluation_results = evaluator.evaluate(
-    assets_to_evaluate, all_criteria, request.additional_guidance
-  )
-  return evaluation_results

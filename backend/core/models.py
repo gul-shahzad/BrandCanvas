@@ -82,33 +82,53 @@ class Campaign(BaseModel):
   last_updated: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
-class CriterionEvaluation(BaseModel):
-  criterion_id: str
+class CampaignCreateRequest(BaseModel):
   name: str
-  score: float
-  explanation: str
-  severity: Severity
+  description: str
+  additional_guidance: str | None = None
+  assets: list[AssetGroup] = []
+  guidelines: list[Guideline] = []
 
 
-class GuidelineEvaluation(BaseModel):
+class CampaignUpdateRequest(BaseModel):
+  name: str | None = None
+  description: str | None = None
+  additional_guidance: str | None = None
+  assets: list[AssetGroup] | None = None
+  guidelines: list[Guideline] | None = None
+
+
+class GuidelineRubric(BaseModel):
+  """A record for storing a question, its choices, the ground truth answer, and justification."""
+
   guideline_id: str
-  name: str
-  overall_score: float
-  explanation: str
-  criteria_evaluations: list[CriterionEvaluation]
+  question: str
+  gt_answer: str
+  answer_choices: list[str]
+  justification: str
+
+
+class GuidelineVerdict(GuidelineRubric):
+  """A guideline rubric extended with the model's verdict."""
+
+  verdict: str
 
 
 class AssetEvaluation(BaseModel):
+  """Detailed evaluation result for a single asset."""
+
   asset_id: str
-  overall_score: float
-  explanation: str
-  guideline_evaluations: list[GuidelineEvaluation]
+  description: str
+  guideline_verdicts: list[GuidelineVerdict]
+  final_score: float
 
 
 class CampaignEvaluationResult(BaseModel):
+  """The final response body from the evaluation service."""
+
   campaign_id: str
-  overall_score: float
-  asset_evaluations: list[AssetEvaluation]
+  mean_score: float
+  results: list[AssetEvaluation]
 
 
 class Report(BaseModel):
@@ -116,23 +136,3 @@ class Report(BaseModel):
   status: ReportStatus
   result: CampaignEvaluationResult | None = None
   created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
-
-
-# --- API Request/Response Models ---
-
-
-class EvaluateRequest(BaseModel):
-  """
-  Defines the request body for the evaluation endpoint,
-  using the existing core data models.
-  """
-
-  asset_groups: list[AssetGroup] = Field(
-    ..., description="A list of asset groups to be evaluated."
-  )
-  guidelines: list[Guideline] = Field(
-    ..., description="A list of guidelines to evaluate against."
-  )
-  additional_guidance: str = Field(
-    "", description="Free-form text for additional negative prompt guidance."
-  )
