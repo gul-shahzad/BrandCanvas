@@ -155,7 +155,7 @@ async def create_guideline(request: GuidelineCreateRequest) -> Guideline:
     logger.info("Sending document to Gemini for extraction...")
     response = await client.aio.models.generate_content(
       model="gemini-2.5-flash",
-      contents=contents,
+      contents=contents, # type: ignore
       config={
         "response_mime_type": "application/json",
         "response_schema": Guideline,
@@ -168,6 +168,8 @@ async def create_guideline(request: GuidelineCreateRequest) -> Guideline:
       )
 
     guideline: Guideline = response.parsed  # type: ignore
+    guideline.file_uri = request.file_uri
+    guideline.guideline_version_id = "1"
     logger.info("Successfully extracted guideline data from Gemini.")
   except Exception as e:
     logger.error(f"Error during Gemini processing: {e}")
