@@ -13,14 +13,20 @@ from google.genai.types import GenerateVideosConfig
 from backend.core.config import settings
 from backend.video.config import VideoServiceConfig
 from backend.video.models import (
+  AspectRatio,
   CloudStorageConfig,
   VideoEditRequest,
   VideoGenerationRequest,
   VideoGenerationResponse,
   VideoGenerationType,
   VideoOperationStatus,
+  VideoResolution,
 )
-from backend.video.prompts import VideoGenerationPrompts, build_edit_prompt
+from backend.video.prompts import (
+  VideoGenerationPrompts,
+  BrandAlignmentPrompts,
+  build_edit_prompt,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -52,11 +58,78 @@ class VideoService:
 
     self.storage_client = storage.Client(project=settings.PROJECT_ID)
 
-  def generate(
+  async def get_guideline_criteria(self, guideline_id: str) -> list[dict]:
+    """
+    Placeholder method for fetching guideline criteria.
+    Will be implemented by an external service.
+
+    Args:
+        guideline_id: Identifier for the brand guideline
+
+    Returns:
+        List of criteria dictionaries with evaluation prompts
+    """
+    # TODO: Invoke actual method here when ready.
+    # For now, return sample criteria for demo purposes
+    return []
+
+  async def _build_brand_aligned_prompt(
+    self, base_prompt: str, guideline_ids: list[str] | None
+  ) -> str:
+    """
+    Enhance prompt with brand guideline constraints for video generation.
+
+    Args:
+        base_prompt: Original generation prompt
+        guideline_ids: List of guideline IDs to incorporate
+
+    Returns:
+        Enhanced prompt with brand alignment instructions
+    """
+    if not guideline_ids:
+      return base_prompt
+
+    # Collect all criteria from all guidelines
+    all_criteria = []
+    for guideline_id in guideline_ids:
+      criteria = await self.get_guideline_criteria(guideline_id)
+      all_criteria.extend(criteria)
+
+    if not all_criteria:
+      return base_prompt
+
+    # Build enhanced prompt with brand constraints
+    enhanced_prompt = f"{BrandAlignmentPrompts.BRAND_COMPLIANCE_EDITOR}\n\n"
+    enhanced_prompt += f"Original request: {base_prompt}\n\n"
+    enhanced_prompt += "Brand Guidelines to follow:\n"
+
+    for idx, criterion in enumerate(all_criteria, 1):
+      if isinstance(criterion, dict):
+        # Handle criterion as dictionary
+        name = criterion.get("name", f"Criterion {idx}")
+        description = criterion.get("description", "")
+        enhanced_prompt += f"{idx}. {name}: {description}\n"
+      else:
+        # Handle as string
+        enhanced_prompt += f"{idx}. {criterion}\n"
+
+    enhanced_prompt += (
+      "\n\nEnsure the generated video adheres to these brand guidelines throughout all frames."
+    )
+
+    return enhanced_prompt
+
+  async def generate(
     self,
     request: VideoGenerationRequest,
   ) -> VideoGenerationResponse:
     """Generates a video based on the provided request."""
+    # Enhance prompt with brand guidelines if provided
+    if request.guideline_ids:
+      request.prompt = await self._build_brand_aligned_prompt(
+        request.prompt, request.guideline_ids
+      )
+    
     parts = self._build_parts_from_request(request)
     generation_type = self._determine_generation_type(request)
 
@@ -137,12 +210,19 @@ class VideoService:
         prompt += f"\n\nAvoid: {request.negative_prompt}"
 
       # Map aspect ratio to Veo-supported values
-      # Veo only supports 16:9 and 9:16, so map 1:1 to 16:9
-      veo_aspect_ratio = request.aspect_ratio.value
-      if veo_aspect_ratio == "1:1" or veo_aspect_ratio == "4:3":
-        veo_aspect_ratio = "16:9"
+      # Veo 3.0 supports 16:9 and 9:16 aspect ratios
+      aspect_ratio_mapping = {
+        AspectRatio.LANDSCAPE: "16:9",
+        AspectRatio.PORTRAIT: "9:16",
+        AspectRatio.SQUARE: "16:9",  # Map Square to 16:9 as Veo doesn't support 1:1
+      }
+      
+      veo_aspect_ratio = aspect_ratio_mapping.get(request.aspect_ratio, "16:9")
+      
+      # Log if we're mapping an unsupported aspect ratio
+      if request.aspect_ratio == AspectRatio.SQUARE:
         logger.info(
-          f"Mapping {request.aspect_ratio.value} aspect ratio to 16:9 as Veo doesn't support it"
+          f"Mapping {request.aspect_ratio.value} aspect ratio to 16:9 as Veo doesn't support square videos"
         )
 
       # Configure output GCS URI using the same bucket as images
@@ -159,9 +239,29 @@ class VideoService:
       )
       logger.info(f"Output will be saved to: {output_gcs_uri}")
 
+      # Veo 3.0 supports 5-8 seconds duration, but some projects may only allow 8 seconds
+      # For now, we'll use 8 seconds as the default for compatibility
+      duration = 8  # Currently only 8 seconds is allowed for this project
+      if request.duration_seconds:
+        # Log the requested duration but use 8 for now
+        logger.info(f"Requested duration: {request.duration_seconds}s (using 8s due to project limitations)")
+        duration = 8
+      
+      # Map our resolution enum to Veo's resolution format
+      # Veo 3.0 supports "720p" (default) and potentially "1080p"
+      resolution = "720p"  # Default
+      if request.resolution == VideoResolution.RESOLUTION_HD:
+        resolution = "1080p"
+      elif request.resolution == VideoResolution.RESOLUTION_SD:
+        resolution = "720p"
+      
+      logger.info(f"Video configuration: duration={duration}s, resolution={resolution}, aspect_ratio={veo_aspect_ratio}")
+      
       config = GenerateVideosConfig(
         aspect_ratio=veo_aspect_ratio,
         output_gcs_uri=output_gcs_uri,
+        duration_seconds=duration,
+        resolution=resolution,  # Veo 3.0 specific parameter
       )
 
       # Start video generation (returns an operation)
@@ -186,6 +286,7 @@ class VideoService:
         metadata={
           "model": "veo-3.0-generate-001",
           "prompt": request.prompt,
+          "guideline_ids": request.guideline_ids,
           "aspect_ratio": veo_aspect_ratio,
           "status": "processing",
           "message": "Video generation started. Poll for status updates.",
@@ -342,6 +443,7 @@ class VideoService:
           metadata={
             "model": self.model_config.veo_model,
             "prompt": request.prompt,
+            "guideline_ids": request.guideline_ids,
             "duration_seconds": request.duration_seconds,
             "status": "no_video_generated",
             "message": "Video generation completed but no video data was returned.",
@@ -355,6 +457,7 @@ class VideoService:
         metadata={
           "model": self.model_config.veo_model,
           "prompt": request.prompt,
+          "guideline_ids": request.guideline_ids,
           "duration_seconds": request.duration_seconds,
         },
       )
@@ -363,7 +466,7 @@ class VideoService:
       logger.error(f"Error generating video with Veo: {e}")
       raise
 
-  def edit_video(self, request: VideoEditRequest) -> VideoGenerationResponse:
+  async def edit_video(self, request: VideoEditRequest) -> VideoGenerationResponse:
     """Edits a video based on instructions."""
 
     logger.info(f"Received video edit request with instruction: {request.instruction}")
@@ -371,8 +474,16 @@ class VideoService:
     # Decode the source video
     source_video_bytes = b64decode(request.source_video)
 
+    # Enhance instruction with brand guidelines if provided
+    instruction = request.instruction
+    if request.guideline_ids:
+      instruction = await self._build_brand_aligned_prompt(instruction, request.guideline_ids)
+
     # Build the prompt for the AI model
-    edit_prompt = build_edit_prompt(request.instruction)
+    edit_prompt = build_edit_prompt(
+      instruction, 
+      is_brand_alignment=bool(request.guideline_ids)
+    )
 
     # Simulate a call to a Gemini model for editing instructions/plan
     # In a real scenario, this would interact with a video editing API or
@@ -412,6 +523,7 @@ class VideoService:
       metadata={
         "instruction": request.instruction,
         "edit_plan_generated": edit_plan,
+        "guideline_ids": request.guideline_ids,
         "message": "Video editing instructions processed.",
       },
     )
