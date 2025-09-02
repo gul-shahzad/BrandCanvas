@@ -13,7 +13,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import Image from 'next/image';
-import {Sparkles, Wand2, Plus, CornerDownLeft, Palette, Video, FileText} from 'lucide-react';
+import {Sparkles, Wand2, Plus, CornerDownLeft, Palette, Video, FileText, Upload, X} from 'lucide-react';
 import {Input} from '@/components/ui/input';
 import {Tabs, TabsContent, TabsList, TabsTrigger} from '@/components/ui/tabs';
 import {
@@ -49,6 +49,7 @@ export default function GeneratePage() {
   const [isPolling, setIsPolling] = useState(false);
   const [refinementPrompt, setRefinementPrompt] = useState('');
   const [selectedGuidelines, setSelectedGuidelines] = useState<Set<string>>(new Set());
+  const [inputImages, setInputImages] = useState<File[]>([]);
   const {toast} = useToast();
 
   const {startPolling, stopPolling} = usePolling(async (operationName: string) => {
@@ -97,6 +98,15 @@ export default function GeneratePage() {
     return `Using the following brand guidelines, please generate a creation based on the user's prompt.\n\n${guidelinesText}\n\nPROMPT: ${prompt}`;
   };
 
+  const convertImageToBase64 = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  };
+
   const handleGenerate = async () => {
     if (!prompt) return;
     setIsLoading(true);
@@ -106,11 +116,30 @@ export default function GeneratePage() {
 
     try {
       if (generationType === 'image') {
-        const result = await generateImageFromTextPrompt({prompt: fullPrompt});
+        const inputImagesBase64 = await Promise.all(
+          inputImages.map(file => convertImageToBase64(file))
+        );
+        const result = await generateImageFromTextPrompt({
+          prompt: fullPrompt,
+          inputImages: inputImagesBase64.length > 0 ? inputImagesBase64 : undefined
+        });
         setGeneratedImage(result.image);
       } else {
         setIsPolling(true);
-        const result = await generateVideoFromTextPrompt({prompt: fullPrompt, aspectRatio});
+        const generateParams: any = {
+          prompt: fullPrompt,
+          aspectRatio
+        };
+        
+        if (inputImages.length > 0) {
+          const [startImageFile, endImageFile] = inputImages;
+          generateParams.startImage = await convertImageToBase64(startImageFile);
+          if (endImageFile) {
+            generateParams.endImage = await convertImageToBase64(endImageFile);
+          }
+        }
+        
+        const result = await generateVideoFromTextPrompt(generateParams);
         startPolling(result.operationName);
       }
     } catch (error: any) {
@@ -141,7 +170,51 @@ export default function GeneratePage() {
     setGeneratedVideo(null);
     setPrompt('');
     setRefinementPrompt('');
+    setInputImages([]);
     stopPolling();
+  };
+
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    const maxImages = generationType === 'image' ? 4 : 2;
+    
+    if (files.length + inputImages.length > maxImages) {
+      toast({
+        variant: 'destructive',
+        title: 'Too many images',
+        description: `You can upload up to ${maxImages} images for ${generationType} generation.`
+      });
+      return;
+    }
+    
+    const validFiles = files.filter(file => file.type.startsWith('image/'));
+    if (validFiles.length !== files.length) {
+      toast({
+        variant: 'destructive',
+        title: 'Invalid file type',
+        description: 'Please upload only image files.'
+      });
+    }
+    
+    setInputImages(prev => [...prev, ...validFiles]);
+  };
+
+  const removeImage = (index: number) => {
+    setInputImages(prev => prev.filter((_, i) => i !== index));
+  };
+
+  const getImageUploadLabel = () => {
+    if (generationType === 'image') {
+      return 'Reference Images (Optional)';
+    }
+    return 'Frame Images (Optional)';
+  };
+
+  const getImageUploadDescription = () => {
+    if (generationType === 'image') {
+      return 'Upload up to 4 reference images to guide the generation';
+    }
+    return 'Upload 1-2 images: first as start frame, second as end frame';
   };
 
   const currentResult = generationType === 'image' ? generatedImage : generatedVideo;
@@ -194,6 +267,60 @@ export default function GeneratePage() {
                   ))}
                 </DropdownMenuContent>
               </DropdownMenu>
+            </div>
+
+            <div className="space-y-2">
+              <Label>{getImageUploadLabel()}</Label>
+              <div className="text-sm text-muted-foreground mb-2">{getImageUploadDescription()}</div>
+              
+              {inputImages.length < (generationType === 'image' ? 4 : 2) && (
+                <div className="border-2 border-dashed border-border rounded-lg p-6 text-center hover:border-primary/50 transition-colors">
+                  <Upload className="mx-auto h-8 w-8 text-muted-foreground mb-2" />
+                  <label htmlFor="image-upload" className="cursor-pointer">
+                    <span className="text-sm font-medium text-primary hover:text-primary/80">
+                      Click to upload images
+                    </span>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      PNG, JPG up to 10MB each
+                    </p>
+                    <input
+                      id="image-upload"
+                      type="file"
+                      multiple
+                      accept="image/*"
+                      className="sr-only"
+                      onChange={handleImageUpload}
+                    />
+                  </label>
+                </div>
+              )}
+              
+              {inputImages.length > 0 && (
+                <div className="grid grid-cols-2 gap-2">
+                  {inputImages.map((file, index) => (
+                    <div key={index} className="relative group">
+                      <div className="aspect-square rounded-lg overflow-hidden bg-muted">
+                        <img
+                          src={URL.createObjectURL(file)}
+                          alt={`Input ${index + 1}`}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <button
+                        onClick={() => removeImage(index)}
+                        className="absolute -top-2 -right-2 bg-destructive text-destructive-foreground rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                      {generationType === 'video' && (
+                        <div className="absolute bottom-1 left-1 bg-black/70 text-white text-xs px-2 py-1 rounded">
+                          {index === 0 ? 'Start' : 'End'} Frame
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-4">

@@ -9,10 +9,7 @@ class ModelConfig:
 
   # Imagen model settings
   imagen_model: str = "imagen-4.0-fast-generate-001"  # "imagen-4.0-generate-001"
-  # Note: aspect_ratio and resolution are now user-provided per request
-  imagen_person_generation: str = "allow_all"
-  imagen_safety_filter_level: str = "block_few"
-  imagen_add_watermark: bool = True
+  # Note: All user-configurable parameters are now in ImageGenerationRequest
 
   # Gemini model settings (no customizable resolution/aspect ratio)
   gemini_model: str = "gemini-2.5-flash-image-preview"

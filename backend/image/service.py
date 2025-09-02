@@ -10,6 +10,7 @@ from google.api_core import exceptions
 from google.cloud.storage import Client as StorageClient
 from google.genai import types
 from google.genai.errors import ClientError, ServerError
+from google.genai.types import GenerateImagesConfig, Image
 from PIL import Image as PILImage
 from tenacity import (
   retry,
@@ -118,11 +119,10 @@ class ImageService:
     self.safety_config = config.safety_config
     self.storage_config = config.storage_config
 
-    # Initialize the Gen AI client (supports both sync and async operations)
     self.imagen_client = genai.Client(
       vertexai=True,
       project=settings.PROJECT_ID,
-      location="us-central1",
+      location=settings.LOCATION,
     )
     self.gemini_client = genai.Client(
       vertexai=True,
@@ -146,6 +146,46 @@ class ImageService:
     # TODO: Invoke actual method here when ready.
     return []
 
+  async def generate_from_request(
+    self,
+    request: ImageGenerationRequest,
+  ) -> ImageGenerationResponse:
+    """
+    Generate images from a structured request.
+
+    Args:
+        request: ImageGenerationRequest with generation parameters
+
+    Returns:
+        ImageGenerationResponse with generated images
+    """
+    parts = []
+
+    if request.images:
+      for idx, image_b64 in enumerate(request.images):
+        mime_type = (
+          request.image_mime_types[idx]
+          if request.image_mime_types and idx < len(request.image_mime_types)
+          else "image/jpeg"
+        )
+        image_data = base64.b64decode(image_b64)
+        parts.append(types.Part.from_bytes(data=image_data, mime_type=mime_type))
+
+      parts.append(types.Part.from_text(text=request.prompt))
+
+    if request.negative_prompt:
+      parts.append(
+        types.Part.from_text(
+          text=f"{ImageGenerationPrompts.NEGATIVE_PROMPT_PREFIX}{request.negative_prompt}"
+        )
+      )
+
+    if not request.images:
+      return await self._generate_text_to_image(parts, request)
+    else:
+      # For image-to-image, aspect ratio and resolution are not customizable
+      return await self._generate_image_to_image(parts, request.guideline_ids)
+
   async def generate(
     self,
     parts: list[types.Part],
@@ -168,9 +208,14 @@ class ImageService:
     generation_type = self._determine_generation_type(parts)
 
     if generation_type == ImageGenerationType.TEXT_TO_IMAGE:
-      return await self._generate_text_to_image(
-        parts, aspect_ratio, resolution, guideline_ids
+      # Create a minimal request object for backwards compatibility
+      request = ImageGenerationRequest(
+        prompt=self._extract_text_prompt(parts),
+        aspect_ratio=aspect_ratio,
+        resolution=resolution,
+        guideline_ids=guideline_ids,
       )
+      return await self._generate_text_to_image(parts, request)
     else:
       # Gemini doesn't support custom resolution/aspect ratio
       return await self._generate_image_to_image(parts, guideline_ids)
@@ -276,9 +321,7 @@ class ImageService:
   async def _generate_text_to_image(
     self,
     parts: list[types.Part],
-    aspect_ratio: AspectRatio = AspectRatio.SQUARE,
-    resolution: ImageResolution = ImageResolution.RESOLUTION_1K,
-    guideline_ids: list[str] | None = None,
+    request: ImageGenerationRequest,
   ) -> ImageGenerationResponse:
     """
     Generate images from text using Imagen model.
@@ -288,56 +331,73 @@ class ImageService:
     prompt = self._extract_text_prompt(parts)
 
     # Enhance prompt with brand guidelines if provided
-    prompt = await self._build_brand_aligned_prompt(prompt, guideline_ids)
+    prompt = await self._build_brand_aligned_prompt(prompt, request.guideline_ids)
 
     try:
       logger.debug(f"Generating image with prompt: {prompt[:100]}...")
 
-      contents = [
-        types.Content(
-          role="user",
-          parts=[
-            types.Part.from_text(
-              text=f"{ImageGenerationPrompts.TEXT_TO_IMAGE_PREFIX}{prompt}"
-            )
-          ],
-        )
-      ]
+      full_prompt = f"{ImageGenerationPrompts.TEXT_TO_IMAGE_PREFIX}{prompt}"
 
-      generate_content_config = types.GenerateContentConfig(
-        temperature=self.model_config.gemini_temperature,
-        top_p=self.model_config.gemini_top_p,
-        max_output_tokens=self.model_config.gemini_max_output_tokens,
-        response_modalities=["TEXT", "IMAGE"],
-        safety_settings=self._get_safety_settings(),
+      # Build GenerateImagesConfig from request parameters
+      config = GenerateImagesConfig(
+        number_of_images=request.number_of_images,
+        output_mime_type=request.output_mime_type,
+        person_generation=request.person_generation.value,
+        aspect_ratio=request.aspect_ratio.value,
+        safety_filter_level=request.safety_filter_level.value,
+        add_watermark=request.add_watermark,
+        negative_prompt=request.negative_prompt,
+        guidance_scale=request.guidance_scale,
+        seed=request.seed,
+        language=request.language,
+        output_compression_quality=request.output_compression_quality,
+        enhance_prompt=request.enhance_prompt,
       )
 
       # Direct async generation call (retry handled by decorator)
-      response = await self.imagen_client.aio.models.generate_content(
+      response = await self.imagen_client.aio.models.generate_images(
         model=self.model_config.imagen_model,
-        contents=contents,
-        config=generate_content_config,
+        prompt=full_prompt,
+        config=config,
       )
 
       image_data_list = []
-      for candidate in response.candidates:
-        for part in candidate.content.parts:
-          if hasattr(part, "data") and hasattr(part, "mime_type"):
-            if "image" in part.mime_type:
-              image_data_list.append(base64.b64encode(part.data).decode())
+      if not response.generated_images:
+        logger.error("No images generated.")
+        return ImageGenerationResponse(
+          generation_type=ImageGenerationType.TEXT_TO_IMAGE,
+          images=[],
+          metadata={
+            "model": self.model_config.imagen_model,
+            "prompt": prompt,
+            "aspect_ratio": request.aspect_ratio.value,
+            "resolution": request.resolution.value,
+            "guideline_ids": request.guideline_ids,
+            "status": "no_images_generated",
+          },
+        )
+
+      if len(response.generated_images) != request.number_of_images:
+        logger.warning(
+          f"Generated {len(response.generated_images)} images, "
+          f"requested {request.number_of_images}"
+        )
+
+      # The response.generated_images contains Image objects from google.genai.types
+      for generated_image in response.generated_images:
+        image_data_list.append(generated_image.image)
 
       logger.info(f"Successfully generated {len(image_data_list)} images")
 
       return ImageGenerationResponse(
         generation_type=ImageGenerationType.TEXT_TO_IMAGE,
         images=image_data_list,
-        image_formats=["image/png"] * len(image_data_list),
         metadata={
           "model": self.model_config.imagen_model,
           "prompt": prompt,
-          "aspect_ratio": aspect_ratio.value,
-          "resolution": resolution.value,
-          "guideline_ids": guideline_ids,
+          "aspect_ratio": request.aspect_ratio.value,
+          "resolution": request.resolution.value,
+          "guideline_ids": request.guideline_ids,
         },
       )
 
@@ -396,8 +456,12 @@ class ImageService:
             and part.inline_data
             and hasattr(part.inline_data, "data")
           ):
-            image_data = part.inline_data.data
-            image_data_list.append(base64.b64encode(image_data).decode())
+            # Create Image object with bytes and mime_type
+            image_bytes = part.inline_data.data
+            mime_type = getattr(part.inline_data, "mime_type", "image/png")
+            # Create Image object similar to Imagen response
+            image_obj = Image(image_bytes=image_bytes, mime_type=mime_type)
+            image_data_list.append(image_obj)
 
       if not image_data_list:
         logger.warning("No images returned from Gemini model")
@@ -407,7 +471,6 @@ class ImageService:
       return ImageGenerationResponse(
         generation_type=ImageGenerationType.IMAGE_TO_IMAGE,
         images=image_data_list,
-        image_formats=["image/png"] * len(image_data_list),
         metadata={
           "model": self.model_config.gemini_model,
           "prompt": text_prompt,
@@ -474,48 +537,6 @@ class ImageService:
       )
       for cat in self.safety_config.safety_categories
     ]
-
-  async def generate_from_request(
-    self,
-    request: ImageGenerationRequest,
-  ) -> ImageGenerationResponse:
-    """
-    Generate images from a structured request.
-
-    Args:
-        request: ImageGenerationRequest with generation parameters
-
-    Returns:
-        ImageGenerationResponse with generated images
-    """
-    parts = []
-
-    if request.images:
-      for idx, image_b64 in enumerate(request.images):
-        mime_type = (
-          request.image_mime_types[idx]
-          if request.image_mime_types and idx < len(request.image_mime_types)
-          else "image/jpeg"
-        )
-        image_data = base64.b64decode(image_b64)
-        parts.append(types.Part.from_bytes(data=image_data, mime_type=mime_type))
-
-      parts.append(types.Part.from_text(text=request.prompt))
-
-    if request.negative_prompt:
-      parts.append(
-        types.Part.from_text(
-          text=f"{ImageGenerationPrompts.NEGATIVE_PROMPT_PREFIX}{request.negative_prompt}"
-        )
-      )
-
-    if not request.images:
-      return await self._generate_text_to_image(
-        parts, request.aspect_ratio, request.resolution, request.guideline_ids
-      )
-    else:
-      # For image-to-image, aspect ratio and resolution are not customizable
-      return await self._generate_image_to_image(parts, request.guideline_ids)
 
   # @api_retry()
   async def edit_image(
@@ -606,6 +627,7 @@ class ImageService:
             and hasattr(part.inline_data, "data")
           ):
             image_data = part.inline_data.data
+            # Process image format if needed
             img = PILImage.open(io.BytesIO(image_data))
             img_bytes = io.BytesIO()
             format_str = request.output_format.value.split("/")[-1].upper()
@@ -613,7 +635,11 @@ class ImageService:
               format_str = "JPEG"
             img.save(img_bytes, format=format_str)
             img_bytes.seek(0)
-            image_data_list.append(base64.b64encode(img_bytes.read()).decode())
+            # Create Image object with the processed bytes
+            image_obj = Image(
+              image_bytes=img_bytes.read(), mime_type=request.output_format.value
+            )
+            image_data_list.append(image_obj)
 
       if not image_data_list:
         logger.warning("No images returned from Gemini model in edit_image")
@@ -623,7 +649,6 @@ class ImageService:
       return ImageGenerationResponse(
         generation_type=ImageGenerationType.IMAGE_TO_IMAGE,
         images=image_data_list,
-        image_formats=[request.output_format.value] * len(image_data_list),
         metadata={
           "model": self.model_config.gemini_model,
           "instruction": request.instruction,
@@ -639,7 +664,7 @@ class ImageService:
   @storage_retry()
   async def save_to_cloud_storage(
     self,
-    image_data: str,
+    image_data: Image | str,
     config: CloudStorageConfig,
     filename: str | None = None,
   ) -> str:
@@ -647,7 +672,7 @@ class ImageService:
     Save an image to Google Cloud Storage with retry logic.
 
     Args:
-        image_data: Base64 encoded image data
+        image_data: Image object or Base64 encoded image data (backwards compat)
         config: Cloud Storage configuration
         filename: Optional filename (will be generated if not provided)
 
@@ -657,7 +682,13 @@ class ImageService:
     if not filename:
       timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
       unique_id = str(uuid.uuid4())[:8]
-      filename = f"image_{timestamp}_{unique_id}.png"
+      # Determine extension from mime type if available
+      if isinstance(image_data, Image):
+        mime = image_data.mime_type or "image/png"
+        extension = mime.split("/")[-1]
+      else:
+        extension = "png"
+      filename = f"image_{timestamp}_{unique_id}.{extension}"
 
     if config.folder_path:
       blob_name = f"{config.folder_path}/{filename}"
@@ -671,8 +702,17 @@ class ImageService:
       def _upload():
         bucket = self.storage_client.bucket(config.bucket_name)
         blob = bucket.blob(blob_name)
-        image_bytes = base64.b64decode(image_data)
-        blob.upload_from_string(image_bytes, content_type="image/png")
+
+        # Handle both Image objects and base64 strings
+        if isinstance(image_data, Image):
+          image_bytes = image_data.image_bytes
+          content_type = image_data.mime_type or "image/png"
+        else:
+          # Backwards compatibility with base64 strings
+          image_bytes = base64.b64decode(image_data)
+          content_type = "image/png"
+
+        blob.upload_from_string(image_bytes, content_type=content_type)
 
         if config.make_public:
           blob.make_public()
@@ -714,7 +754,13 @@ class ImageService:
     # Save all images in parallel
     tasks = []
     for idx, image_data in enumerate(response.images):
-      filename = f"{filename_prefix}_{idx:03d}.png"
+      # Determine extension from Image object if available
+      if isinstance(image_data, Image):
+        mime = image_data.mime_type or "image/png"
+        extension = mime.split("/")[-1]
+      else:
+        extension = "png"
+      filename = f"{filename_prefix}_{idx:03d}.{extension}"
       task = self.save_to_cloud_storage(image_data, config, filename)
       tasks.append(task)
 
