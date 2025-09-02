@@ -36,6 +36,7 @@ app.add_middleware(
 app.include_router(health.router, prefix="/api/v1")
 app.include_router(guidelines.router, prefix="/api/v1")
 app.include_router(campaigns.router, prefix="/api/v1")
+app.include_router(campaigns.reports_router, prefix="/api/v1")
 app.include_router(assets.router, prefix="/api/v1")
 app.include_router(video.router, prefix="/api/v1")
 
