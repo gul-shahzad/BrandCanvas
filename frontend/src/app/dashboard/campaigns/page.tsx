@@ -15,7 +15,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog';
-import { Campaign, CampaignStatus, CampaignCreate } from '@/lib/types';
+import { Campaign, CampaignStatus, CampaignCreateRequest } from '@/lib/types';
 import { campaignsAPI } from '@/lib/api/campaigns';
 import { useToast } from '@/hooks/use-toast';
 
@@ -85,7 +85,7 @@ export default function CampaignsPage() {
 
     setIsCreating(true);
     try {
-      const newCampaign: CampaignCreate = {
+      const newCampaign: CampaignCreateRequest = {
         name: newCampaignName,
         description: newCampaignDescription,
         additional_guidance: newCampaignGuidance || undefined,

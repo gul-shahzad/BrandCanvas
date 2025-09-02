@@ -18,7 +18,12 @@ class Settings(BaseSettings):
   DEBUG: bool = Field(default=False, validation_alias="DEBUG")
 
   ALLOWED_ORIGINS: list[str] = Field(
-    default=["http://localhost:3000", "http://localhost:8000", "http://localhost:9002"],
+    default=[
+      "http://localhost:3000",
+      "http://localhost:8000",
+      "http://localhost:9002",
+      "http://localhost:9003",
+    ],
     validation_alias="ALLOWED_ORIGINS",
   )
 

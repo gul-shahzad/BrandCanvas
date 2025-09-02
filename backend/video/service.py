@@ -113,9 +113,7 @@ class VideoService:
         # Handle as string
         enhanced_prompt += f"{idx}. {criterion}\n"
 
-    enhanced_prompt += (
-      "\n\nEnsure the generated video adheres to these brand guidelines throughout all frames."
-    )
+    enhanced_prompt += "\n\nEnsure the generated video adheres to these brand guidelines throughout all frames."
 
     return enhanced_prompt
 
@@ -129,7 +127,7 @@ class VideoService:
       request.prompt = await self._build_brand_aligned_prompt(
         request.prompt, request.guideline_ids
       )
-    
+
     parts = self._build_parts_from_request(request)
     generation_type = self._determine_generation_type(request)
 
@@ -216,9 +214,9 @@ class VideoService:
         AspectRatio.PORTRAIT: "9:16",
         AspectRatio.SQUARE: "16:9",  # Map Square to 16:9 as Veo doesn't support 1:1
       }
-      
+
       veo_aspect_ratio = aspect_ratio_mapping.get(request.aspect_ratio, "16:9")
-      
+
       # Log if we're mapping an unsupported aspect ratio
       if request.aspect_ratio == AspectRatio.SQUARE:
         logger.info(
@@ -244,9 +242,11 @@ class VideoService:
       duration = 8  # Currently only 8 seconds is allowed for this project
       if request.duration_seconds:
         # Log the requested duration but use 8 for now
-        logger.info(f"Requested duration: {request.duration_seconds}s (using 8s due to project limitations)")
+        logger.info(
+          f"Requested duration: {request.duration_seconds}s (using 8s due to project limitations)"
+        )
         duration = 8
-      
+
       # Map our resolution enum to Veo's resolution format
       # Veo 3.0 supports "720p" (default) and potentially "1080p"
       resolution = "720p"  # Default
@@ -254,9 +254,11 @@ class VideoService:
         resolution = "1080p"
       elif request.resolution == VideoResolution.RESOLUTION_SD:
         resolution = "720p"
-      
-      logger.info(f"Video configuration: duration={duration}s, resolution={resolution}, aspect_ratio={veo_aspect_ratio}")
-      
+
+      logger.info(
+        f"Video configuration: duration={duration}s, resolution={resolution}, aspect_ratio={veo_aspect_ratio}"
+      )
+
       config = GenerateVideosConfig(
         aspect_ratio=veo_aspect_ratio,
         output_gcs_uri=output_gcs_uri,
@@ -414,9 +416,9 @@ class VideoService:
         AspectRatio.PORTRAIT: "9:16",
         AspectRatio.SQUARE: "16:9",  # Map Square to 16:9 as Veo doesn't support 1:1
       }
-      
+
       veo_aspect_ratio = aspect_ratio_mapping.get(request.aspect_ratio, "16:9")
-      
+
       # Log if we're mapping an unsupported aspect ratio
       if request.aspect_ratio == AspectRatio.SQUARE:
         logger.info(
@@ -426,16 +428,16 @@ class VideoService:
       # Configure output GCS URI
       timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
       unique_id = uuid.uuid4().hex[:8]
-      output_gcs_uri = (
-        f"gs://{settings.GCS_BUCKET_NAME}/generated-videos/image-to-video/{timestamp}_{unique_id}"
-      )
+      output_gcs_uri = f"gs://{settings.GCS_BUCKET_NAME}/generated-videos/image-to-video/{timestamp}_{unique_id}"
 
       # Set duration and resolution
       duration = 8  # Currently only 8 seconds is allowed for this project
       if request.duration_seconds:
-        logger.info(f"Requested duration for image-to-video: {request.duration_seconds}s (using 8s due to project limitations)")
+        logger.info(
+          f"Requested duration for image-to-video: {request.duration_seconds}s (using 8s due to project limitations)"
+        )
         duration = 8
-      
+
       resolution = "720p"  # Default
       if request.resolution == VideoResolution.RESOLUTION_HD:
         resolution = "1080p"
@@ -445,12 +447,14 @@ class VideoService:
       logger.info(
         f"Starting image-to-video generation with Veo 3.0 - Start frame: {bool(request.start_frame)}, End frame: {bool(request.end_frame)}"
       )
-      logger.info(f"Configuration: duration={duration}s, resolution={resolution}, aspect_ratio={veo_aspect_ratio}")
+      logger.info(
+        f"Configuration: duration={duration}s, resolution={resolution}, aspect_ratio={veo_aspect_ratio}"
+      )
       logger.info(f"Output will be saved to: {output_gcs_uri}")
 
       # Prepare the image parts for Veo
       # Veo 3.0 expects images to be passed as part of the prompt
-      
+
       config = GenerateVideosConfig(
         aspect_ratio=veo_aspect_ratio,
         output_gcs_uri=output_gcs_uri,
@@ -460,40 +464,44 @@ class VideoService:
 
       # For image-to-video, we need to pass the image along with the prompt
       # Veo 3.0 supports using an image as the first frame for video generation
-      
+
       # Prepare the conditioning image
       conditioning_image = None
-      
+
       if request.start_frame:
         # Decode the start frame to use as conditioning image
         start_image_bytes = base64.b64decode(request.start_frame)
         # Create an Image object from the bytes
         from google.genai.types import Image
+
         conditioning_image = Image(
           image_bytes=start_image_bytes,
-          mime_type=request.start_frame_mime_type or "image/jpeg"
+          mime_type=request.start_frame_mime_type or "image/jpeg",
         )
-        
+
         # Enhance prompt to describe the desired motion from the start frame
         prompt = f"Starting from this image, {prompt}"
-        
+
         if request.end_frame:
           # If we have both start and end frames, describe the transition
           prompt = f"Starting from this image and transitioning to match the end state, {prompt}"
-          logger.info("Using start frame for conditioning; end frame guidance added to prompt")
+          logger.info(
+            "Using start frame for conditioning; end frame guidance added to prompt"
+          )
         else:
           logger.info("Using start frame for image-to-video conditioning")
       elif request.end_frame:
         # If only end frame is provided, use it as conditioning
         end_image_bytes = base64.b64decode(request.end_frame)
         from google.genai.types import Image
+
         conditioning_image = Image(
           image_bytes=end_image_bytes,
-          mime_type=request.end_frame_mime_type or "image/jpeg"
+          mime_type=request.end_frame_mime_type or "image/jpeg",
         )
         prompt = f"Create a video that leads to this final frame, {prompt}"
         logger.info("Using end frame for image-to-video conditioning")
-      
+
       # Start video generation with image conditioning
       # Veo 3.0 accepts an 'image' parameter for the first frame
       if conditioning_image:
@@ -503,7 +511,9 @@ class VideoService:
           image=conditioning_image,  # Pass the image for conditioning
           config=config,
         )
-        logger.info(f"Image-to-video generation with conditioning image and prompt: {prompt[:100]}...")
+        logger.info(
+          f"Image-to-video generation with conditioning image and prompt: {prompt[:100]}..."
+        )
       else:
         # Fallback to text-only if no valid images
         operation = self.genai_client.models.generate_videos(
@@ -517,7 +527,9 @@ class VideoService:
       operation_id = operation.name
       self.active_operations[operation_id] = operation
 
-      logger.info(f"Image-to-video generation started with operation ID: {operation_id}")
+      logger.info(
+        f"Image-to-video generation started with operation ID: {operation_id}"
+      )
 
       # Return operation info for polling
       return VideoGenerationResponse(
@@ -555,12 +567,13 @@ class VideoService:
     # Enhance instruction with brand guidelines if provided
     instruction = request.instruction
     if request.guideline_ids:
-      instruction = await self._build_brand_aligned_prompt(instruction, request.guideline_ids)
+      instruction = await self._build_brand_aligned_prompt(
+        instruction, request.guideline_ids
+      )
 
     # Build the prompt for the AI model
     edit_prompt = build_edit_prompt(
-      instruction, 
-      is_brand_alignment=bool(request.guideline_ids)
+      instruction, is_brand_alignment=bool(request.guideline_ids)
     )
 
     # Simulate a call to a Gemini model for editing instructions/plan
