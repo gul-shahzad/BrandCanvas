@@ -166,7 +166,7 @@ def create_asset_version_in_gcs(
     version_id = f"asset_ver_{uuid.uuid4().hex[:10]}"
     file_name = f"{version_id}.png"
     blob_name = f"assets/{asset_group_id}/{file_name}"
-    gcs_.path = f"gs://{bucket.name}/{blob_name}"
+    gcs_path = f"gs://{bucket.name}/{blob_name}"
 
     # In a real scenario, this would be the generated image from a model
     image_bytes = _generate_placeholder_image()
@@ -197,4 +197,46 @@ def create_asset_version_in_gcs(
     blob.patch()
 
     logger.info(f"Created new asset version in GCS: {blob_name}")
+    return new_version
+
+
+def create_asset_version_from_upload(
+    asset_group_id: str,
+    file_name: str,
+    file_content: bytes,
+    file_content_type: str,
+    source_prompt: Optional[str] = "Uploaded by user",
+) -> AssetVersion:
+    """
+    Creates a new asset version from an uploaded file.
+    """
+    version_id = f"asset_ver_{uuid.uuid4().hex[:10]}"
+    # Use a sanitized version of the original filename
+    blob_name = f"assets/{asset_group_id}/{version_id}_{file_name}"
+    gcs_path = f"gs://{bucket.name}/{blob_name}"
+
+    blob = bucket.blob(blob_name)
+    blob.upload_from_string(file_content, content_type=file_content_type)
+
+    # Generate signed URLs for immediate use
+    signed_url = _get_signed_url(gcs_path)
+
+    new_version = AssetVersion(
+        id=version_id,
+        source_prompt=source_prompt,
+        gcs_path=gcs_path,
+        url=signed_url,
+        thumbnail_url=signed_url,
+    )
+
+    metadata_to_set = new_version.model_dump(
+        exclude={"url", "thumbnail_url"}, exclude_none=True
+    )
+    for key, value in metadata_to_set.items():
+        metadata_to_set[key] = str(value)
+
+    blob.metadata = metadata_to_set
+    blob.patch()
+
+    logger.info(f"Created new asset version from upload: {blob_name}")
     return new_version
