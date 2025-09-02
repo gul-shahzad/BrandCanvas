@@ -1,19 +1,35 @@
+'use client';
+
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { ArrowRight } from 'lucide-react';
 import { Logo } from '@/components/brandforge/logo';
 import Image from 'next/image';
+import { useAuth } from '@/contexts/AuthContext';
+import { LoginButton } from '@/components/auth/LoginButton';
+import { UserMenu } from '@/components/auth/UserMenu';
 
 export default function Home() {
+  const { user } = useAuth();
+
   return (
     <div className="flex flex-col min-h-screen bg-background">
       <header className="p-4 flex justify-between items-center bg-card/80 backdrop-blur-sm sticky top-0 z-20">
         <Logo />
-        <Button asChild variant="ghost">
-          <Link href="/dashboard">
-            Go to App <ArrowRight className="ml-2 h-4 w-4" />
-          </Link>
-        </Button>
+        <div className="flex items-center gap-4">
+          {user ? (
+            <>
+              <Button asChild variant="ghost">
+                <Link href="/dashboard">
+                  Go to App <ArrowRight className="ml-2 h-4 w-4" />
+                </Link>
+              </Button>
+              <UserMenu />
+            </>
+          ) : (
+            <LoginButton />
+          )}
+        </div>
       </header>
       <main className="flex-1 flex flex-col items-center justify-center text-center p-4">
         <div className="max-w-3xl">

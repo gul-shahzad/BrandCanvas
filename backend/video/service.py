@@ -424,7 +424,7 @@ class VideoService:
         logger.info(
           f"Mapping {request.aspect_ratio.value} aspect ratio to 16:9 for image-to-video"
         )
-      
+
       # Log frame status
       logger.info(
         f"Image-to-video generation - Start frame: {bool(request.start_frame)}, "
@@ -434,9 +434,7 @@ class VideoService:
       # Configure output GCS URI
       timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
       unique_id = uuid.uuid4().hex[:8]
-      output_gcs_uri = (
-        f"gs://{settings.GCS_BUCKET_NAME}/generated-videos/image-to-video/{timestamp}_{unique_id}"
-      )
+      output_gcs_uri = f"gs://{settings.GCS_BUCKET_NAME}/generated-videos/image-to-video/{timestamp}_{unique_id}"
 
       # Set duration and resolution
       duration = 8  # Currently only 8 seconds is allowed for this project
@@ -486,28 +484,28 @@ class VideoService:
         # Decode both frames
         start_image_bytes = base64.b64decode(request.start_frame)
         end_image_bytes = base64.b64decode(request.end_frame)
-        
+
         # Use start frame as the primary conditioning image
         conditioning_image = Image(
           image_bytes=start_image_bytes,
-          mime_type=request.start_frame_mime_type or "image/jpeg"
+          mime_type=request.start_frame_mime_type or "image/jpeg",
         )
-        
+
         # Optionally, use Gemini to analyze the end frame and enhance the prompt
         try:
           # Create an image object for the end frame
           end_image = Image(
             image_bytes=end_image_bytes,
-            mime_type=request.end_frame_mime_type or "image/jpeg"
+            mime_type=request.end_frame_mime_type or "image/jpeg",
           )
-          
+
           # Use Gemini to describe the end frame
           analysis_prompt = (
             "Analyze this image and provide a detailed description of its visual elements, "
             "including colors, objects, composition, lighting, and any notable features. "
             "Be specific and concise."
           )
-          
+
           # Generate description of end frame using Gemini
           # Gemini expects content in a specific format
           gemini_response = self.genai_client.models.generate_content(
@@ -518,17 +516,19 @@ class VideoService:
                 types.Part.from_text(text=analysis_prompt),
                 types.Part.from_bytes(
                   data=end_image_bytes,
-                  mime_type=request.end_frame_mime_type or "image/jpeg"
-                )
-              ]
-            )
+                  mime_type=request.end_frame_mime_type or "image/jpeg",
+                ),
+              ],
+            ),
           )
-          
+
           if gemini_response and gemini_response.candidates:
             # Extract text from the first candidate
             end_frame_description = gemini_response.candidates[0].content.parts[0].text
-            logger.info(f"Gemini analysis of end frame: {end_frame_description[:200]}...")
-            
+            logger.info(
+              f"Gemini analysis of end frame: {end_frame_description[:200]}..."
+            )
+
             # Create an enhanced prompt with the analyzed end frame description
             prompt = (
               f"Create a {duration}-second video that starts EXACTLY from this provided image. "
@@ -545,7 +545,7 @@ class VideoService:
               f"The video must show a natural progression from the starting image to the end state. "
               f"Ensure visual continuity throughout the transition."
             )
-            
+
         except Exception as e:
           logger.warning(f"Failed to analyze end frame with Gemini: {e}")
           # Fallback prompt without Gemini analysis
@@ -554,79 +554,39 @@ class VideoService:
             f"smoothly transitions based on the following instructions: {prompt}. "
             f"The video must show a natural progression from the starting image to the end state."
           )
-        
+
         logger.info("Using start frame as conditioning with end frame analysis")
-        
+
         # Note: In future API updates, we might be able to pass both images
         # For now, we rely on detailed prompt engineering and Gemini analysis
-        
+
       elif request.start_frame:
         # Only start frame provided
         start_image_bytes = base64.b64decode(request.start_frame)
-        conditioning_image = Image(
-          image_bytes=start_image_bytes,
-          mime_type=request.start_frame_mime_type or "image/jpeg"
-        )
-        
-        # Enhance prompt to describe the desired motion from the start frame
-        prompt = f"Starting from this exact image, create a {duration}-second video that {prompt}"
-        logger.info("Using start frame for image-to-video conditioning")
-        
-      elif request.end_frame:
-        # Only end frame provided - use it as target
-        end_image_bytes = base64.b64decode(request.end_frame)
-        conditioning_image = Image(
-          image_bytes=end_image_bytes,
-          mime_type=request.end_frame_mime_type or "image/jpeg"
-        )
-        
-        # For end-frame-only, we use it as conditioning but instruct to lead TO it
-        prompt = (
-          f"Create a {duration}-second video that ends at this exact image. "
-          f"The video should {prompt} and conclude by matching this final frame."
-        )
-        logger.info("Using end frame as target for video generation")
-      
-=======
-
-      # Prepare the conditioning image
-      conditioning_image = None
-
-      if request.start_frame:
-        # Decode the start frame to use as conditioning image
-        start_image_bytes = base64.b64decode(request.start_frame)
-        # Create an Image object from the bytes
-        from google.genai.types import Image
-
         conditioning_image = Image(
           image_bytes=start_image_bytes,
           mime_type=request.start_frame_mime_type or "image/jpeg",
         )
 
         # Enhance prompt to describe the desired motion from the start frame
-        prompt = f"Starting from this image, {prompt}"
+        prompt = f"Starting from this exact image, create a {duration}-second video that {prompt}"
+        logger.info("Using start frame for image-to-video conditioning")
 
-        if request.end_frame:
-          # If we have both start and end frames, describe the transition
-          prompt = f"Starting from this image and transitioning to match the end state, {prompt}"
-          logger.info(
-            "Using start frame for conditioning; end frame guidance added to prompt"
-          )
-        else:
-          logger.info("Using start frame for image-to-video conditioning")
       elif request.end_frame:
-        # If only end frame is provided, use it as conditioning
+        # Only end frame provided - use it as target
         end_image_bytes = base64.b64decode(request.end_frame)
-        from google.genai.types import Image
-
         conditioning_image = Image(
           image_bytes=end_image_bytes,
           mime_type=request.end_frame_mime_type or "image/jpeg",
         )
-        prompt = f"Create a video that leads to this final frame, {prompt}"
-        logger.info("Using end frame for image-to-video conditioning")
 
->>>>>>> origin/main
+        # For end-frame-only, we use it as conditioning but instruct to lead TO it
+        prompt = (
+          f"Create a {duration}-second video that ends at this exact image. "
+          f"The video should {prompt} and conclude by matching this final frame."
+        )
+        logger.info("Using end frame as target for video generation")
+
       # Start video generation with image conditioning
       # Veo 3.0 accepts an 'image' parameter for the first frame
       if conditioning_image:

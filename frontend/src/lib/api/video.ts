@@ -2,7 +2,7 @@
  * Video API client for interacting with the backend video service
  */
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+import { AuthenticatedAPIClient } from './client';
 
 export interface VideoGenerationRequest {
   prompt: string;
@@ -31,22 +31,17 @@ export interface VideoGenerationResponse {
   gcsUris?: string[];
 }
 
-export class VideoAPIClient {
-  private baseUrl: string;
-
+export class VideoAPIClient extends AuthenticatedAPIClient {
   constructor(baseUrl?: string) {
-    this.baseUrl = baseUrl || API_URL;
+    super(baseUrl);
   }
 
   /**
    * Generate a new video from text prompt and optional images
    */
   async generateVideo(request: VideoGenerationRequest): Promise<VideoGenerationResponse> {
-    const response = await fetch(`${this.baseUrl}/api/v1/video/generate`, {
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/video/generate`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
       body: JSON.stringify({
         prompt: request.prompt,
         negative_prompt: request.negativePrompt,
@@ -80,11 +75,8 @@ export class VideoAPIClient {
    * Edit an existing video based on instructions
    */
   async editVideo(request: VideoEditRequest): Promise<VideoGenerationResponse> {
-    const response = await fetch(`${this.baseUrl}/api/v1/video/edit`, {
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/video/edit`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
       body: JSON.stringify({
         source_video: request.sourceVideo,
         instruction: request.instruction,
@@ -117,11 +109,8 @@ export class VideoAPIClient {
     videoUris?: string[];
     metadata?: Record<string, any>;
   }> {
-    const response = await fetch(`${this.baseUrl}/api/v1/video/status/${encodeURIComponent(operationId)}`, {
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/video/status/${encodeURIComponent(operationId)}`, {
       method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-      },
     });
 
     if (!response.ok) {
@@ -147,7 +136,7 @@ export class VideoAPIClient {
     veoModel: string;
     geminiModel: string;
   }> {
-    const response = await fetch(`${this.baseUrl}/api/v1/video/health`);
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/video/health`);
     
     if (!response.ok) {
       throw new Error('Video service is not healthy');
