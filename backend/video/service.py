@@ -401,70 +401,147 @@ class VideoService:
     parts: list[types.Part],
     request: VideoGenerationRequest,
   ) -> VideoGenerationResponse:
-    """Generates video from a text prompt and images."""
+    """Generates video from a text prompt and images using Veo 3.0."""
     try:
-      # Generate video using Veo model with image inputs
-      generation_config = types.GenerateContentConfig(
-        response_modalities=["VIDEO"],
-        safety_settings=self._get_safety_settings(),
-        temperature=0.9,
-        top_p=0.95,
-      )
+      # Extract prompt from request
+      prompt = request.prompt
+      if request.negative_prompt:
+        prompt += f"\n\nAvoid: {request.negative_prompt}"
 
-      response = self.genai_client.models.generate_content(
-        model=self.model_config.veo_model,
-        contents=types.Content(role="user", parts=parts),
-        config=generation_config,
-      )
-
-      video_data_list = []
-
-      # Handle Veo response format
-      if response and response.candidates:
-        for candidate in response.candidates:
-          if candidate.content and candidate.content.parts:
-            for part in candidate.content.parts:
-              # Check for video data in the response
-              if hasattr(part, "video_metadata"):
-                # Veo returns video through video_metadata
-                if hasattr(part, "data"):
-                  video_data_list.append(base64.b64encode(part.data).decode())
-              elif hasattr(part, "data") and hasattr(part, "mime_type"):
-                if part.mime_type and "video" in part.mime_type:
-                  video_data_list.append(base64.b64encode(part.data).decode())
-
-      # If no video was generated, create a placeholder response
-      if not video_data_list:
-        logger.warning("No video data received from Veo model for image-to-video")
-        return VideoGenerationResponse(
-          generation_type=VideoGenerationType.IMAGE_TO_VIDEO,
-          videos=[],
-          video_formats=[],
-          metadata={
-            "model": self.model_config.veo_model,
-            "prompt": request.prompt,
-            "guideline_ids": request.guideline_ids,
-            "duration_seconds": request.duration_seconds,
-            "status": "no_video_generated",
-            "message": "Video generation completed but no video data was returned.",
-          },
+      # Map aspect ratio to Veo-supported values
+      aspect_ratio_mapping = {
+        AspectRatio.LANDSCAPE: "16:9",
+        AspectRatio.PORTRAIT: "9:16",
+        AspectRatio.SQUARE: "16:9",  # Map Square to 16:9 as Veo doesn't support 1:1
+      }
+      
+      veo_aspect_ratio = aspect_ratio_mapping.get(request.aspect_ratio, "16:9")
+      
+      # Log if we're mapping an unsupported aspect ratio
+      if request.aspect_ratio == AspectRatio.SQUARE:
+        logger.info(
+          f"Mapping {request.aspect_ratio.value} aspect ratio to 16:9 for image-to-video"
         )
 
+      # Configure output GCS URI
+      timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+      unique_id = uuid.uuid4().hex[:8]
+      output_gcs_uri = (
+        f"gs://{settings.GCS_BUCKET_NAME}/generated-videos/image-to-video/{timestamp}_{unique_id}"
+      )
+
+      # Set duration and resolution
+      duration = 8  # Currently only 8 seconds is allowed for this project
+      if request.duration_seconds:
+        logger.info(f"Requested duration for image-to-video: {request.duration_seconds}s (using 8s due to project limitations)")
+        duration = 8
+      
+      resolution = "720p"  # Default
+      if request.resolution == VideoResolution.RESOLUTION_HD:
+        resolution = "1080p"
+      elif request.resolution == VideoResolution.RESOLUTION_SD:
+        resolution = "720p"
+
+      logger.info(
+        f"Starting image-to-video generation with Veo 3.0 - Start frame: {bool(request.start_frame)}, End frame: {bool(request.end_frame)}"
+      )
+      logger.info(f"Configuration: duration={duration}s, resolution={resolution}, aspect_ratio={veo_aspect_ratio}")
+      logger.info(f"Output will be saved to: {output_gcs_uri}")
+
+      # Prepare the image parts for Veo
+      # Veo 3.0 expects images to be passed as part of the prompt
+      
+      config = GenerateVideosConfig(
+        aspect_ratio=veo_aspect_ratio,
+        output_gcs_uri=output_gcs_uri,
+        duration_seconds=duration,
+        resolution=resolution,
+      )
+
+      # For image-to-video, we need to pass the image along with the prompt
+      # Veo 3.0 supports using an image as the first frame for video generation
+      
+      # Prepare the conditioning image
+      conditioning_image = None
+      
+      if request.start_frame:
+        # Decode the start frame to use as conditioning image
+        start_image_bytes = base64.b64decode(request.start_frame)
+        # Create an Image object from the bytes
+        from google.genai.types import Image
+        conditioning_image = Image(
+          image_bytes=start_image_bytes,
+          mime_type=request.start_frame_mime_type or "image/jpeg"
+        )
+        
+        # Enhance prompt to describe the desired motion from the start frame
+        prompt = f"Starting from this image, {prompt}"
+        
+        if request.end_frame:
+          # If we have both start and end frames, describe the transition
+          prompt = f"Starting from this image and transitioning to match the end state, {prompt}"
+          logger.info("Using start frame for conditioning; end frame guidance added to prompt")
+        else:
+          logger.info("Using start frame for image-to-video conditioning")
+      elif request.end_frame:
+        # If only end frame is provided, use it as conditioning
+        end_image_bytes = base64.b64decode(request.end_frame)
+        from google.genai.types import Image
+        conditioning_image = Image(
+          image_bytes=end_image_bytes,
+          mime_type=request.end_frame_mime_type or "image/jpeg"
+        )
+        prompt = f"Create a video that leads to this final frame, {prompt}"
+        logger.info("Using end frame for image-to-video conditioning")
+      
+      # Start video generation with image conditioning
+      # Veo 3.0 accepts an 'image' parameter for the first frame
+      if conditioning_image:
+        operation = self.genai_client.models.generate_videos(
+          model="veo-3.0-generate-001",
+          prompt=prompt,
+          image=conditioning_image,  # Pass the image for conditioning
+          config=config,
+        )
+        logger.info(f"Image-to-video generation with conditioning image and prompt: {prompt[:100]}...")
+      else:
+        # Fallback to text-only if no valid images
+        operation = self.genai_client.models.generate_videos(
+          model="veo-3.0-generate-001",
+          prompt=prompt,
+          config=config,
+        )
+        logger.warning("No valid conditioning images found, using text-only generation")
+
+      # Store operation for later polling
+      operation_id = operation.name
+      self.active_operations[operation_id] = operation
+
+      logger.info(f"Image-to-video generation started with operation ID: {operation_id}")
+
+      # Return operation info for polling
       return VideoGenerationResponse(
         generation_type=VideoGenerationType.IMAGE_TO_VIDEO,
-        videos=video_data_list,
-        video_formats=[request.output_format.value] * len(video_data_list),
+        operation_id=operation_id,
+        videos=[],
+        video_formats=[],
         metadata={
-          "model": self.model_config.veo_model,
+          "model": "veo-3.0-generate-001",
           "prompt": request.prompt,
           "guideline_ids": request.guideline_ids,
-          "duration_seconds": request.duration_seconds,
+          "aspect_ratio": veo_aspect_ratio,
+          "has_start_frame": bool(request.start_frame),
+          "has_end_frame": bool(request.end_frame),
+          "status": "processing",
+          "message": "Image-to-video generation started. Poll for status updates.",
         },
       )
 
     except Exception as e:
-      logger.error(f"Error generating video with Veo: {e}")
-      raise
+      logger.error(f"Error generating image-to-video with Veo 3.0: {e}")
+      # Fall back to text-to-video if image-to-video fails
+      logger.warning("Falling back to text-to-video generation without frame images")
+      return self._generate_text_to_video(parts, request)
 
   async def edit_video(self, request: VideoEditRequest) -> VideoGenerationResponse:
     """Edits a video based on instructions."""

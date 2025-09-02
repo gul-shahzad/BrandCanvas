@@ -116,6 +116,35 @@ async def generate_video(request: GenerateVideoRequest):
     }
     output_format = format_map.get(request.output_format, VideoFormat.MP4)
 
+    # Process frame images if provided
+    start_frame_data = None
+    start_frame_mime_type = None
+    if request.start_frame:
+      # Handle data URL format (data:image/jpeg;base64,xxxxx)
+      if request.start_frame.startswith("data:"):
+        header, data = request.start_frame.split(",", 1)
+        mime_type = header.split(":")[1].split(";")[0]
+        start_frame_data = data
+        start_frame_mime_type = mime_type
+      else:
+        # Already base64 encoded
+        start_frame_data = request.start_frame
+        start_frame_mime_type = "image/jpeg"  # Default mime type
+
+    end_frame_data = None
+    end_frame_mime_type = None
+    if request.end_frame:
+      # Handle data URL format (data:image/jpeg;base64,xxxxx)
+      if request.end_frame.startswith("data:"):
+        header, data = request.end_frame.split(",", 1)
+        mime_type = header.split(":")[1].split(";")[0]
+        end_frame_data = data
+        end_frame_mime_type = mime_type
+      else:
+        # Already base64 encoded
+        end_frame_data = request.end_frame
+        end_frame_mime_type = "image/jpeg"  # Default mime type
+
     service_request = VideoGenerationRequest(
       prompt=request.prompt,
       negative_prompt=request.negative_prompt,
@@ -124,10 +153,16 @@ async def generate_video(request: GenerateVideoRequest):
       duration_seconds=request.duration_seconds,
       include_audio=request.include_audio,
       output_format=output_format,
-      start_frame=request.start_frame,
-      end_frame=request.end_frame,
+      start_frame=start_frame_data,
+      end_frame=end_frame_data,
+      start_frame_mime_type=start_frame_mime_type,
+      end_frame_mime_type=end_frame_mime_type,
       guideline_ids=request.guideline_ids,
     )
+
+    # Log if using frame images
+    if start_frame_data or end_frame_data:
+      logger.info(f"Video generation with frame images - Start: {bool(start_frame_data)}, End: {bool(end_frame_data)}")
 
     # Generate video using the service
     response = await video_service.generate(service_request)
