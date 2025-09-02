@@ -6,8 +6,6 @@ const nextConfig: NextConfig = {
     serverActions: {
       bodySizeLimit: '4.5mb', // Increase for video uploads if needed
     },
-    // Increase timeout for slow AI operations like video generation
-    serverActionsTimeout: 120000,
   },
   typescript: {
     ignoreBuildErrors: true,
