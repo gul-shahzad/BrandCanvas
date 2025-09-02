@@ -3,14 +3,11 @@
  */
 
 import { Campaign, CampaignCreateRequest, CampaignUpdateRequest, Report, AssetGroup, Guideline } from '../types';
+import { AuthenticatedAPIClient } from './client';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
-
-export class CampaignsAPIClient {
-  private baseUrl: string;
-
+export class CampaignsAPIClient extends AuthenticatedAPIClient {
   constructor(baseUrl?: string) {
-    this.baseUrl = baseUrl || API_URL;
+    super(baseUrl);
     console.log('CampaignsAPIClient initialized with baseUrl:', this.baseUrl);
   }
 
@@ -22,11 +19,8 @@ export class CampaignsAPIClient {
     console.log('Attempting to fetch campaigns from:', url);
     
     try {
-      const response = await fetch(url, {
+      const response = await this.authenticatedFetch(url, {
         method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-        },
       });
 
       console.log('Response status:', response.status);
@@ -54,11 +48,8 @@ export class CampaignsAPIClient {
     console.log('Attempting to fetch campaign from:', url);
     
     try {
-      const response = await fetch(url, {
+      const response = await this.authenticatedFetch(url, {
         method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-        },
       });
 
       console.log('Response status:', response.status);
@@ -82,11 +73,8 @@ export class CampaignsAPIClient {
    * Create a new campaign
    */
   async createCampaign(campaign: CampaignCreateRequest): Promise<Campaign> {
-    const response = await fetch(`${this.baseUrl}/api/v1/campaigns`, {
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/campaigns`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
       body: JSON.stringify(campaign),
     });
 
@@ -102,11 +90,8 @@ export class CampaignsAPIClient {
    * Update an existing campaign
    */
   async updateCampaign(campaignId: string, update: CampaignUpdateRequest): Promise<Campaign> {
-    const response = await fetch(`${this.baseUrl}/api/v1/campaigns/${campaignId}`, {
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/campaigns/${campaignId}`, {
       method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-      },
       body: JSON.stringify(update),
     });
 
@@ -122,11 +107,8 @@ export class CampaignsAPIClient {
    * Trigger campaign evaluation (returns report_id to poll for status)
    */
   async evaluateCampaign(campaignId: string): Promise<{ report_id: string }> {
-    const response = await fetch(`${this.baseUrl}/api/v1/campaigns/${campaignId}/evaluate`, {
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/campaigns/${campaignId}/evaluate`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
     });
 
     if (!response.ok) {
@@ -141,11 +123,8 @@ export class CampaignsAPIClient {
    * Submit campaign for approval
    */
   async submitCampaign(campaignId: string): Promise<Campaign> {
-    const response = await fetch(`${this.baseUrl}/api/v1/campaigns/${campaignId}/submit`, {
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/campaigns/${campaignId}/submit`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
     });
 
     if (!response.ok) {
@@ -160,11 +139,8 @@ export class CampaignsAPIClient {
    * Get evaluation report
    */
   async getReport(reportId: string): Promise<Report> {
-    const response = await fetch(`${this.baseUrl}/api/v1/reports/${reportId}`, {
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/reports/${reportId}`, {
       method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-      },
     });
 
     if (!response.ok) {
