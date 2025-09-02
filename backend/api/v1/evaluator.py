@@ -3,15 +3,15 @@
 # - https://colab.research.google.com/github/GoogleCloudPlatform/generative-ai/blob/main/gemini/evaluation/evaltask_approach/evaluate_videos_with_gecko.ipynb
 
 import json
+import logging
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import vertexai
-
 from vertexai.generative_models import GenerativeModel, Part
 from vertexai.preview.evaluation import (
   CustomOutputConfig,
@@ -20,6 +20,8 @@ from vertexai.preview.evaluation import (
   RubricBasedMetric,
   RubricGenerationConfig,
 )
+
+logger = logging.getLogger(__name__)
 
 MODEL = "gemini-2.5-flash"
 PROJECT_ID = "brand-aligner-2"
@@ -43,30 +45,13 @@ def generate_asset_description(asset: dict) -> str:
     response = model.generate_content([asset_part, description_prompt])
     return response.text.strip()
   except Exception as e:
-    print(f"Error generating description for {asset['file_uri']}: {e}")
+    logger.error(f"Error generating description for {asset['file_uri']}: {e}")
     return "Error generating description."
 
 
 _QUESTION_REGEX = re.compile(r"Question:(.*?)Verdict:", re.DOTALL)
 _VERDICT_REGEX = re.compile("Verdict:(.*)")
 _QUESTION_BLOCK_REGEX = re.compile("<question>(.*?)</question>", re.DOTALL)
-_TABLE_STYLE = [
-  {
-    "selector": "th",
-    "props": [
-      ("background-color", "#f2f2f2"),
-      ("border", "1px solid gray"),
-      ("color", "black"),
-      ("font-size", "11pt"),
-      ("text-align", "center"),
-      ("word-break", "break-all"),
-    ],
-  },
-  {"selector": "tr:nth-child(even)", "props": [("background-color", "#f9f9f9")]},
-  {"selector": "tr:nth-child(odd)", "props": [("background-color", "white")]},
-  {"selector": "tr:hover", "props": [("background-color", "#94e6ff")]},
-  {"selector": "td:hover", "props": [("background-color", "#ffffb3")]},
-]
 
 
 @dataclass(kw_only=True, frozen=True)
@@ -173,7 +158,7 @@ def _parse_question(txt: str):
     if question := _QUESTION_REGEX.findall(txt):
       return question[0].strip()
   except Exception as e:
-    print(f"Failed to parse question: {str(e)}")
+    logger.error(f"Failed to parse question: {str(e)}")
     return None
 
 
@@ -186,7 +171,7 @@ def _parse_verdict(txt: str):
       verdict = verdict[0].strip()
       return verdict
   except Exception as e:
-    print(f"Failed to parse question: {str(e)}")
+    logger.error(f"Failed to parse question: {str(e)}")
     return None
 
 
@@ -217,91 +202,6 @@ def compute_scores(df: "pd.DataFrame") -> "pd.DataFrame":
     final_scores.append(np.mean(scores))
   df_with_score = df.assign(qa_results=qa_results, final_score=final_scores)
   return df_with_score
-
-
-def pretty_print_qa_records_df(
-  df: "pd.DataFrame", hide_columns: list[str]
-) -> "pd.Styler":
-  """Prints QA records data frame as stylized HTML table."""
-  styled_df = df.copy()
-  for col in df.columns:
-    if (
-      isinstance(df[col][0], list)
-      and df[col][0]
-      and isinstance(df[col][0][0], QARecord)
-    ):
-      styled_df[col] = styled_df[col].apply(lambda x: _qa_records_to_html_table(x))
-  styles = _TABLE_STYLE.copy()
-  styles.append(
-    {
-      "selector": "td",
-      "props": [
-        ("border", "1px solid gray"),
-        ("color", "black"),
-        ("min-width", "100px"),
-        ("text-align", "center"),
-      ],
-    }
-  )
-  return (
-    styled_df.style.hide(axis="index")
-    .hide(subset=hide_columns, axis=1)
-    .set_table_styles(styles)
-  )
-
-
-def pretty_print_result_df(df: "pd.DataFrame", hide_columns: list[str]) -> "pd.Styler":
-  """Prints results data frame as stylized HTML table."""
-  styled_df = df.copy()
-  for col in df.columns:
-    if (
-      isinstance(df[col][0], list)
-      and df[col][0]
-      and isinstance(df[col][0][0], QARecord)
-    ):
-      styled_df[col] = styled_df[col].apply(lambda x: _qa_records_to_html_table(x))
-  styles = _TABLE_STYLE.copy()
-  styles.append(
-    {
-      "selector": "td",
-      "props": [
-        ("border", "1px solid gray"),
-        ("color", "black"),
-        ("min-width", "120px"),
-        ("text-align", "center"),
-      ],
-    }
-  )
-  return (
-    styled_df.style.hide(axis="index")
-    .hide(subset=hide_columns, axis=1)
-    .format({"final_score": "{:,.1f}"})
-    .set_table_styles(styles)
-  )
-
-
-def _qa_records_to_html_table(data: list[QARecord]) -> str:
-  """Converts a list to an HTML table."""
-  if not data:
-    return "<i>No data to display.</i>"
-  html_table = "<table style='border-collapse: collapse'><thead><tr>"
-  # Extract headers from the first element.
-  keys = ["question", "answer_choices", "gt_answer"]
-  if isinstance(data[0], QAResult):
-    keys.append("result")
-  else:
-    keys.append("justification")
-  for key in keys:
-    html_table += f"<th>{key}</th>"
-  html_table += "</tr></thead><tbody>"
-  # Add rows
-  for item in data:
-    html_table += "<tr>"
-    for key in keys:
-      html_table += f"<td>{item.__dict__[key]}</td>"
-    html_table += "</tr>"
-  html_table += "</tbody></table>"
-  return html_table
 
 
 RUBRIC_GENERATION_PROMPT = """
@@ -424,119 +324,116 @@ Verdict: a|b|c|d
 """
 
 
-# Rubric Generation
-rubric_generation_config = RubricGenerationConfig(
-  prompt_template=RUBRIC_GENERATION_PROMPT,
-  parsing_fn=parse_json_to_qa_records,
-)
+def evaluate_assets(assets: list[dict]) -> dict:
+  # Rubric Generation
+  rubric_generation_config = RubricGenerationConfig(
+    prompt_template=RUBRIC_GENERATION_PROMPT,
+    parsing_fn=parse_json_to_qa_records,
+  )
 
-# Rubric Validation
-pointwise_metric = PointwiseMetric(
-  metric="gecko_metric",
-  metric_prompt_template=RUBRIC_VALIDATOR_PROMPT,
-  custom_output_config=CustomOutputConfig(
-    return_raw_output=True,
-    parsing_fn=parse_rubric_results,
-  ),
-)
+  # Rubric Validation
+  pointwise_metric = PointwiseMetric(
+    metric="gecko_metric",
+    metric_prompt_template=RUBRIC_VALIDATOR_PROMPT,
+    custom_output_config=CustomOutputConfig(
+      return_raw_output=True,
+      parsing_fn=parse_rubric_results,
+    ),
+  )
 
-# Rubric Metric
-rubric_based_gecko = RubricBasedMetric(
-  generation_config=rubric_generation_config,
-  critique_metric=pointwise_metric,
-)
+  # Rubric Metric
+  rubric_based_gecko = RubricBasedMetric(
+    generation_config=rubric_generation_config,
+    critique_metric=pointwise_metric,
+  )
 
-assets = [
-  {
-    "mime_type": "video/mp4",
-    "file_uri": "gs://cloud-samples-data/generative-ai/evaluation/videos/mountain.mp4",
-  },
-  {
-    "mime_type": "video/mp4",
-    "file_uri": "gs://cloud-samples-data/generative-ai/evaluation/videos/couple.mp4",
-  },
-  {
-    "mime_type": "image/jpeg",
-    "file_uri": "gs://cloud-samples-data/generative-ai/evaluation/images/coffee.png",
-  },
-  {
-    "mime_type": "image/jpeg",
-    "file_uri": "gs://cloud-samples-data/generative-ai/evaluation/images/camera.png",
-  },
-]
+  # 1. Dynamically generate prompts from visual assets
+  logger.info("Generating asset descriptions...")
+  prompts = []
+  assets_for_df = []
+  for asset in assets:
+    logger.info(f"  - Describing asset: {asset['file_uri']}")
+    description = generate_asset_description(asset)
+    prompts.append(description)
 
-# 1. Dynamically generate prompts from visual assets
-print("Generating asset descriptions...")
-prompts = []
-assets_for_df = []
-for asset in assets:
-  print(f"  - Describing asset: {asset['file_uri']}")
-  description = generate_asset_description(asset)
-  prompts.append(description)
-
-  # Format the asset into the JSON string required by the evaluation task
-  asset_json_string = json.dumps(
-    {
-      "contents": [
-        {
-          "parts": [
-            {
-              "file_data": {
-                "mime_type": asset["mime_type"],
-                "file_uri": asset["file_uri"],
+    # Format the asset into the JSON string required by the evaluation task
+    asset_json_string = json.dumps(
+      {
+        "contents": [
+          {
+            "parts": [
+              {
+                "file_data": {
+                  "mime_type": asset["mime_type"],
+                  "file_uri": asset["file_uri"],
+                }
               }
-            }
-          ]
-        }
-      ]
+            ]
+          }
+        ]
+      }
+    )
+    assets_for_df.append(asset_json_string)
+
+  logger.info("\nAsset descriptions generated.")
+
+  # 2. Create the evaluation dataset from the generated prompts
+  eval_dataset = pd.DataFrame(
+    {
+      "prompt": prompts,
+      "asset": assets_for_df,
     }
   )
-  assets_for_df.append(asset_json_string)
 
-print("\nAsset descriptions generated.")
+  # 3. Generate rubrics based on the new prompts
+  logger.info("\nGenerating evaluation rubrics...")
+  dataset_with_rubrics = rubric_based_gecko.generate_rubrics(eval_dataset)
 
-# 2. Create the evaluation dataset from the generated prompts
-eval_dataset = pd.DataFrame(
-  {
-    "prompt": prompts,
-    "asset": assets_for_df,
-  }
-)
-
-# 3. Generate rubrics based on the new prompts
-print("\nGenerating evaluation rubrics...")
-dataset_with_rubrics = rubric_based_gecko.generate_rubrics(eval_dataset)
-print("Rubrics generated. Displaying QA records (use display() if in a notebook):")
-print(
-  pretty_print_qa_records_df(
-    dataset_with_rubrics, hide_columns=["prompt", "asset", "rubrics"]
+  # 4. Evaluate with rubrics
+  logger.info("\nEvaluating with generated rubrics...")
+  eval_task = EvalTask(
+    dataset=dataset_with_rubrics,
+    metrics=[rubric_based_gecko],
   )
-)
+  eval_result = eval_task.evaluate(response_column_name="asset")
 
-# 4. Evaluate with rubrics
-print("\nEvaluating with generated rubrics...")
-eval_task = EvalTask(
-  dataset=dataset_with_rubrics,
-  metrics=[rubric_based_gecko],
-)
-eval_result = eval_task.evaluate(response_column_name="asset")
+  # 5. Calculate and display final scores
+  logger.info("Evaluation complete. Calculating final scores...")
+  dataset_with_final_scores = compute_scores(eval_result.metrics_table)
+  mean_score = np.mean(dataset_with_final_scores["final_score"])
+  logger.info(f"Mean final score: {mean_score}")
 
-# 5. Calculate and display final scores
-print("Evaluation complete. Calculating final scores...")
-dataset_with_final_scores = compute_scores(eval_result.metrics_table)
-mean_score = np.mean(dataset_with_final_scores["final_score"])
-print(f"Mean final score: {mean_score}")
+  # Convert DataFrame to a list of dictionaries for JSON serialization
+  results = dataset_with_final_scores.to_dict(orient="records")
+  for record in results:
+    # Convert QARecord and QAResult objects to dictionaries
+    if "qa_records" in record and record["qa_records"]:
+      record["qa_records"] = [asdict(qa) for qa in record["qa_records"]]
+    if "qa_results" in record and record["qa_results"]:
+      record["qa_results"] = [asdict(qa) for qa in record["qa_results"]]
 
-print("\nDisplaying final results (use display() if in a notebook):")
-print(
-  pretty_print_result_df(
-    dataset_with_final_scores,
-    hide_columns=[
-      "prompt",
-      "asset",
-      "rubrics",
-      "qa_records",
-      "gecko_metric/rubric_results",
-    ],
-  )
-)
+  return {"mean_score": mean_score, "results": results}
+
+
+if __name__ == "__main__":
+  assets = [
+    {
+      "mime_type": "video/mp4",
+      "file_uri": "gs://cloud-samples-data/generative-ai/evaluation/videos/mountain.mp4",
+    },
+    {
+      "mime_type": "video/mp4",
+      "file_uri": "gs://cloud-samples-data/generative-ai/evaluation/videos/couple.mp4",
+    },
+    {
+      "mime_type": "image/jpeg",
+      "file_uri": "gs://cloud-samples-data/generative-ai/evaluation/images/coffee.png",
+    },
+    {
+      "mime_type": "image/jpeg",
+      "file_uri": "gs://cloud-samples-data/generative-ai/evaluation/images/camera.png",
+    },
+  ]
+  logging.basicConfig(level=logging.INFO)
+  results = evaluate_assets(assets)
+  print(json.dumps(results, indent=2))
