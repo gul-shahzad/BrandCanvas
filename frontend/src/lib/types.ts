@@ -35,12 +35,20 @@ export type Asset = {
   };
 };
 
+export type Criteria = {
+  criterion_id: string,
+  name: string,
+  criterion_value: string,
+  severity: string
+}
 
 export type Guideline = {
-  id: string;
+  guideline_id: string;
+  guideline_version_id?: string;
   name: string;
-  categories: string[];
-  content: string; // The raw guideline text/content
-  summary: string;
-  keywords: string[];
+  description: string;
+  file_uri?: string;
+  applicable_categories: string[];
+  created_at?: string; // ISO 8601 date string
+  criteria?: Criteria[];
 };

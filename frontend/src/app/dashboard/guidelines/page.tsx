@@ -1,51 +1,57 @@
 'use client';
 
-import { useState } from 'react';
-import type { Guideline } from '@/lib/types';
+import { useState, useEffect, useRef } from 'react';
+import type { Guideline, Criteria } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { PlusCircle, Upload, Pencil } from 'lucide-react';
+import { PlusCircle, Upload, Pencil, X } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 
-const placeholderGuidelines: Guideline[] = [
-  { id: '1', name: 'Primary Brand Guidelines', categories: ['core', 'marketing'], content: 'Our main colors are #4285F4 (blue) and #E3F2FD (light blue). Logo should always have 24px padding...', summary: 'Core color and logo usage rules.', keywords: ['color', 'logo', 'spacing'] },
-  { id: '2', name: 'Social Media Kit', categories: ['social', 'linkedin', 'tiktok'], content: 'For TikTok videos, use upbeat music and fast cuts. For LinkedIn, maintain a professional tone.', summary: 'Guidelines for social media platforms.', keywords: ['tiktok', 'linkedin', 'tone', 'video'] }
-];
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
 export default function GuidelinesPage() {
-  const [guidelines, setGuidelines] = useState<Guideline[]>(placeholderGuidelines);
+  const [guidelines, setGuidelines] = useState<Guideline[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [isUploadDialogOpen, setIsUploadDialogOpen] = useState(false);
-  const [isRubricDialogOpen, setIsRubricDialogOpen] = useState(false);
-  const [selectedGuideline, setSelectedGuideline] = useState<Guideline | null>(null);
+  const [editingGuideline, setEditingGuideline] = useState<Guideline | null>(null);
 
-  const handleUpload = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const formData = new FormData(e.currentTarget);
-    const newGuideline: Guideline = {
-      id: String(Date.now()),
-      name: formData.get('name') as string || 'New Guideline',
-      categories: (formData.get('categories') as string).split(',').map(c => c.trim()),
-      content: 'Uploaded content would be here.',
-      summary: 'AI-generated summary would appear here.',
-      keywords: ['ai', 'generated', 'keywords'],
-    };
-    setGuidelines(prev => [...prev, newGuideline]);
-    setIsUploadDialogOpen(false);
-  };
-
-  const handleRubricSave = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const formData = new FormData(e.currentTarget);
-    const newContent = formData.get('rubricContent') as string;
-    if (selectedGuideline) {
-      setSelectedGuideline({ ...selectedGuideline, content: newContent });
-      setGuidelines(guidelines.map(g => g.id === selectedGuideline.id ? { ...g, content: newContent } : g));
+  const fetchGuidelines = async () => {
+    try {
+      setIsLoading(true);
+      setError(null);
+      const response = await fetch(`${API_URL}/api/v1/guidelines`);
+      if (!response.ok) {
+        throw new Error('Failed to fetch guidelines');
+      }
+      const data: Guideline[] = await response.json();
+      setGuidelines(data);
+    } catch (err) {
+      const mockCriteria: Criteria[] = [
+        { criterion_id: '1', name: 'Logo Usage', criterion_value: 'Check for clear space around logo.', severity: 'High' },
+        { criterion_id: '2', name: 'Color Palette', criterion_value: 'Verify colors against brand palette.', severity: 'High' }
+      ];
+      const mockGuidelines: Guideline[] = [
+        { guideline_id: '1', guideline_version_id: '1.0', name: 'Primary Brand Guidelines', description: 'Core color and logo usage rules.', file_uri: '', applicable_categories: ['core', 'marketing'], created_at: new Date().toISOString(), criteria: mockCriteria },
+        { guideline_id: '2', guideline_version_id: '1.0', name: 'Social Media Kit', description: 'Guidelines for social media platforms.', file_uri: '', applicable_categories: ['social', 'linkedin', 'tiktok'], created_at: new Date().toISOString(), criteria: mockCriteria }
+      ];
+      setGuidelines(mockGuidelines);
+      setError(err instanceof Error ? err.message : 'An unknown error occurred');
+    } finally {
+      setIsLoading(false);
     }
-    setIsRubricDialogOpen(false);
   };
+
+  useEffect(() => {
+    fetchGuidelines();
+  }, []);
+
+  console.log(guidelines)
 
   return (
     <div className="space-y-6">
@@ -60,93 +66,394 @@ export default function GuidelinesPage() {
         </Button>
       </div>
 
+      {isLoading ? (
+        <div className="text-center py-10">
+          <p>Loading guidelines...</p>
+        </div>
+      ) : error ? (
+        <div className="text-center py-10 text-red-500">
+          <p>Error fetching guidelines: {error}. Displaying mock data.</p>
+        </div>
+      ) : null}
+
       <div className="grid gap-6">
         {guidelines.map(guideline => (
-          <Card key={guideline.id}>
+          <Card key={guideline.guideline_id}>
             <CardHeader>
               <div className="flex justify-between items-start">
                 <div>
                   <CardTitle>{guideline.name}</CardTitle>
                   <div className="flex flex-wrap gap-2 mt-2">
-                    {guideline.categories.map(cat => <Badge key={cat} variant="outline">{cat}</Badge>)}
+                    {guideline.applicable_categories.map(cat => <Badge key={cat} variant="outline">{cat}</Badge>)}
                   </div>
                 </div>
-                <Button variant="ghost" size="icon" onClick={() => { setSelectedGuideline(guideline); setIsRubricDialogOpen(true); }}>
+                <Button variant="ghost" size="icon" onClick={() => setEditingGuideline(guideline)}>
                   <Pencil className="h-4 w-4" />
-                  <span className="sr-only">Edit Rubric</span>
                 </Button>
               </div>
             </CardHeader>
             <CardContent>
-              <h4 className="font-semibold mb-1">AI Summary</h4>
-              <p className="text-sm text-muted-foreground mb-3">{guideline.summary}</p>
-              <h4 className="font-semibold mb-1">AI Keywords</h4>
-              <div className="flex flex-wrap gap-2">
-                {guideline.keywords.map(kw => <Badge key={kw} variant="secondary">{kw}</Badge>)}
-              </div>
+              <p className="text-sm text-muted-foreground">{guideline.description}</p>
+              <Accordion type="single" collapsible className="w-full mt-4">
+                <AccordionItem value="item-1">
+                  <AccordionTrigger>Evaluation Criteria</AccordionTrigger>
+                  <AccordionContent>
+                    <div className="space-y-2 pr-2">
+                      {guideline.criteria?.map(c => (
+                        <div key={c.criterion_id} className="p-3 border rounded-md bg-muted/50">
+                          <p className="font-semibold flex justify-between items-center">
+                            {c.name} <Badge variant="secondary">{c.severity}</Badge>
+                          </p>
+                          <p className="text-sm text-muted-foreground mt-1">{c.criterion_value}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </AccordionContent>
+                </AccordionItem>
+              </Accordion>
             </CardContent>
           </Card>
         ))}
       </div>
 
-      <Dialog open={isUploadDialogOpen} onOpenChange={setIsUploadDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="font-headline text-2xl">Upload New Guideline</DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleUpload} className="space-y-4">
-            <div>
-              <label htmlFor="name" className="block text-sm font-medium mb-1">Guideline Name</label>
-              <Input id="name" name="name" placeholder="e.g., Q4 Marketing Kit" required />
-            </div>
-            <div>
-              <label htmlFor="categories" className="block text-sm font-medium mb-1">Categories (comma-separated)</label>
-              <Input id="categories" name="categories" placeholder="e.g., social, linkedin" />
-            </div>
-            <div>
-              <label htmlFor="file" className="block text-sm font-medium mb-1">Guideline File (PDF or Text)</label>
-              <div className="mt-2 flex justify-center rounded-lg border border-dashed border-border px-6 py-10">
-                <div className="text-center">
-                  <Upload className="mx-auto h-12 w-12 text-muted-foreground" />
-                  <div className="mt-4 flex text-sm leading-6 text-muted-foreground">
-                    <label htmlFor="file-upload" className="relative cursor-pointer rounded-md font-semibold text-primary focus-within:outline-none focus-within:ring-2 focus-within:ring-primary focus-within:ring-offset-2 hover:text-primary/80">
-                      <span>Upload a file</span>
-                      <input id="file-upload" name="file" type="file" className="sr-only" />
-                    </label>
-                    <p className="pl-1">or drag and drop</p>
-                  </div>
-                  <p className="text-xs leading-5">PDF, TXT up to 10MB</p>
-                </div>
-              </div>
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setIsUploadDialogOpen(false)}>Cancel</Button>
-              <Button type="submit">Process with AI</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <UploadGuidelineDialog
+        isOpen={isUploadDialogOpen}
+        onClose={() => setIsUploadDialogOpen(false)}
+        onUploadSuccess={() => {
+          setIsUploadDialogOpen(false);
+          fetchGuidelines();
+          alert("Upload Successful: Your new guideline is being processed.");
+        }}
+      />
 
-      {selectedGuideline && (
-        <Dialog open={isRubricDialogOpen} onOpenChange={setIsRubricDialogOpen}>
-          <DialogContent className="max-w-2xl">
-            <DialogHeader>
-              <DialogTitle className="font-headline text-2xl">Customize Alignment Rubric</DialogTitle>
-              <DialogDescription>
-                Edit the content used by the AI to score asset alignment for '{selectedGuideline.name}'.
-              </DialogDescription>
-            </DialogHeader>
-            <form onSubmit={handleRubricSave}>
-              <Textarea name="rubricContent" defaultValue={selectedGuideline.content} className="min-h-[400px] my-4" />
-              <DialogFooter>
-                <Button type="button" variant="outline" onClick={() => setIsRubricDialogOpen(false)}>Cancel</Button>
-                <Button type="submit">Save Rubric</Button>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
-      )}
+      <EditGuidelineDialog
+        isOpen={!!editingGuideline}
+        onClose={() => setEditingGuideline(null)}
+        guideline={editingGuideline}
+        onUpdateSuccess={() => {
+          setEditingGuideline(null);
+          fetchGuidelines();
+          alert("Guideline updated successfully.");
+        }}
+      />
 
     </div>
+  );
+}
+
+interface UploadGuidelineDialogProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onUploadSuccess: () => void;
+}
+
+function UploadGuidelineDialog({ isOpen, onClose, onUploadSuccess }: UploadGuidelineDialogProps) {
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [applicableCategories, setApplicableCategories] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setName('');
+      setDescription('');
+      setApplicableCategories('');
+      setFile(null);
+      setError(null);
+      setIsUploading(false);
+    }
+  }, [isOpen]);
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files[0]) {
+      setFile(e.target.files[0]);
+    }
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+      setFile(e.dataTransfer.files[0]);
+    }
+  };
+  
+  const handleRemoveFile = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setFile(null);
+    if(fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!file || !name || !description) {
+      setError('Please fill in all fields and select a file.');
+      return;
+    }
+
+    setIsUploading(true);
+    setError(null);
+
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('name', name);
+    formData.append('description', description);
+    formData.append('applicable_categories', applicableCategories);
+
+    try {
+      const response = await fetch(`${API_URL}/api/v1/guidelines`, {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.detail || 'Failed to upload guideline');
+      }
+
+      onUploadSuccess();
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'An unknown error occurred';
+      setError(errorMessage);
+      alert(`Upload Failed: ${errorMessage}`);
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  return (
+    <Dialog open={isOpen} onOpenChange={onClose}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle className="font-headline text-2xl">Upload New Guideline</DialogTitle>
+          <DialogDescription>
+            Provide the details for your new brand guideline.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="name">Guideline Name</Label>
+            <Input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g., 'Q4 Marketing Kit'" required />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="description">Description</Label>
+            <Textarea id="description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="A brief description of the guideline." required />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="categories">Applicable Categories (comma-separated)</Label>
+            <Input id="categories" value={applicableCategories} onChange={(e) => setApplicableCategories(e.target.value)} placeholder="e.g., 'social, events'" />
+          </div>
+          <div className="space-y-2">
+            <Label>Guideline File</Label>
+            <div
+              className="relative border-2 border-dashed border-muted-foreground/30 rounded-lg p-6 text-center cursor-pointer hover:border-primary"
+              onClick={() => fileInputRef.current?.click()}
+              onDragOver={handleDragOver}
+              onDrop={handleDrop}
+            >
+              <input
+                type="file"
+                ref={fileInputRef}
+                onChange={handleFileChange}
+                className="hidden"
+                accept=".pdf,.txt,.md"
+              />
+              {file ? (
+                <>
+                  <p className="text-sm text-muted-foreground break-all">{file.name}</p>
+                  <Button variant="ghost" size="icon" className="absolute top-2 right-2" onClick={handleRemoveFile}>
+                    <X className="h-4 w-4" />
+                  </Button>
+                </>
+              ) : (
+                <div className="flex flex-col items-center gap-2 text-muted-foreground">
+                  <Upload className="h-10 w-10" />
+                  <span>Drag & drop a file or click to select</span>
+                  <span className="text-xs">PDF, TXT, or MD up to 10MB</span>
+                </div>
+              )}
+            </div>
+          </div>
+          {error && <p className="text-sm text-red-500">{error}</p>}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose} disabled={isUploading}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={isUploading || !file || !name || !description}>
+              {isUploading ? 'Processing...' : 'Process with AI'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+interface EditGuidelineDialogProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onUpdateSuccess: () => void;
+  guideline: Guideline | null;
+}
+
+function EditGuidelineDialog({ isOpen, onClose, onUpdateSuccess, guideline }: EditGuidelineDialogProps) {
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [applicableCategories, setApplicableCategories] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [isUpdating, setIsUpdating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (guideline) {
+      setName(guideline.name);
+      setDescription(guideline.description);
+      setApplicableCategories(guideline.applicable_categories.join(', '));
+    }
+    if (!isOpen) {
+      setFile(null);
+      setError(null);
+      setIsUpdating(false);
+    }
+  }, [guideline, isOpen]);
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files[0]) {
+      setFile(e.target.files[0]);
+    }
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+      setFile(e.dataTransfer.files[0]);
+    }
+  };
+  
+  const handleRemoveFile = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setFile(null);
+    if(fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name || !description || !guideline) {
+      setError('Name and description are required.');
+      return;
+    }
+
+    setIsUpdating(true);
+    setError(null);
+
+    const formData = new FormData();
+    formData.append('name', name);
+    formData.append('description', description);
+    formData.append('applicable_categories', applicableCategories);
+    if (file) {
+      formData.append('file', file);
+    }
+
+    try {
+      const response = await fetch(`${API_URL}/api/v1/guidelines/${guideline.guideline_id}`, {
+        method: 'PUT',
+        body: formData,
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.detail || 'Failed to update guideline');
+      }
+
+      onUpdateSuccess();
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'An unknown error occurred';
+      setError(errorMessage);
+      alert(`Update Failed: ${errorMessage}`);
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
+  return (
+    <Dialog open={isOpen} onOpenChange={onClose}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle className="font-headline text-2xl">Edit Guideline</DialogTitle>
+          <DialogDescription>
+            Update the details for your brand guideline. A new file upload will trigger a new evaluation.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="edit-name">Guideline Name</Label>
+            <Input id="edit-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g., 'Q4 Marketing Kit'" required />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="edit-description">Description</Label>
+            <Textarea id="edit-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="A brief description of the guideline." required />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="edit-categories">Applicable Categories (comma-separated)</Label>
+            <Input id="edit-categories" value={applicableCategories} onChange={(e) => setApplicableCategories(e.target.value)} placeholder="e.g., 'social, events'" />
+          </div>
+          <div className="space-y-2">
+            <Label>Guideline File (Optional: upload to replace)</Label>
+            <div
+              className="relative border-2 border-dashed border-muted-foreground/30 rounded-lg p-6 text-center cursor-pointer hover:border-primary"
+              onClick={() => fileInputRef.current?.click()}
+              onDragOver={handleDragOver}
+              onDrop={handleDrop}
+            >
+              <input
+                type="file"
+                ref={fileInputRef}
+                onChange={handleFileChange}
+                className="hidden"
+                accept=".pdf,.txt,.md"
+              />
+              {file ? (
+                <>
+                  <p className="text-sm text-muted-foreground break-all">{file.name}</p>
+                  <Button variant="ghost" size="icon" className="absolute top-2 right-2" onClick={handleRemoveFile}>
+                    <X className="h-4 w-4" />
+                  </Button>
+                </>
+              ) : (
+                <div className="flex flex-col items-center gap-2 text-muted-foreground">
+                  <Upload className="h-10 w-10" />
+                  <span>Drag & drop a new file or click to select</span>
+                  <span className="text-xs">PDF, TXT, or MD up to 10MB</span>
+                </div>
+              )}
+            </div>
+          </div>
+          {error && <p className="text-sm text-red-500">{error}</p>}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose} disabled={isUpdating}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={isUpdating || !name || !description}>
+              {isUpdating ? 'Updating...' : 'Update Guideline'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
