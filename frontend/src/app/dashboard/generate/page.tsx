@@ -35,8 +35,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 
 const placeholderGuidelines: Guideline[] = [
-  {id: '1', name: 'Primary Brand Guidelines', categories: ['core', 'marketing'], content: 'Our main colors are #4285F4 (blue) and #E3F2FD (light blue). Logo should always have 24px padding...', summary: 'Core color and logo usage rules.', keywords: ['color', 'logo', 'spacing']},
-  {id: '2', name: 'Social Media Kit', categories: ['social', 'linkedin', 'tiktok'], content: 'For TikTok videos, use upbeat music and fast cuts. For LinkedIn, maintain a professional tone.', summary: 'Guidelines for social media platforms.', keywords: ['tiktok', 'linkedin', 'tone', 'video']},
+  {guideline_id: '1', name: 'Primary Brand Guidelines', applicable_categories: ['core', 'marketing'], description: 'Core color and logo usage rules. Our main colors are #4285F4 (blue) and #E3F2FD (light blue). Logo should always have 24px padding...', file_uri: ''},
+  {guideline_id: '2', name: 'Social Media Kit', applicable_categories: ['social', 'linkedin', 'tiktok'], description: 'Guidelines for social media platforms. For TikTok videos, use upbeat music and fast cuts. For LinkedIn, maintain a professional tone.', file_uri: ''},
 ];
 
 export default function GeneratePage() {
@@ -94,8 +94,8 @@ export default function GeneratePage() {
     if (selectedGuidelines.size === 0) {
       return prompt;
     }
-    const selected = placeholderGuidelines.filter(g => selectedGuidelines.has(g.id));
-    const guidelinesText = selected.map(g => `GUIDELINE: ${g.name}\nCONTENT: ${g.content}`).join('\n\n');
+    const selected = placeholderGuidelines.filter(g => selectedGuidelines.has(g.guideline_id));
+    const guidelinesText = selected.map(g => `GUIDELINE: ${g.name}\nCONTENT: ${g.description}`).join('\n\n');
     return `Using the following brand guidelines, please generate a creation based on the user's prompt.\n\n${guidelinesText}\n\nPROMPT: ${prompt}`;
   };
 
@@ -263,7 +263,7 @@ export default function GeneratePage() {
                   <DropdownMenuLabel>Apply Guidelines</DropdownMenuLabel>
                   <DropdownMenuSeparator />
                   {placeholderGuidelines.map(g => (
-                    <DropdownMenuCheckboxItem key={g.id} checked={selectedGuidelines.has(g.id)} onCheckedChange={() => handleGuidelineToggle(g.id)}>
+                    <DropdownMenuCheckboxItem key={g.guideline_id} checked={selectedGuidelines.has(g.guideline_id)} onCheckedChange={() => handleGuidelineToggle(g.guideline_id)}>
                       {g.name}
                     </DropdownMenuCheckboxItem>
                   ))}
