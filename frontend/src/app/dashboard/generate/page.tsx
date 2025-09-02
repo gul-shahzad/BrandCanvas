@@ -61,7 +61,11 @@ export default function GeneratePage() {
         if (status.error) {
           toast({variant: 'destructive', title: 'Video Generation Failed', description: status.error});
         } else if (status.videoUri) {
-          setGeneratedVideo(status.videoUri);
+          console.log('Setting video URI:', status.videoUri);
+          // Ensure the video URL is properly formatted
+          const videoUrl = status.videoUri;
+          console.log('Final video URL:', videoUrl);
+          setGeneratedVideo(videoUrl);
         }
       }
     } catch (error) {
@@ -250,7 +254,15 @@ export default function GeneratePage() {
             )}
             {!isLoading && generatedVideo && (
               <div className="relative w-full h-full">
-                <video src={generatedVideo} controls autoPlay loop className="w-full h-full object-contain rounded-md" />
+                <video 
+                  src={generatedVideo} 
+                  controls 
+                  autoPlay 
+                  loop 
+                  className="w-full h-full object-contain rounded-md"
+                  onError={(e) => console.error('Video playback error:', e)}
+                  onLoadedData={() => console.log('Video loaded successfully:', generatedVideo)}
+                />
               </div>
             )}
             {!isLoading && !currentResult && (

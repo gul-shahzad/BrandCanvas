@@ -63,13 +63,24 @@ class VideoGenerationRequest(BaseModel):
 
 class VideoGenerationResponse(BaseModel):
   generation_type: VideoGenerationType
-  videos: list[str] = Field(..., description="Base64 encoded generated videos")
-  video_formats: list[str] = Field(..., description="Format of each generated video")
+  operation_id: str | None = Field(None, description="Operation ID for polling status")
+  videos: list[str] = Field(default_factory=list, description="Base64 encoded generated videos")
+  video_formats: list[str] = Field(default_factory=list, description="Format of each generated video")
   gcs_uris: list[str] | None = Field(
     None, description="Google Cloud Storage URIs if videos were saved"
   )
   metadata: dict[str, Any] = Field(
     default_factory=dict, description="Additional metadata about the generation"
+  )
+
+
+class VideoOperationStatus(BaseModel):
+  operation_id: str = Field(..., description="Operation ID")
+  done: bool = Field(..., description="Whether the operation is complete")
+  video_uris: list[str] | None = Field(None, description="Video URIs if operation is complete")
+  error: str | None = Field(None, description="Error message if operation failed")
+  metadata: dict[str, Any] = Field(
+    default_factory=dict, description="Additional metadata about the operation"
   )
 
 
