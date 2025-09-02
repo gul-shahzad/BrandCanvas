@@ -57,4 +57,3 @@ async def create_guideline(guideline: Guideline) -> Guideline:
 async def update_guideline(guideline: Guideline) -> Guideline:
   logger.debug("Update guideline accessed")
   raise NotImplementedError("Not implemented yet")
-
