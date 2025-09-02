@@ -32,15 +32,11 @@ class VideoFormat(str, Enum):
 
 class VideoGenerationRequest(BaseModel):
   prompt: str = Field(..., description="Text prompt for video generation")
-  start_frame: str | None = Field(
-    None, description="Base64 encoded start frame image"
-  )
+  start_frame: str | None = Field(None, description="Base64 encoded start frame image")
   start_frame_mime_type: str | None = Field(
     None, description="MIME type for the start frame image"
   )
-  end_frame: str | None = Field(
-    None, description="Base64 encoded end frame image"
-  )
+  end_frame: str | None = Field(None, description="Base64 encoded end frame image")
   end_frame_mime_type: str | None = Field(
     None, description="MIME type for the end frame image"
   )
@@ -95,15 +91,12 @@ class VideoEditRequest(BaseModel):
     VideoFormat.MP4, description="Output format for edited video"
   )
 
+
 class VideoServiceConfig(BaseModel):
   project_id: str = Field(..., description="Google Cloud project ID")
   location: str = Field("us-central1", description="Vertex AI location")
-  veo_model: str = Field(
-    "veo-3.0-generate-001", description="Veo model version"
-  )
-  gemini_model: str = Field(
-    "gemini-2.5-pro", description="Gemini model version"
-  )
+  veo_model: str = Field("veo-3.0-generate-001", description="Veo model version")
+  gemini_model: str = Field("gemini-2.5-pro", description="Gemini model version")
   default_temperature: float = Field(0.0, ge=0.0, le=1.0)
   default_top_p: float = Field(0.95, ge=0.0, le=1.0)
   max_output_tokens: int = Field(8192, gt=0)

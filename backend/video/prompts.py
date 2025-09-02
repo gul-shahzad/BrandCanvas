@@ -1,4 +1,4 @@
-"""Natural language prompts for the Video Service.""
+"""Natural language prompts for the Video Service."""
 
 
 class VideoEditingPrompts:

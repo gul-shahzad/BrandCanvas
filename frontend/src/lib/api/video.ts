@@ -1,0 +1,134 @@
+/**
+ * Video API client for interacting with the backend video service
+ */
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+
+export interface VideoGenerationRequest {
+  prompt: string;
+  negativePrompt?: string;
+  aspectRatio?: string;
+  resolution?: string;
+  durationSeconds?: number;
+  includeAudio?: boolean;
+  outputFormat?: string;
+  startFrame?: string; // Base64 encoded image
+  endFrame?: string; // Base64 encoded image
+}
+
+export interface VideoEditRequest {
+  sourceVideo: string; // Base64 encoded video
+  instruction: string;
+  outputFormat?: string;
+}
+
+export interface VideoGenerationResponse {
+  generationType: 'TEXT_TO_VIDEO' | 'IMAGE_TO_VIDEO' | 'VIDEO_TO_VIDEO';
+  videos: string[]; // Base64 encoded videos
+  videoFormats: string[];
+  metadata: Record<string, any>;
+  gcsUris?: string[];
+}
+
+export class VideoAPIClient {
+  private baseUrl: string;
+
+  constructor(baseUrl?: string) {
+    this.baseUrl = baseUrl || API_URL;
+  }
+
+  /**
+   * Generate a new video from text prompt and optional images
+   */
+  async generateVideo(request: VideoGenerationRequest): Promise<VideoGenerationResponse> {
+    const response = await fetch(`${this.baseUrl}/api/v1/video/generate`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        prompt: request.prompt,
+        negative_prompt: request.negativePrompt,
+        aspect_ratio: request.aspectRatio || '16:9',
+        resolution: request.resolution || '1080p',
+        duration_seconds: request.durationSeconds || 5,
+        include_audio: request.includeAudio || false,
+        output_format: request.outputFormat || 'MP4',
+        start_frame: request.startFrame,
+        end_frame: request.endFrame,
+      }),
+    });
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.detail || 'Failed to generate video');
+    }
+
+    const data = await response.json();
+    return {
+      generationType: data.generation_type,
+      videos: data.videos,
+      videoFormats: data.video_formats,
+      metadata: data.metadata,
+      gcsUris: data.gcs_uris,
+    };
+  }
+
+  /**
+   * Edit an existing video based on instructions
+   */
+  async editVideo(request: VideoEditRequest): Promise<VideoGenerationResponse> {
+    const response = await fetch(`${this.baseUrl}/api/v1/video/edit`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        source_video: request.sourceVideo,
+        instruction: request.instruction,
+        output_format: request.outputFormat || 'MP4',
+      }),
+    });
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.detail || 'Failed to edit video');
+    }
+
+    const data = await response.json();
+    return {
+      generationType: data.generation_type,
+      videos: data.videos,
+      videoFormats: data.video_formats,
+      metadata: data.metadata,
+      gcsUris: data.gcs_uris,
+    };
+  }
+
+  /**
+   * Check if video service is healthy
+   */
+  async checkHealth(): Promise<{
+    status: string;
+    service: string;
+    veoModel: string;
+    geminiModel: string;
+  }> {
+    const response = await fetch(`${this.baseUrl}/api/v1/video/health`);
+    
+    if (!response.ok) {
+      throw new Error('Video service is not healthy');
+    }
+
+    const data = await response.json();
+    return {
+      status: data.status,
+      service: data.service,
+      veoModel: data.veo_model,
+      geminiModel: data.gemini_model,
+    };
+  }
+}
+
+// Export a default instance
+export const videoAPI = new VideoAPIClient();
