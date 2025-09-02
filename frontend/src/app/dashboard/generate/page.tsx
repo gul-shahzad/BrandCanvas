@@ -44,6 +44,7 @@ export default function GeneratePage() {
   const [prompt, setPrompt] = useState('');
   const [aspectRatio, setAspectRatio] = useState('16:9');
   const [videoDuration, setVideoDuration] = useState(8);
+  const [videoResolution, setVideoResolution] = useState('1080p');
   const [generatedImage, setGeneratedImage] = useState<string | null>(null);
   const [generatedVideo, setGeneratedVideo] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -64,8 +65,11 @@ export default function GeneratePage() {
           toast({variant: 'destructive', title: 'Video Generation Failed', description: status.error});
         } else if (status.videoUri) {
           console.log('Setting video URI:', status.videoUri);
-          // Ensure the video URL is properly formatted
-          const videoUrl = status.videoUri;
+          // Ensure the video URL is properly formatted with API host
+          const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+          const videoUrl = status.videoUri.startsWith('http') 
+            ? status.videoUri 
+            : `${API_URL}${status.videoUri}`;
           console.log('Final video URL:', videoUrl);
           setGeneratedVideo(videoUrl);
         }
@@ -130,7 +134,8 @@ export default function GeneratePage() {
         const generateParams: any = {
           prompt: fullPrompt,
           aspectRatio,
-          durationSeconds: videoDuration
+          durationSeconds: videoDuration,
+          resolution: videoResolution
         };
         
         if (inputImages.length > 0) {
@@ -227,7 +232,7 @@ export default function GeneratePage() {
       <div className="space-y-6">
         <div>
           <h1 className="text-3xl font-bold font-headline tracking-tight">AI Content Generation</h1>
-          <p className="text-muted-foreground">Create stunning, on-brand visuals from a simple text prompt.</p>
+          <p className="text-muted-foreground">Create stunning, on-brand visuals from a simple text and image prompt.</p>
         </div>
         <Card>
           <CardHeader>
@@ -349,9 +354,9 @@ export default function GeneratePage() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-2">
-                <Label>Resolution / Duration</Label>
-                {generationType === 'image' ? (
+              {generationType === 'image' ? (
+                <div className="space-y-2">
+                  <Label>Resolution</Label>
                   <Select defaultValue="1024">
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
@@ -359,16 +364,31 @@ export default function GeneratePage() {
                       <SelectItem value="2048">2048x2048</SelectItem>
                     </SelectContent>
                   </Select>
-                ) : (
-                  <Select value={videoDuration.toString()} onValueChange={(value) => setVideoDuration(parseInt(value))}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="5" disabled>5 Seconds (Coming Soon)</SelectItem>
-                      <SelectItem value="8">8 Seconds</SelectItem>
-                    </SelectContent>
-                  </Select>
-                )}
-              </div>
+                </div>
+              ) : (
+                <>
+                  <div className="space-y-2">
+                    <Label>Resolution</Label>
+                    <Select value={videoResolution} onValueChange={setVideoResolution}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="720p">720p (HD)</SelectItem>
+                        <SelectItem value="1080p">1080p (Full HD)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Duration</Label>
+                    <Select value={videoDuration.toString()} onValueChange={(value) => setVideoDuration(parseInt(value))}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="5" disabled>5 Seconds (Coming Soon)</SelectItem>
+                        <SelectItem value="8">8 Seconds</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </>
+              )}
             </div>
             <Button size="lg" className="w-full" onClick={handleGenerate} disabled={isLoading || !prompt}>
               <Sparkles className="mr-2 h-5 w-5" />
@@ -400,8 +420,19 @@ export default function GeneratePage() {
                   autoPlay 
                   loop 
                   className="w-full h-full object-contain rounded-md"
-                  onError={(e) => console.error('Video playback error:', e)}
+                  onError={(e) => {
+                    const video = e.currentTarget as HTMLVideoElement;
+                    console.error('Video playback error:', {
+                      error: video.error,
+                      errorCode: video.error?.code,
+                      errorMessage: video.error?.message,
+                      src: video.src,
+                      readyState: video.readyState,
+                      networkState: video.networkState
+                    });
+                  }}
                   onLoadedData={() => console.log('Video loaded successfully:', generatedVideo)}
+                  onLoadStart={() => console.log('Video loading started:', generatedVideo)}
                 />
               </div>
             )}
