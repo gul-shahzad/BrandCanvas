@@ -12,7 +12,6 @@ export class CampaignsAPIClient {
   constructor(baseUrl?: string) {
     this.baseUrl = baseUrl || API_URL;
     console.log('CampaignsAPIClient initialized with baseUrl:', this.baseUrl);
-    console.log('NEXT_PUBLIC_API_URL env var:', process.env.NEXT_PUBLIC_API_URL);
   }
 
   /**
@@ -40,6 +39,38 @@ export class CampaignsAPIClient {
 
       const data = await response.json();
       console.log('Campaigns data received:', data);
+      return data;
+    } catch (error) {
+      console.error('Fetch error:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get a single campaign by ID
+   */
+  async getCampaign(campaignId: string): Promise<Campaign> {
+    const url = `${this.baseUrl}/api/v1/campaigns/${campaignId}`;
+    console.log('Attempting to fetch campaign from:', url);
+    
+    try {
+      const response = await fetch(url, {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      });
+
+      console.log('Response status:', response.status);
+      console.log('Response ok:', response.ok);
+
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.detail || 'Failed to get campaign');
+      }
+
+      const data = await response.json();
+      console.log('Campaign data received:', data);
       return data;
     } catch (error) {
       console.error('Fetch error:', error);
