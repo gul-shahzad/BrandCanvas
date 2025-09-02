@@ -37,8 +37,7 @@ class Category(str, Enum):
 class Criterion(BaseModel):
   criterion_id: str
   name: str
-  description: str
-  evaluation_prompt: str
+  criterion_value: str
   severity: Severity
 
 
@@ -48,6 +47,16 @@ class Guideline(BaseModel):
   name: str
   description: str
   file_uri: str
-  applicable_categories: Category
-  created_at: datetime
+  applicable_categories: list[Category]
   criteria: list[Criterion]
+  created_at: datetime
+
+class Campaign(BaseModel):
+  campaign_id: str
+  campaign_version_id: str
+  additional_guidance: str
+  name: str
+  description: str
+  assets: list[AssetGroup]
+  guidelines: list[Guideline]
+  created_at: datetime

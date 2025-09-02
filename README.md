@@ -105,22 +105,20 @@ JSON
   "guideline_version_id": "guide_ver_7g8h9i", // Active version of the guideline
   "name": "Core Visual Identity Guide 2025",
   "description": "Guidelines for all external marketing visuals.",
-  "pdf_uri": "https://storage.googleapis.com/brand-aligner/guides/visual_identity_2025.pdf",
+  "file_uri": "https://storage.googleapis.com/brand-aligner/guides/visual_identity_2025.pdf",
   "applicable_categories": ["IMAGE", "VIDEO", "LINKEDIN_POST"],
   "created_at": "2025-09-10T09:00:00Z",
   "criteria": [
     {
       "criterion_id": "crit_logo_usage",
       "name": "Logo Usage",
-      "description": "Ensures the official logo is used correctly without alterations.",
-      "evaluation_prompt": "Analyze the image for the presence of the official company logo. Verify it is not stretched, recolored, or obscured. The logo must maintain a clear space of at least 10% of the asset's width from the edges.",
+      "criterion_value": "Images should always have the official company logo. It should not be stretched, recolored, or obscured. The logo must maintain a clear space of at least 10% of the asset's width from the edges.",
       "severity": "BLOCKER" // Enum: BLOCKER, WARNING
     },
     {
       "criterion_id": "crit_color_palette",
       "name": "Color Palette",
-      "description": "Verifies that assets use the approved brand color palette.",
-      "evaluation_prompt": "Identify the dominant colors in the asset. Do they primarily belong to the approved brand palette (primary: #0A2342, secondary: #FFFFFF, accent: #2CA58D)?",
+      "criterion_value": "Our dominant colors must adhere to the approved brand palette (primary: #0A2342, secondary: #FFFFFF, accent: #2CA58D)?",
       "severity": "WARNING"
     }
   ]
