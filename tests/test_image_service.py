@@ -116,17 +116,19 @@ async def test_generate_from_request_text_to_image(mock_image_service):
     output_format=ImageFormat.PNG,
   )
 
-  mock_response = MagicMock()
-  mock_candidate = MagicMock()
-  mock_part = MagicMock()
-  mock_part.data = b"fake_image_data"
-  mock_part.mime_type = "image/png"
+  # Mock the generate_images response
+  from google.genai.types import Image
 
-  mock_candidate.content.parts = [mock_part, mock_part]
-  mock_response.candidates = [mock_candidate]
+  mock_image1 = MagicMock()
+  mock_image1.image = Image(image_bytes=b"fake_image_data1", mime_type="image/jpeg")
+  mock_image2 = MagicMock()
+  mock_image2.image = Image(image_bytes=b"fake_image_data2", mime_type="image/jpeg")
+
+  mock_response = MagicMock()
+  mock_response.generated_images = [mock_image1, mock_image2]
 
   # Mock the actual async API call
-  mock_image_service.imagen_client.aio.models.generate_content = AsyncMock(
+  mock_image_service.imagen_client.aio.models.generate_images = AsyncMock(
     return_value=mock_response
   )
 
@@ -134,6 +136,7 @@ async def test_generate_from_request_text_to_image(mock_image_service):
 
   assert response.generation_type == ImageGenerationType.TEXT_TO_IMAGE
   assert len(response.images) == 2
+  assert all(isinstance(img, Image) for img in response.images)
 
 
 @pytest.mark.asyncio
@@ -234,16 +237,17 @@ async def test_generate_from_request_with_guidelines(mock_image_service):
     ]
   )
 
+  # Mock the generate_images response for guidelines test
+  from google.genai.types import Image
+
+  mock_image1 = MagicMock()
+  mock_image1.image = Image(image_bytes=b"generated_image", mime_type="image/jpeg")
+
   mock_response = MagicMock()
-  mock_candidate = MagicMock()
-  mock_part = MagicMock()
-  mock_part.data = b"generated_image"
-  mock_part.mime_type = "image/png"
+  mock_response.generated_images = [mock_image1]
 
-  mock_candidate.content.parts = [mock_part]
-  mock_response.candidates = [mock_candidate]
-
-  mock_image_service.imagen_client.aio.models.generate_content = AsyncMock(
+  # Mock the actual async API call
+  mock_image_service.imagen_client.aio.models.generate_images = AsyncMock(
     return_value=mock_response
   )
 
@@ -328,13 +332,17 @@ class TestRetryLogic:
 
     service = ImageService(config)
 
-    # Mock the client's generate_content to fail twice then succeed
+    # Mock the client's generate_images to fail twice then succeed
+    from google.genai.types import Image
+
+    mock_image = MagicMock()
+    mock_image.image = Image(image_bytes=b"test_image", mime_type="image/jpeg")
+
     mock_response = MagicMock()
-    mock_response.candidates = [MagicMock()]
-    mock_response.candidates[0].content.parts = []
+    mock_response.generated_images = [mock_image]
 
     with patch.object(
-      service.imagen_client.aio.models, "generate_content", new_callable=AsyncMock
+      service.imagen_client.aio.models, "generate_images", new_callable=AsyncMock
     ) as mock_gen:
       mock_gen.side_effect = [
         exceptions.ServiceUnavailable("Service unavailable"),
@@ -346,8 +354,13 @@ class TestRetryLogic:
       part.text = "Test prompt"
       parts = [part]
 
+      # Create a request object for the test
+      from backend.image.models import ImageGenerationRequest
+
+      request = ImageGenerationRequest(prompt="Test prompt")
+
       # This should retry and eventually succeed
-      result = await service._generate_text_to_image(parts)
+      result = await service._generate_text_to_image(parts, request)
 
       # Verify it was called 3 times (2 failures + 1 success)
       assert mock_gen.call_count == 3

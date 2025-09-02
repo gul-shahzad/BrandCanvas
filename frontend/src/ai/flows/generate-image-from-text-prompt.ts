@@ -12,6 +12,7 @@ import {z} from 'genkit';
 
 const GenerateImageFromTextPromptInputSchema = z.object({
   prompt: z.string().describe('The text prompt to use to generate the image.'),
+  inputImages: z.array(z.string()).optional().describe('Optional array of base64-encoded input images for reference (up to 4 images).'),
 });
 
 export type GenerateImageFromTextPromptInput = z.infer<
@@ -43,10 +44,19 @@ const generateImageFromTextPromptFlow = ai.defineFlow(
     outputSchema: GenerateImageFromTextPromptOutputSchema,
   },
   async input => {
-    const {media} = await ai.generate({
+    const generateConfig: any = {
       model: 'googleai/imagen-4.0-fast-generate-001',
       prompt: input.prompt,
-    });
+    };
+
+    // Add input images if provided
+    if (input.inputImages && input.inputImages.length > 0) {
+      generateConfig.media = input.inputImages.map((imageData: string) => ({
+        url: imageData,
+      }));
+    }
+
+    const {media} = await ai.generate(generateConfig);
 
     return {image: media.url!};
   }

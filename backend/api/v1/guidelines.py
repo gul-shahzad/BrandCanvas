@@ -19,8 +19,23 @@ router = APIRouter(
   response_model=list[Guideline],
 )
 async def list_guidelines() -> list[Guideline]:
-  logger.debug("List guidelines accessed")
-  raise NotImplementedError("Not implemented yet")
+  """
+  Retrieves all guideline documents from the Firestore database.
+
+  This function queries the `guidelines` collection, fetches all
+  documents, validates them against the `Guideline` model, and returns them
+  as a list.
+
+  Returns:
+      A list of `Guideline` model instances.
+  """
+  logger.debug("Fetching all guidelines from Firestore")
+  guidelines = []
+  async for doc in firestore_db.collection("guidelines").stream():
+    guideline = Guideline.model_validate(doc.to_dict())
+    guidelines.append(guideline)
+  logger.info(f"Successfully fetched {len(guidelines)} guidelines")
+  return guidelines
 
 
 @router.post(

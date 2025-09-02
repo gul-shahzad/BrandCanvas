@@ -1,6 +1,7 @@
 from enum import Enum
 from typing import Any
 
+from google.genai.types import Image
 from pydantic import BaseModel, Field, field_validator
 
 
@@ -62,10 +63,13 @@ class ImageGenerationRequest(BaseModel):
     description="Output resolution (only for Imagen text-to-image)",
   )
   number_of_images: int = Field(
-    1, ge=1, le=4, description="Number of images to generate (1-4)"
+    1, ge=1, le=8, description="Number of images to generate (1-8)"
   )
   negative_prompt: str | None = Field(
     None, description="What to avoid in the generated image"
+  )
+  output_mime_type: str = Field(
+    "image/jpeg", description="MIME type of generated image (for Imagen)"
   )
   person_generation: PersonGeneration = Field(
     PersonGeneration.ALLOW_ALL, description="Person generation policy"
@@ -74,8 +78,27 @@ class ImageGenerationRequest(BaseModel):
     SafetyFilterLevel.BLOCK_FEW, description="Safety filter level"
   )
   add_watermark: bool = Field(True, description="Add watermark to generated images")
+  guidance_scale: float | None = Field(
+    None,
+    ge=0.0,
+    le=100.0,
+    description="Controls prompt adherence (higher = more adherence)",
+  )
+  seed: int | None = Field(None, description="Random seed for reproducible generation")
+  language: str | None = Field(
+    None, description="Language of the text prompt (e.g., 'en', 'es')"
+  )
+  output_compression_quality: int | None = Field(
+    None,
+    ge=1,
+    le=100,
+    description="JPEG compression quality (1-100, only for JPEG output)",
+  )
+  enhance_prompt: bool = Field(
+    False, description="Whether to use prompt rewriting logic"
+  )
   output_format: ImageFormat = Field(
-    ImageFormat.PNG, description="Output format for generated images"
+    ImageFormat.PNG, description="Output format for generated images (for Gemini edits)"
   )
   guideline_ids: list[str] | None = Field(
     None, description="Guideline identifiers for aligned image generation"
@@ -100,8 +123,7 @@ class ImageGenerationRequest(BaseModel):
 
 class ImageGenerationResponse(BaseModel):
   generation_type: ImageGenerationType
-  images: list[str] = Field(..., description="Base64 encoded generated images")
-  image_formats: list[str] = Field(..., description="Format of each generated image")
+  images: list[Image] = Field(..., description="List of generated images")
   gcs_uris: list[str] | None = Field(
     None, description="Google Cloud Storage URIs if images were saved"
   )

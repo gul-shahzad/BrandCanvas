@@ -1,19 +1,22 @@
 import logging
 import uuid
 from datetime import UTC, datetime
+from functools import lru_cache
 
 from fastapi import APIRouter, HTTPException, status
-from pydantic import BaseModel
 
+from backend.core.config import settings
 from backend.core.models import (
-  AssetGroup,
   Campaign,
+  CampaignCreateRequest,
   CampaignStatus,
-  Guideline,
+  CampaignUpdateRequest,
   Report,
   ReportStatus,
 )
 from backend.core.storage import firestore_db
+
+from .evaluator import CampaignEvaluator
 
 logger = logging.getLogger(__name__)
 
@@ -26,22 +29,6 @@ reports_router = APIRouter(
   prefix="/reports",
   tags=["reports"],
 )
-
-
-class CampaignCreate(BaseModel):
-  name: str
-  description: str
-  additional_guidance: str | None = None
-  assets: list[AssetGroup] = []
-  guidelines: list[Guideline] = []
-
-
-class CampaignUpdate(BaseModel):
-  name: str | None = None
-  description: str | None = None
-  additional_guidance: str | None = None
-  assets: list[AssetGroup] | None = None
-  guidelines: list[Guideline] | None = None
 
 
 @router.get(
@@ -63,7 +50,7 @@ async def list_campaigns() -> list[Campaign]:
   status_code=status.HTTP_201_CREATED,
   response_model=Campaign,
 )
-async def create_campaign(campaign_create: CampaignCreate) -> Campaign:
+async def create_campaign(campaign_create: CampaignCreateRequest) -> Campaign:
   """Creates a new campaign in DRAFT status."""
   logger.info(f"Creating new campaign with name: {campaign_create.name}")
   campaign_id = str(uuid.uuid4())
@@ -94,7 +81,7 @@ async def create_campaign(campaign_create: CampaignCreate) -> Campaign:
   response_model=Campaign,
 )
 async def update_campaign(
-  campaign_id: str, campaign_update: CampaignUpdate
+  campaign_id: str, campaign_update: CampaignUpdateRequest
 ) -> Campaign:
   """Updates a campaign (e.g., add/remove assets)."""
   logger.info(f"Updating campaign {campaign_id}")
@@ -120,10 +107,7 @@ async def update_campaign(
   response_model=Report,
 )
 async def evaluate_campaign(campaign_id: str) -> Report:
-  """
-  Triggers the AI evaluation. This is an asynchronous call that creates a Report object.
-  Returns a report_id that can be polled for status.
-  """
+  """Runs a brand alignment evaluation on a set of assets against a set of guidelines."""
   logger.info(f"Triggering evaluation for campaign {campaign_id}")
   doc_ref = firestore_db.collection("campaigns").document(campaign_id)
   doc = await doc_ref.get()
@@ -133,7 +117,7 @@ async def evaluate_campaign(campaign_id: str) -> Report:
     )
 
   campaign = Campaign(**doc.to_dict())
-  campaign_eval_result = CampaignEvaluator.evaluate(campaign=campaign)
+  campaign_eval_result = get_campaign_evaluator().evaluate(campaign=campaign)
   report_id = str(uuid.uuid4())
   report = Report(
     report_id=report_id, status=ReportStatus.PENDING, result=campaign_eval_result
@@ -181,3 +165,13 @@ async def submit_campaign(campaign_id: str) -> Campaign:
 
   updated_doc = await doc_ref.get()
   return Campaign(**updated_doc.to_dict())
+
+
+@lru_cache
+def get_campaign_evaluator() -> CampaignEvaluator:
+  """Dependency function that creates a single, cached instance of the CampaignEvaluator."""
+  return CampaignEvaluator(
+    project_id=settings.PROJECT_ID,
+    location=settings.LOCATION,
+    model_name=settings.MODEL,
+  )

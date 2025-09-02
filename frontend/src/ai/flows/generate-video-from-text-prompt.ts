@@ -1,8 +1,8 @@
 'use server';
 /**
- * @fileOverview This file defines flows for generating videos from text prompts.
+ * @fileOverview This file defines a Genkit flow for generating videos from text prompts.
  *
- * It uses the backend API to generate videos with Veo 3.0 through Vertex AI.
+ * It uses the Veo model to create a video and polls for its completion.
  *
  * @exports {
  *   generateVideoFromTextPrompt,
@@ -15,15 +15,16 @@
  */
 
 import {ai} from '@/ai/genkit';
-import {z} from 'genkit';
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+import {googleAI} from '@genkit-ai/googleai';
+import {z, media} from 'genkit';
 
 // Define the input schema for the generateVideoFromTextPrompt flow.
 const GenerateVideoFromTextPromptInputSchema = z.object({
   prompt: z.string().describe('The text prompt to use to generate the video.'),
   durationSeconds: z.number().optional().describe('The duration of the video in seconds.'),
   aspectRatio: z.string().optional().describe('The aspect ratio of the video.'),
+  startImage: z.string().optional().describe('Base64-encoded start frame image.'),
+  endImage: z.string().optional().describe('Base64-encoded end frame image.'),
 });
 
 // Define the output schema for the generateVideoFromTextPrompt flow.
@@ -76,55 +77,34 @@ const generateVideoFromTextPromptFlow = ai.defineFlow(
     outputSchema: GenerateVideoFromTextPromptOutputSchema,
   },
   async input => {
-    try {
-      console.log('Starting video generation with backend API:', input.prompt);
-      
-      // Call backend API to generate video
-      const response = await fetch(`${API_URL}/api/v1/video/generate`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          prompt: input.prompt,
-          aspect_ratio: input.aspectRatio || '16:9',
-          duration_seconds: input.durationSeconds || 8,
-          include_audio: true,
-          output_format: 'MP4',
-        }),
-      });
+    const generateConfig: any = {
+      model: googleAI.model('veo-2.0-generate-001'),
+      prompt: input.prompt,
+      config: {
+        durationSeconds: input.durationSeconds || 5,
+        aspectRatio: input.aspectRatio || '16:9',
+      },
+    };
 
-      if (!response.ok) {
-        const error = await response.text();
-        throw new Error(`Backend API error: ${error}`);
+    // Add frame images if provided
+    if (input.startImage || input.endImage) {
+      const mediaInputs: any[] = [];
+      if (input.startImage) {
+        mediaInputs.push({ url: input.startImage, metadata: { frameType: 'start' } });
       }
-
-      const data = await response.json();
-      
-      // Check if we got an operation ID for polling
-      if (data.operation_id) {
-        console.log('Video generation started with operation ID:', data.operation_id);
-        return {operationName: data.operation_id};
+      if (input.endImage) {
+        mediaInputs.push({ url: input.endImage, metadata: { frameType: 'end' } });
       }
-      
-      // If videos are immediately available (unlikely with Veo)
-      if (data.videos && data.videos.length > 0) {
-        const videoUri = `data:video/mp4;base64,${data.videos[0]}`;
-        const operationName = `complete-${Date.now()}`;
-        const encodedData = Buffer.from(JSON.stringify({
-          videoUri,
-          done: true,
-        })).toString('base64');
-        return {operationName: `${operationName}:${encodedData}`};
-      }
-      
-      throw new Error('No operation ID or video data returned from backend');
-      
-    } catch (error) {
-      console.error('Error in video generation flow:', error);
-      const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
-      throw new Error(`Video generation failed: ${errorMessage}`);
+      generateConfig.media = mediaInputs;
     }
+
+    const {operation} = await ai.generate(generateConfig);
+
+    if (!operation) {
+      throw new Error('Expected the model to return an operation');
+    }
+
+    return {operationName: operation.name};
   }
 );
 
@@ -135,92 +115,24 @@ const checkVideoGenerationStatusFlow = ai.defineFlow(
     outputSchema: CheckVideoStatusOutputSchema,
   },
   async input => {
-    try {
-      // Check for encoded data in the operation name (for immediate results)
-      if (input.operationName.includes(':')) {
-        const parts = input.operationName.split(':');
-        if (parts.length === 2) {
-          try {
-            const decoded = JSON.parse(Buffer.from(parts[1], 'base64').toString());
-            if (decoded.done && decoded.videoUri) {
-              return {
-                done: true,
-                videoUri: decoded.videoUri
-              };
-            }
-          } catch (e) {
-            console.error('Failed to decode operation data:', e);
-          }
-        }
-      }
+    let operation = await ai.getOperation(input);
 
-      // Otherwise, poll the backend for operation status
-      console.log('Checking video status for operation:', input.operationName);
-      
-      const response = await fetch(`${API_URL}/api/v1/video/status/${input.operationName}`, {
-        method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-      });
-
-      if (!response.ok) {
-        const error = await response.text();
-        console.error('Backend status check error:', error);
-        return {
-          done: true,
-          error: `Failed to check video status: ${error}`
-        };
-      }
-
-      const status = await response.json();
-      
-      // Operation complete with video
-      if (status.done && status.video_uris && status.video_uris.length > 0) {
-        // The backend returns proxy URLs that stream through the API
-        let videoUri = status.video_uris[0];
-        console.log('Raw video URI from backend:', videoUri);
-        
-        // If it's a relative URL (proxy), make it absolute
-        if (videoUri.startsWith('/')) {
-          videoUri = `${API_URL}${videoUri}`;
-          console.log('Converted to absolute URL:', videoUri);
-        }
-        
-        return {
-          done: true,
-          videoUri: videoUri
-        };
-      }
-      
-      // Operation failed
-      if (status.done && status.error) {
-        return {
-          done: true,
-          error: status.error
-        };
-      }
-      
-      // Still processing
-      if (!status.done) {
-        return {
-          done: false
-        };
-      }
-      
-      // Unknown state
-      return {
-        done: true,
-        error: 'Video generation completed but no video was produced.'
-      };
-      
-    } catch (error) {
-      console.error('Error checking video status:', error);
-      const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
-      return {
-        done: true,
-        error: `Unable to check video generation status: ${errorMessage}`
-      };
+    if (operation.error) {
+      return {done: true, error: operation.error.message};
     }
+
+    if (!operation.done) {
+      return {done: false};
+    }
+
+    const videoPart = operation.output?.message?.content.find(p => !!p.media);
+    if (!videoPart || !videoPart.media) {
+      return {done: true, error: 'Failed to find the generated video in the operation result.'};
+    }
+
+    const b64 = await media.toB64(videoPart.media);
+    const videoUri = `data:${videoPart.media.contentType || 'video/mp4'};base64,${b64}`;
+
+    return {done: true, videoUri};
   }
 );
