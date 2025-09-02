@@ -344,7 +344,15 @@ class VideoService:
         if operation.response:
           # Extract video URI from response
           video_uris = []
-          if hasattr(operation.result, "generated_videos"):
+          if (
+            hasattr(operation, "result")
+            and operation.result
+            and hasattr(operation.result, "generated_videos")
+            and operation.result.generated_videos is not None
+          ):
+            logger.info(
+              f"Found {len(operation.result.generated_videos)} generated videos"
+            )
             for video in operation.result.generated_videos:
               if hasattr(video, "video") and hasattr(video.video, "uri"):
                 gcs_uri = video.video.uri
@@ -362,6 +370,10 @@ class VideoService:
                   logger.info(f"Video will be streamed via proxy: {proxy_url}")
                 else:
                   video_uris.append(gcs_uri)
+          else:
+            logger.warning(
+              f"Operation completed but no videos found in result. Result: {operation.result}"
+            )
 
           # Clean up from cache
           del self.active_operations[operation_id]
