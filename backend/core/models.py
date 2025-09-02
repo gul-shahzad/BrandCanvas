@@ -116,3 +116,20 @@ class Report(BaseModel):
   status: ReportStatus
   result: CampaignEvaluationResult | None = None
   created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+# --- API Request/Response Models ---
+
+class EvaluateRequest(BaseModel):
+  """
+  Defines the request body for the evaluation endpoint,
+  using the existing core data models.
+  """
+  asset_groups: list[AssetGroup] = Field(
+    ..., description="A list of asset groups to be evaluated."
+  )
+  guidelines: list[Guideline] = Field(
+    ..., description="A list of guidelines to evaluate against."
+  )
+  additional_guidance: str = Field(
+    "", description="Free-form text for additional negative prompt guidance."
+  )

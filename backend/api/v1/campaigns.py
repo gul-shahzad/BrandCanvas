@@ -117,9 +117,9 @@ async def update_campaign(
 @router.post(
   "/{campaign_id}/evaluate",
   status_code=status.HTTP_202_ACCEPTED,
-  response_model=dict[str, str],
+  response_model=Report,
 )
-async def evaluate_campaign(campaign_id: str) -> dict[str, str]:
+async def evaluate_campaign(campaign_id: str) -> Report:
   """
   Triggers the AI evaluation. This is an asynchronous call that creates a Report object.
   Returns a report_id that can be polled for status.
@@ -133,7 +133,7 @@ async def evaluate_campaign(campaign_id: str) -> dict[str, str]:
     )
 
   campaign = Campaign(**doc.to_dict())
-  campaign_eval_result = None  # CampaignEvaluator.evaluate(campaign=campaign)
+  campaign_eval_result = CampaignEvaluator.evaluate(campaign=campaign)
   report_id = str(uuid.uuid4())
   report = Report(
     report_id=report_id, status=ReportStatus.PENDING, result=campaign_eval_result
