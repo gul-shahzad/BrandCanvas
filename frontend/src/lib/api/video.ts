@@ -12,8 +12,8 @@ export interface VideoGenerationRequest {
   durationSeconds?: number;
   includeAudio?: boolean;
   outputFormat?: string;
-  startFrame?: string; // Base64 encoded image
-  endFrame?: string; // Base64 encoded image
+  startFrame?: string; // Base64 encoded image or data URL
+  endFrame?: string; // Base64 encoded image or data URL
 }
 
 export interface VideoEditRequest {
@@ -24,6 +24,7 @@ export interface VideoEditRequest {
 
 export interface VideoGenerationResponse {
   generationType: 'TEXT_TO_VIDEO' | 'IMAGE_TO_VIDEO' | 'VIDEO_TO_VIDEO';
+  operationId?: string; // Operation ID for polling status
   videos: string[]; // Base64 encoded videos
   videoFormats: string[];
   metadata: Record<string, any>;
@@ -67,6 +68,7 @@ export class VideoAPIClient {
     const data = await response.json();
     return {
       generationType: data.generation_type,
+      operationId: data.operation_id,
       videos: data.videos,
       videoFormats: data.video_formats,
       metadata: data.metadata,
@@ -98,10 +100,41 @@ export class VideoAPIClient {
     const data = await response.json();
     return {
       generationType: data.generation_type,
+      operationId: data.operation_id,
       videos: data.videos,
       videoFormats: data.video_formats,
       metadata: data.metadata,
       gcsUris: data.gcs_uris,
+    };
+  }
+
+  /**
+   * Check the status of a video generation operation
+   */
+  async checkVideoStatus(operationId: string): Promise<{
+    done: boolean;
+    error?: string;
+    videoUris?: string[];
+    metadata?: Record<string, any>;
+  }> {
+    const response = await fetch(`${this.baseUrl}/api/v1/video/status/${encodeURIComponent(operationId)}`, {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+    });
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.detail || 'Failed to check video status');
+    }
+
+    const data = await response.json();
+    return {
+      done: data.done,
+      error: data.error,
+      videoUris: data.video_uris,
+      metadata: data.metadata,
     };
   }
 

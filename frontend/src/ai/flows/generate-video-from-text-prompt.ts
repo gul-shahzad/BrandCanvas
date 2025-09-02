@@ -15,14 +15,15 @@
  */
 
 import {ai} from '@/ai/genkit';
-import {googleAI} from '@genkit-ai/googleai';
-import {z, media} from 'genkit';
+import {z} from 'genkit';
+import {VideoAPIClient} from '../../lib/api/video';
 
 // Define the input schema for the generateVideoFromTextPrompt flow.
 const GenerateVideoFromTextPromptInputSchema = z.object({
   prompt: z.string().describe('The text prompt to use to generate the video.'),
   durationSeconds: z.number().optional().describe('The duration of the video in seconds.'),
   aspectRatio: z.string().optional().describe('The aspect ratio of the video.'),
+  resolution: z.string().optional().describe('The resolution of the video (720p or 1080p).'),
   startImage: z.string().optional().describe('Base64-encoded start frame image.'),
   endImage: z.string().optional().describe('Base64-encoded end frame image.'),
 });
@@ -77,34 +78,41 @@ const generateVideoFromTextPromptFlow = ai.defineFlow(
     outputSchema: GenerateVideoFromTextPromptOutputSchema,
   },
   async input => {
-    const generateConfig: any = {
-      model: googleAI.model('veo-2.0-generate-001'),
+    // Call our backend API instead of using Genkit's AI directly
+    const videoClient = new VideoAPIClient();
+    
+    // Prepare the request for our backend
+    const request = {
       prompt: input.prompt,
-      config: {
-        durationSeconds: input.durationSeconds || 5,
-        aspectRatio: input.aspectRatio || '16:9',
-      },
+      durationSeconds: input.durationSeconds || 8,
+      aspectRatio: input.aspectRatio || '16:9',
+      resolution: input.resolution || '1080p',
+      startFrame: input.startImage,  // Pass frame images if provided
+      endFrame: input.endImage,      // Pass frame images if provided
     };
 
-    // Add frame images if provided
-    if (input.startImage || input.endImage) {
-      const mediaInputs: any[] = [];
-      if (input.startImage) {
-        mediaInputs.push({ url: input.startImage, metadata: { frameType: 'start' } });
+    try {
+      const response = await videoClient.generateVideo(request);
+      
+      // Our backend returns operation_id directly in the response
+      if (response.operationId) {
+        return {operationName: response.operationId};
       }
-      if (input.endImage) {
-        mediaInputs.push({ url: input.endImage, metadata: { frameType: 'end' } });
+      
+      // For backward compatibility, check metadata as well
+      if (response.metadata?.operation_id) {
+        return {operationName: response.metadata.operation_id};
       }
-      generateConfig.media = mediaInputs;
+      
+      if (response.metadata?.operationName) {
+        return {operationName: response.metadata.operationName};
+      }
+      
+      // If no operation ID found, throw an error
+      throw new Error('No operation ID returned from video generation');
+    } catch (error: any) {
+      throw new Error(`Failed to generate video: ${error.message}`);
     }
-
-    const {operation} = await ai.generate(generateConfig);
-
-    if (!operation) {
-      throw new Error('Expected the model to return an operation');
-    }
-
-    return {operationName: operation.name};
   }
 );
 
@@ -115,24 +123,30 @@ const checkVideoGenerationStatusFlow = ai.defineFlow(
     outputSchema: CheckVideoStatusOutputSchema,
   },
   async input => {
-    let operation = await ai.getOperation(input);
+    // Call our backend API to check video status
+    const videoClient = new VideoAPIClient();
+    
+    try {
+      const status = await videoClient.checkVideoStatus(input.operationName);
+      
+      if (status.error) {
+        return {done: true, error: status.error};
+      }
 
-    if (operation.error) {
-      return {done: true, error: operation.error.message};
+      if (!status.done) {
+        return {done: false};
+      }
+
+      // If done and has video URIs, return the first one
+      if (status.videoUris && status.videoUris.length > 0) {
+        // Our backend returns proxy URLs, not data URLs
+        // The frontend video player will handle the proxy URL
+        return {done: true, videoUri: status.videoUris[0]};
+      }
+
+      return {done: true, error: 'Video generation completed but no video URI was returned.'};
+    } catch (error: any) {
+      return {done: true, error: `Failed to check video status: ${error.message}`};
     }
-
-    if (!operation.done) {
-      return {done: false};
-    }
-
-    const videoPart = operation.output?.message?.content.find(p => !!p.media);
-    if (!videoPart || !videoPart.media) {
-      return {done: true, error: 'Failed to find the generated video in the operation result.'};
-    }
-
-    const b64 = await media.toB64(videoPart.media);
-    const videoUri = `data:${videoPart.media.contentType || 'video/mp4'};base64,${b64}`;
-
-    return {done: true, videoUri};
   }
 );
