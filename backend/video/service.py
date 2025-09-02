@@ -31,7 +31,7 @@ class VideoService:
     self.model_config = config.model_config
     self.safety_config = config.safety_config
     self.storage_config = config.storage_config
-    
+
     # Store active operations for polling
     self.active_operations = {}
 
@@ -40,16 +40,16 @@ class VideoService:
     os.environ["GOOGLE_CLOUD_PROJECT"] = settings.PROJECT_ID
     os.environ["GOOGLE_CLOUD_LOCATION"] = "global"  # Veo uses global location
     os.environ["GOOGLE_GENAI_USE_VERTEXAI"] = "True"
-    
+
     self.genai_client = genai.Client(
       vertexai=True,
       project=settings.PROJECT_ID,
       location="global",  # Veo models use global location
     )
-    
+
     # Store API key for potential Gemini-only operations
     self.api_key = os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
-    
+
     self.storage_client = storage.Client(project=settings.PROJECT_ID)
 
   def generate(
@@ -135,29 +135,35 @@ class VideoService:
       prompt = request.prompt
       if request.negative_prompt:
         prompt += f"\n\nAvoid: {request.negative_prompt}"
-      
+
       # Map aspect ratio to Veo-supported values
       # Veo only supports 16:9 and 9:16, so map 1:1 to 16:9
       veo_aspect_ratio = request.aspect_ratio.value
       if veo_aspect_ratio == "1:1" or veo_aspect_ratio == "4:3":
         veo_aspect_ratio = "16:9"
-        logger.info(f"Mapping {request.aspect_ratio.value} aspect ratio to 16:9 as Veo doesn't support it")
+        logger.info(
+          f"Mapping {request.aspect_ratio.value} aspect ratio to 16:9 as Veo doesn't support it"
+        )
 
       # Configure output GCS URI using the same bucket as images
       # Use the actual GCS bucket from settings
       timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
       unique_id = uuid.uuid4().hex[:8]
-      output_gcs_uri = f"gs://{settings.GCS_BUCKET_NAME}/generated-videos/{timestamp}_{unique_id}"
-      
+      output_gcs_uri = (
+        f"gs://{settings.GCS_BUCKET_NAME}/generated-videos/{timestamp}_{unique_id}"
+      )
+
       # Generate video using Veo 3.0
-      logger.info(f"Starting video generation with Veo 3.0 for prompt: {prompt[:100]}...")
+      logger.info(
+        f"Starting video generation with Veo 3.0 for prompt: {prompt[:100]}..."
+      )
       logger.info(f"Output will be saved to: {output_gcs_uri}")
-      
+
       config = GenerateVideosConfig(
         aspect_ratio=veo_aspect_ratio,
         output_gcs_uri=output_gcs_uri,
       )
-      
+
       # Start video generation (returns an operation)
       operation = self.genai_client.models.generate_videos(
         model="veo-3.0-generate-001",  # Using Veo 3.0
@@ -168,7 +174,7 @@ class VideoService:
       # Store operation for later polling
       operation_id = operation.name
       self.active_operations[operation_id] = operation
-      
+
       logger.info(f"Video generation started with operation ID: {operation_id}")
 
       # Return operation info for polling
@@ -189,7 +195,7 @@ class VideoService:
     except Exception as e:
       logger.error(f"Error generating video with Veo 3.0: {e}")
       raise
-  
+
   def check_video_operation_status(self, operation_id: str) -> VideoOperationStatus:
     """Check the status of a video generation operation."""
     try:
@@ -207,16 +213,21 @@ class VideoService:
         # For operations not in cache, we need to get them differently
         # The first time we check an operation that wasn't created in this session
         # we won't have the operation object, so return a processing status
-        logger.info(f"Operation {operation_id} not in cache, returning processing status")
+        logger.info(
+          f"Operation {operation_id} not in cache, returning processing status"
+        )
         return VideoOperationStatus(
           operation_id=operation_id,
           done=False,
           error=None,
-          metadata={"status": "processing", "message": "Video generation in progress. Please wait 1-2 minutes."},
+          metadata={
+            "status": "processing",
+            "message": "Video generation in progress. Please wait 1-2 minutes.",
+          },
         )
-      
+
       # Check if operation has the expected attributes
-      if not hasattr(operation, 'done'):
+      if not hasattr(operation, "done"):
         logger.error(f"Operation object missing 'done' attribute: {operation}")
         return VideoOperationStatus(
           operation_id=operation_id,
@@ -224,23 +235,23 @@ class VideoService:
           error="Invalid operation object returned from API",
           metadata={"status": "error"},
         )
-      
+
       if operation.done:
         # Operation completed
         if operation.response:
           # Extract video URI from response
           video_uris = []
-          if hasattr(operation.result, 'generated_videos'):
+          if hasattr(operation.result, "generated_videos"):
             for video in operation.result.generated_videos:
-              if hasattr(video, 'video') and hasattr(video.video, 'uri'):
+              if hasattr(video, "video") and hasattr(video.video, "uri"):
                 gcs_uri = video.video.uri
-                
+
                 # Return a proxy URL for the video
-                if gcs_uri.startswith('gs://'):
+                if gcs_uri.startswith("gs://"):
                   # Parse the GCS URI
                   # Format: gs://bucket-name/path/to/file
                   gcs_path = gcs_uri[5:]  # Remove 'gs://'
-                  
+
                   # Return a proxy URL that goes through our backend
                   # The backend will stream the video from GCS
                   proxy_url = f"/api/v1/video/stream/{gcs_path}"
@@ -248,10 +259,10 @@ class VideoService:
                   logger.info(f"Video will be streamed via proxy: {proxy_url}")
                 else:
                   video_uris.append(gcs_uri)
-          
+
           # Clean up from cache
           del self.active_operations[operation_id]
-          
+
           return VideoOperationStatus(
             operation_id=operation_id,
             done=True,
@@ -267,14 +278,14 @@ class VideoService:
             error=str(operation.error),
             metadata={"status": "failed"},
           )
-      
+
       # Still processing
       return VideoOperationStatus(
         operation_id=operation_id,
         done=False,
         metadata={"status": "processing"},
       )
-      
+
     except Exception as e:
       logger.error(f"Error checking operation status: {e}")
       return VideoOperationStatus(

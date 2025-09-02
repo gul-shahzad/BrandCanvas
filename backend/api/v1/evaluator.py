@@ -6,6 +6,7 @@ import json
 import logging
 import mimetypes
 import re
+from collections import defaultdict
 from typing import Any
 
 import numpy as np
@@ -17,7 +18,8 @@ from backend.core.models import (
   Campaign,
   CampaignEvaluationResult,
   Criterion,
-  GuidelineRubric,
+  CriterionRubric,
+  CriterionVerdict,
   GuidelineVerdict,
 )
 
@@ -28,13 +30,13 @@ _VERDICT_REGEX = re.compile("Verdict:(.*)")
 _QUESTION_BLOCK_REGEX = re.compile("<question>(.*?)</question>", re.DOTALL)
 
 RUBRIC_GENERATION_PROMPT_TEMPLATE = """
-Given a description of a visual asset (image or video) and a set of brand guidelines, generate precise multiple-choice questions that verify if the asset complies with the guidelines based on its description.
+Given a description of a visual asset (image or video) and a specific brand criterion, generate precise multiple-choice questions that verify if the asset complies with the criterion based on its description.
 
 Your output must be a JSON object in the exact format shown in the example below. The `answer` must always be the lowercase letter of the correct choice.
 
 ===
-BRAND GUIDELINES TO ENFORCE:
-{guidelines}
+BRAND CRITERION TO ENFORCE:
+{criterion}
 
 ADDITIONAL GUIDANCE (e.g., negative prompts):
 {additional_guidance}
@@ -98,7 +100,7 @@ class CampaignEvaluator:
     Evaluates a list of visual assets against a dynamic set of guidelines.
     """
     logger.info("Starting asset evaluation...")
-    all_results: list[AssetEvaluation] = []
+    all_asset_evaluations: list[AssetEvaluation] = []
 
     for asset_group in campaign.assets:
       asset_version = asset_group.active_version
@@ -106,10 +108,7 @@ class CampaignEvaluator:
       asset_uri = asset_version.gcs_path
       logger.info(f"Processing asset: {asset_id} ({asset_uri})")
 
-      asset_part = Part.from_uri(
-        uri=asset_uri,
-        mime_type=get_mime_type(asset_uri),
-      )
+      asset_part = Part.from_uri(uri=asset_uri, mime_type=get_mime_type(asset_uri))
 
       # Step 1: Generate a description of the asset (once per asset)
       description = self._generate_asset_description(asset_part)
@@ -117,58 +116,71 @@ class CampaignEvaluator:
         logger.error(f"Could not generate description for {asset_uri}")
         continue
 
-      # Step 2: Generate questions for each guideline associated with the asset
+      # Step 2: Generate rubrics for every criterion across all guidelines
+      rubrics_by_guideline = defaultdict(list)
       all_rubrics_for_asset = []
       for guideline in campaign.guidelines:
-        guideline_rubrics = self._generate_guideline_rubrics(
-          description=description,
-          criteria=guideline.criteria,
-          additional_guidance=campaign.additional_guidance,
-          guideline_id=guideline.guideline_id,
-        )
-        if guideline_rubrics and guideline_rubrics.get("rubrics"):
-          all_rubrics_for_asset.extend(guideline_rubrics["rubrics"])
-        else:
-          logger.warning(
-            f"Could not generate rubrics for asset {asset_id} and guideline {guideline.guideline_id}"
+        for criterion in guideline.criteria:
+          rubrics = self._generate_rubrics_for_criterion(
+            description, criterion, campaign.additional_guidance
           )
+          # Map rubrics to their parent guideline
+          for rubric in rubrics:
+            rubric_with_ids = CriterionRubric(
+              guideline_id=guideline.guideline_id, **rubric.model_dump()
+            )
+            rubrics_by_guideline[guideline.guideline_id].append(rubric_with_ids)
+            all_rubrics_for_asset.append(rubric_with_ids)
 
       if not all_rubrics_for_asset:
         logger.error(f"No rubrics generated for asset {asset_id}. Skipping.")
         continue
 
-      # Step 3: Get verdicts for all generated questions for the asset
-      verdicts = self._get_verdicts_for_asset(asset_part, all_rubrics_for_asset)
+      # Step 3: Get verdicts for all rubrics in a single call
+      verdicts = self._get_verdicts_for_rubrics(asset_part, all_rubrics_for_asset)
 
-      # Step 4: Compute the score and results
-      final_score, guideline_verdicts = self._compute_score_for_asset(
-        all_rubrics_for_asset, verdicts
-      )
+      # Step 4: Compute scores per guideline and create GuidelineVerdict objects
+      guideline_verdicts = []
+      guideline_scores = []
+      for guideline_id, rubrics in rubrics_by_guideline.items():
+        mean_score, criterion_verdicts = self._compute_guideline_verdict(
+          rubrics, verdicts
+        )
+        guideline_verdicts.append(
+          GuidelineVerdict(
+            guideline_id=guideline_id,
+            mean_score=mean_score,
+            verdicts=criterion_verdicts,
+          )
+        )
+        guideline_scores.append(mean_score)
 
+      # Step 5: Finalize the evaluation for the asset
+      asset_final_score = np.mean(guideline_scores) if guideline_scores else 0
       asset_evaluation = AssetEvaluation(
         asset_id=asset_id,
         description=description,
         guideline_verdicts=guideline_verdicts,
-        final_score=final_score,
+        final_score=asset_final_score,
       )
-      all_results.append(asset_evaluation)
+      all_asset_evaluations.append(asset_evaluation)
 
-    mean_score = np.mean([res.final_score for res in all_results]) if all_results else 0
-    logger.info(f"Mean final score: {mean_score}")
-
+    # Final Step: Calculate overall campaign score and return result
+    campaign_mean_score = (
+      np.mean([res.final_score for res in all_asset_evaluations])
+      if all_asset_evaluations
+      else 0
+    )
+    logger.info(f"Overall campaign mean score: {campaign_mean_score}")
     return CampaignEvaluationResult(
-      campaign_id=campaign.campaign_id, mean_score=mean_score, results=all_results
+      campaign_id=campaign.campaign_id,
+      mean_score=campaign_mean_score,
+      results=all_asset_evaluations,
     )
 
   def _generate_asset_description(self, asset_part: Part) -> str:
     """Generates a text description for a visual asset."""
-    prompt = """
-        Provide a detailed, single-paragraph description of this asset.
-        Focus on the main subjects, composition, depicted actions, the setting,
-        lighting, color palette, style, and overall mood. This description will
-        be used as a prompt to evaluate quality, so be specific and capture
-        key visual details.
-        """
+    prompt = "Provide a detailed, single-paragraph description of this asset, focusing on key visual details."
     try:
       response = self.model.generate_content([asset_part, prompt])
       return response.text.strip()
@@ -176,41 +188,33 @@ class CampaignEvaluator:
       logger.error(f"Error in _generate_asset_description: {e}")
       return "Error generating description."
 
-  def _generate_guideline_rubrics(
-    self,
-    description: str,
-    criteria: list[Criterion],
-    additional_guidance: str,
-    guideline_id: str,
-  ) -> dict:
-    """Generates questions and answers from description for a specific guideline."""
-    guidelines_str = "\n".join(
-      [f"- {c.criterion_value} (Severity: {c.severity.value})" for c in criteria]
+  def _generate_rubrics_for_criterion(
+    self, description: str, criterion: Criterion, additional_guidance: str
+  ) -> list[CriterionRubric]:
+    """Generates question rubrics for a single criterion."""
+    criterion_str = (
+      f"- {criterion.criterion_value} (Severity: {criterion.severity.value})"
     )
     prompt = RUBRIC_GENERATION_PROMPT_TEMPLATE.format(
-      guidelines=guidelines_str,
+      criterion=criterion_str,
       additional_guidance=additional_guidance or "None",
       prompt=description,
     )
     try:
       response = self.model.generate_content(prompt)
-      return self._parse_json_to_guideline_rubrics(
-        response.text, guideline_id=guideline_id
-      )
+      return self._parse_json_to_rubrics(response.text, criterion.criterion_id)
     except Exception as e:
-      logger.error(f"Error in _generate_guideline_rubrics: {e}")
-      return {}
+      logger.error(f"Error in _generate_rubrics_for_criterion: {e}")
+      return []
 
-  def _get_verdicts_for_asset(
-    self,
-    asset_part: Part,
-    guideline_rubrics: list[GuidelineRubric],
+  def _get_verdicts_for_rubrics(
+    self, asset_part: Part, rubrics: list[CriterionRubric]
   ) -> dict[str, str]:
     """Gets the AI's answers to the questions based on the visual asset."""
     rubrics_str = "\n".join(
       [
-        f"<question>{rubric.question}<choices>{','.join(rubric.answer_choices)}</question>"
-        for rubric in guideline_rubrics
+        f"<question>{r.question}<choices>{','.join(r.answer_choices)}</question>"
+        for r in rubrics
       ]
     )
     prompt = RUBRIC_VALIDATOR_PROMPT_TEMPLATE.format(rubrics=rubrics_str)
@@ -219,43 +223,38 @@ class CampaignEvaluator:
       logger.debug(f"Raw verdict response from model:\n{response.text}")
       return self._parse_rubric_results(response.text)
     except Exception as e:
-      logger.error(f"Error in _get_verdicts_for_asset: {e}")
+      logger.error(f"Error in _get_verdicts_for_rubrics: {e}")
       return {}
 
-  def _compute_score_for_asset(
-    self, guideline_rubrics: list[GuidelineRubric], verdicts: dict
-  ) -> tuple[float, list[GuidelineVerdict]]:
-    """Compares ground truth with verdicts to calculate a score."""
+  def _compute_guideline_verdict(
+    self, rubrics: list[CriterionRubric], all_verdicts: dict[str, str]
+  ) -> tuple[float, list[CriterionVerdict]]:
+    """Compares ground truth with verdicts to calculate a score for a guideline."""
     scores = []
-    guideline_verdicts = []
-    for rubric in guideline_rubrics:
-      q_lower = rubric.question.lower()
-      verdict = verdicts.get(q_lower)
-      if verdict and rubric.gt_answer.lower() in verdict:
-        scores.append(1)
-        result_text = f"{verdict} ✓"
-      else:
-        scores.append(0)
-        result_text = f"{verdict or 'No verdict'} 🗴"
-
-      guideline_verdicts.append(
-        GuidelineVerdict(**rubric.model_dump(), verdict=result_text)
+    criterion_verdicts = []
+    for rubric in rubrics:
+      question_lower = rubric.question.lower()
+      verdict = all_verdicts.get(question_lower, "No verdict")
+      is_correct = rubric.gt_answer.lower() in verdict
+      scores.append(1 if is_correct else 0)
+      criterion_verdicts.append(
+        CriterionVerdict(**rubric.model_dump(), verdict=verdict)
       )
-
-    final_score = np.mean(scores) if scores else 0
-    return final_score, guideline_verdicts
+    mean_score = np.mean(scores) if scores else 0
+    return mean_score, criterion_verdicts
 
   @staticmethod
-  def _parse_json_to_guideline_rubrics(
-    json_response: str, guideline_id: str
-  ) -> dict[str, Any]:
+  def _parse_json_to_rubrics(
+    json_response: str, criterion_id: str
+  ) -> list[CriterionRubric]:
+    """Parses JSON response into CriterionRubrics."""
     if "```json" in json_response:
       json_response = json_response.split("```json")[1].split("```")[0]
     try:
       data = json.loads(json_response)
-      guideline_rubrics = [
-        GuidelineRubric(
-          guideline_id=guideline_id,
+      return [
+        CriterionRubric(
+          criterion_id=criterion_id,
           question=qa["question"],
           gt_answer=qa["answer"],
           answer_choices=qa["choices"],
@@ -263,12 +262,9 @@ class CampaignEvaluator:
         )
         for qa in data.get("qas", [])
       ]
-      return {"rubrics": guideline_rubrics}
     except (json.JSONDecodeError, KeyError) as e:
-      logger.error(
-        f"Error parsing JSON to rubrics: {e}\nResponse was:\n{json_response}"
-      )
-      return {"rubrics": []}
+      logger.error(f"Error parsing JSON to Rubrics: {e}\nResponse:\n{json_response}")
+      return []
 
   @staticmethod
   def _parse_rubric_results(response_text: str) -> dict[str, str]:

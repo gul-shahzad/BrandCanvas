@@ -98,20 +98,28 @@ class CampaignUpdateRequest(BaseModel):
   guidelines: list[Guideline] | None = None
 
 
-class GuidelineRubric(BaseModel):
+class CriterionRubric(BaseModel):
   """A record for storing a question, its choices, the ground truth answer, and justification."""
 
-  guideline_id: str
+  criterion_id: str
   question: str
   gt_answer: str
   answer_choices: list[str]
   justification: str
 
 
-class GuidelineVerdict(GuidelineRubric):
-  """A guideline rubric extended with the model's verdict."""
+class CriterionVerdict(CriterionRubric):
+  """A criterion rubric extended with the model's verdict."""
 
   verdict: str
+
+
+class GuidelineVerdict(BaseModel):
+  """The verdict for a specific guideline."""
+
+  guideline_id: str
+  mean_score: float
+  verdicts: list[CriterionVerdict]
 
 
 class AssetEvaluation(BaseModel):
