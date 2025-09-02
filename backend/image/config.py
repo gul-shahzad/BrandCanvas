@@ -8,7 +8,7 @@ class ModelConfig:
   """Model configuration settings."""
 
   # Imagen model settings
-  imagen_model: str = "imagen-4.0-generate-001"
+  imagen_model: str = "imagen-4.0-fast-generate-001"  # "imagen-4.0-generate-001"
   # Note: aspect_ratio and resolution are now user-provided per request
   imagen_person_generation: str = "allow_all"
   imagen_safety_filter_level: str = "block_few"
@@ -16,7 +16,7 @@ class ModelConfig:
 
   # Gemini model settings (no customizable resolution/aspect ratio)
   gemini_model: str = "gemini-2.5-flash-image-preview"
-  gemini_temperature: float = 0.0
+  gemini_temperature: float = 0.2
   gemini_top_p: float = 0.95
   gemini_max_output_tokens: int = 8192
   gemini_response_modalities: list[str] = field(
@@ -28,7 +28,7 @@ class ModelConfig:
 class SafetyConfig:
   """Safety settings configuration."""
 
-  enable_safety_filters: bool = True
+  enable_safety_filters: bool = False
 
   # Safety categories
   safety_categories: list[str] = field(

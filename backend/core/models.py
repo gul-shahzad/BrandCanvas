@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from enum import Enum
 
 from pydantic import BaseModel, Field
 
@@ -19,3 +20,33 @@ class AssetGroup(BaseModel):
   active_version: AssetVersion
   versions: list[AssetVersion] = []
   created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class Severity(str, Enum):
+  BLOCKER = "BLOCKER"
+  WARNING = "WARNING"
+
+
+class Category(str, Enum):
+  IMAGE = "IMAGE"
+  VIDEO = "VIDEO"
+  LINKEDIN_POST = "LINKEDIN_POST"
+
+
+class Criterion(BaseModel):
+  criterion_id: str
+  name: str
+  description: str
+  evaluation_prompt: str
+  severity: Severity
+
+
+class Guideline(BaseModel):
+  guideline_id: str
+  guideline_version_id: str
+  name: str
+  description: str
+  file_uri: str
+  applicable_categories: Category
+  created_at: datetime
+  criteria: list[Criterion]
