@@ -1,7 +1,7 @@
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field, field_validator
 
 
 class ImageGenerationType(str, Enum):
@@ -78,16 +78,18 @@ class ImageGenerationRequest(BaseModel):
     ImageFormat.PNG, description="Output format for generated images"
   )
 
-  @validator("images")
-  def validate_images(cls, v, values):
+  @field_validator("images")
+  @classmethod
+  def validate_images(cls, v):
     if v and len(v) > 4:
       raise ValueError("Maximum 4 images allowed for image-to-image generation")
     return v
 
-  @validator("image_mime_types")
-  def validate_mime_types(cls, v, values):
-    if v and "images" in values:
-      images = values.get("images")
+  @field_validator("image_mime_types")
+  @classmethod
+  def validate_mime_types(cls, v, info):
+    if v and "images" in info.data:
+      images = info.data.get("images")
       if images and len(v) != len(images):
         raise ValueError("Number of MIME types must match number of images")
     return v
