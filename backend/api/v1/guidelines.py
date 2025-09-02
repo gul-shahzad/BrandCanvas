@@ -1,8 +1,13 @@
 import logging
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, HTTPException, status
+from google import genai
+from google.cloud import storage
+from google.genai import types
+from pydantic import BaseModel
 
-from backend.core.models import Guideline
+from backend.core.config import settings
+from backend.core.models import Category, Guideline
 from backend.core.storage import firestore_db
 
 logger = logging.getLogger(__name__)
@@ -11,6 +16,56 @@ router = APIRouter(
   prefix="/guidelines",
   tags=["guidelines"],
 )
+
+GUIDELINE_EXTRACTION_PROMPT = """
+You are an expert in brand marketing and identity. Your task is to analyze the provided
+brand guideline document and extract its core components into a structured JSON format.
+
+The document is provided as a file.
+
+Analyze the document and generate a JSON object containing:
+1.  `name`: A concise and descriptive name for the guideline document
+     (e.g., "Acme Corp Visual Identity Guide 2024").
+2.  `description`: A brief, one-sentence summary of the guideline's purpose.
+3.  `applicable_categories`: A list of categories where this guideline applies.
+     Choose from: {categories}.
+4.  `criteria`: A list of specific, actionable rules from the document.
+    For each criterion, provide:
+    - `name`: A short title for the rule (e.g., "Logo Clear Space").
+    - `criterion_value`: The exact rule or instruction from the document.
+    - `severity`: The importance of the rule. Assign 'BLOCKER' if the rule is a "must"
+    or "always" and 'WARNING' if it is a "should" or a recommendation.
+
+Your output MUST be a single JSON object. Do not include any other text or explanations
+before or after the JSON.
+
+Example Output Format:
+{{
+  "name": "Example Brand Guide",
+  "description": "Guidelines for visual and written content.",
+  "applicable_categories": ["IMAGE", "VIDEO"],
+  "criteria": [
+    {{
+      "name": "Logo Usage",
+      "criterion_value": "The company logo must always be displayed in the top-left
+      corner and should not be altered.",
+      "severity": "BLOCKER"
+    }},
+    {{
+      "name": "Primary Color Palette",
+      "criterion_value": "Use primarily blue (#0000FF) and white (#FFFFFF) for all
+      marketing materials.",
+      "severity": "WARNING"
+    }}
+  ]
+}}
+
+Now, analyze the provided document and generate the JSON.
+"""
+
+
+class GuidelineCreateRequest(BaseModel):
+  file_uri: str
 
 
 @router.get(
@@ -43,23 +98,88 @@ async def list_guidelines() -> list[Guideline]:
   status_code=status.HTTP_201_CREATED,
   response_model=Guideline,
 )
-async def create_guideline(guideline: Guideline) -> Guideline:
+async def create_guideline(request: GuidelineCreateRequest) -> Guideline:
   """
-  Persists a new guideline document in the Firestore database.
+  Parses a guideline document using AI, creates a Guideline object,
+  and persists it in the Firestore database.
 
-  This function takes a `Guideline` object, converts it into a dictionary,
-  and saves it to the `guidelines` collection in Firestore using the
-  `guideline_id` as the document ID.
+  This function takes a GCS file URI, uses a generative model to extract structured
+  data from the document, constructs a Guideline object, and saves it to Firestore.
 
   Args:
-      guideline: A `Guideline` model instance containing the data to be persisted.
+      request (GuidelineCreateRequest): A request containing the GCS URI of
+      the guideline file.
 
   Returns:
-      The original `Guideline` object after successfully saving it.
+      The created `Guideline` object after successfully saving it.
   """
-  logger.debug(f"Creating guideline with id: {guideline.guideline_id}")
+  logger.info(f"Received request to create guideline from: {request.file_uri}")
+
+  # 1. Get file from GCS and determine mime type
+  try:
+    if not request.file_uri.startswith("gs://"):
+      raise HTTPException(status_code=400, detail="Invalid GCS URI format.")
+    storage_client = storage.Client(project=settings.PROJECT_ID)
+    bucket_name, blob_name = request.file_uri[5:].split("/", 1)
+    bucket = storage_client.bucket(bucket_name)
+    blob = bucket.get_blob(blob_name)
+    if not blob:
+      raise HTTPException(status_code=404, detail="File not found in GCS.")
+    mime_type = blob.content_type
+    logger.info(f"Found file in GCS with mime_type: {mime_type}")
+  except Exception as e:
+    logger.error(f"Failed to access GCS file: {e}")
+    raise HTTPException(
+      status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+      detail=f"Failed to access GCS file: {str(e)}",
+    ) from e
+
+  # 2. Use Gemini to extract structured data
+  try:
+    client = genai.Client(
+      vertexai=True,
+      project=settings.PROJECT_ID,
+      location=settings.LOCATION,
+    )
+
+    category_enums = [cat.value for cat in Category]
+    prompt = GUIDELINE_EXTRACTION_PROMPT.format(categories=", ".join(category_enums))
+    guideline_file = types.Part.from_uri(file_uri=request.file_uri, mime_type=mime_type)
+    contents = [
+      types.Content(
+        role="user",
+        parts=[types.Part.from_text(text=prompt), guideline_file],
+      )
+    ]
+
+    logger.info("Sending document to Gemini for extraction...")
+    response = await client.aio.models.generate_content(
+      model="gemini-2.5-flash",
+      contents=contents,
+      config={
+        "response_mime_type": "application/json",
+        "response_schema": Guideline,
+      },
+    )
+    if not response.parsed:
+      raise HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail="Failed to extract guideline",
+      )
+
+    guideline: Guideline = response.parsed  # type: ignore
+    logger.info("Successfully extracted guideline data from Gemini.")
+  except Exception as e:
+    logger.error(f"Error during Gemini processing: {e}")
+    raise HTTPException(
+      status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+      detail=f"Failed to process document with AI: {str(e)}",
+    ) from e
+
+  # 4. Persist to Firestore
+  logger.info(f"Creating guideline with id: {guideline.guideline_id}")
   guideline_ref = firestore_db.collection("guidelines").document(guideline.guideline_id)
-  await guideline_ref.set(guideline.model_dump())
+  await guideline_ref.set(guideline.model_dump(mode="json"))
   logger.info(f"Successfully created guideline: {guideline.guideline_id}")
   return guideline
 
