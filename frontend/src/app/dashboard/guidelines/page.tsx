@@ -11,8 +11,7 @@ import { PlusCircle, Upload, Pencil, X } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+import { guidelinesAPI } from '@/lib/api/guidelines';
 
 export default function GuidelinesPage() {
   const [guidelines, setGuidelines] = useState<Guideline[]>([]);
@@ -25,11 +24,7 @@ export default function GuidelinesPage() {
     try {
       setIsLoading(true);
       setError(null);
-      const response = await fetch(`${API_URL}/api/v1/guidelines`);
-      if (!response.ok) {
-        throw new Error('Failed to fetch guidelines');
-      }
-      const data: Guideline[] = await response.json();
+      const data = await guidelinesAPI.listGuidelines();
       setGuidelines(data);
     } catch (err) {
       const mockCriteria: Criteria[] = [
@@ -209,16 +204,7 @@ function UploadGuidelineDialog({ isOpen, onClose, onUploadSuccess }: UploadGuide
     formData.append('applicable_categories', applicableCategories);
 
     try {
-      const response = await fetch(`${API_URL}/api/v1/guidelines`, {
-        method: 'POST',
-        body: formData,
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.detail || 'Failed to upload guideline');
-      }
-
+      await guidelinesAPI.createGuideline(formData);
       onUploadSuccess();
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'An unknown error occurred';
@@ -370,16 +356,7 @@ function EditGuidelineDialog({ isOpen, onClose, onUpdateSuccess, guideline }: Ed
     }
 
     try {
-      const response = await fetch(`${API_URL}/api/v1/guidelines/${guideline.guideline_id}`, {
-        method: 'PUT',
-        body: formData,
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.detail || 'Failed to update guideline');
-      }
-
+      await guidelinesAPI.updateGuideline(guideline.guideline_id, formData);
       onUpdateSuccess();
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'An unknown error occurred';
