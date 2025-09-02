@@ -85,7 +85,7 @@ export type Campaign = {
   last_updated: string; // ISO 8601 date string
 };
 
-export type CampaignCreate = {
+export type CampaignCreateRequest = {
   name: string;
   description: string;
   additional_guidance?: string;
@@ -93,7 +93,7 @@ export type CampaignCreate = {
   guidelines?: Guideline[];
 };
 
-export type CampaignUpdate = {
+export type CampaignUpdateRequest = {
   name?: string;
   description?: string;
   additional_guidance?: string;
@@ -101,33 +101,35 @@ export type CampaignUpdate = {
   guidelines?: Guideline[];
 };
 
-export type CriterionEvaluation = {
+export type CriterionRubric = {
   criterion_id: string;
-  name: string;
-  score: number;
-  explanation: string;
-  severity: Severity;
+  question: string;
+  gt_answer: string;
+  answer_choices: string[];
+  justification: string;
 };
 
-export type GuidelineEvaluation = {
+export type CriterionVerdict = CriterionRubric & {
+  verdict: string;
+};
+
+export type GuidelineVerdict = {
   guideline_id: string;
-  name: string;
-  overall_score: number;
-  explanation: string;
-  criteria_evaluations: CriterionEvaluation[];
+  mean_score: number;
+  verdicts: CriterionVerdict[];
 };
 
 export type AssetEvaluation = {
   asset_id: string;
-  overall_score: number;
-  explanation: string;
-  guideline_evaluations: GuidelineEvaluation[];
+  description: string;
+  guideline_verdicts: GuidelineVerdict[];
+  final_score: number;
 };
 
 export type CampaignEvaluationResult = {
   campaign_id: string;
-  overall_score: number;
-  asset_evaluations: AssetEvaluation[];
+  mean_score: number;
+  results: AssetEvaluation[];
 };
 
 export type Report = {

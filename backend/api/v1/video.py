@@ -162,7 +162,9 @@ async def generate_video(request: GenerateVideoRequest):
 
     # Log if using frame images
     if start_frame_data or end_frame_data:
-      logger.info(f"Video generation with frame images - Start: {bool(start_frame_data)}, End: {bool(end_frame_data)}")
+      logger.info(
+        f"Video generation with frame images - Start: {bool(start_frame_data)}, End: {bool(end_frame_data)}"
+      )
 
     # Generate video using the service
     response = await video_service.generate(service_request)

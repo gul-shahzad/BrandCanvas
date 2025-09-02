@@ -45,6 +45,25 @@ async def list_campaigns() -> list[Campaign]:
   return campaigns
 
 
+@router.get(
+  "/{campaign_id}",
+  status_code=status.HTTP_200_OK,
+  response_model=Campaign,
+)
+async def get_campaign(campaign_id: str) -> Campaign:
+  """Retrieves a single campaign by ID."""
+  logger.info(f"Retrieving campaign {campaign_id}")
+  doc_ref = firestore_db.collection("campaigns").document(campaign_id)
+  doc = await doc_ref.get()
+  if not doc.exists:
+    raise HTTPException(
+      status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+    )
+
+  campaign = Campaign(**doc.to_dict())
+  return campaign
+
+
 @router.post(
   "",
   status_code=status.HTTP_201_CREATED,

@@ -2,137 +2,433 @@
 
 import { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
-import type { Asset } from '@/lib/types';
+import { Campaign, CampaignStatus, AssetGroup } from '@/lib/types';
+import { campaignsAPI } from '@/lib/api/campaigns';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import Image from 'next/image';
-import { ArrowLeft, Calendar, Users, Folder, PlusCircle } from 'lucide-react';
+import { 
+  ArrowLeft, 
+  Calendar, 
+  Folder, 
+  PlusCircle, 
+  ShieldCheck,
+  FileText,
+  Clock,
+  CheckCircle,
+  AlertCircle,
+  XCircle,
+  Edit,
+  Play,
+  Send
+} from 'lucide-react';
 import Link from 'next/link';
+import { useToast } from '@/hooks/use-toast';
 
-// NOTE: Using placeholder data. In a real app, this would be fetched from a server.
-const placeholderAssets: Asset[] = [
-  { id: '1', type: 'image', name: 'Summer Campaign Image 1', url: 'https://picsum.photos/seed/1/600/400', thumbnailUrl: 'https://picsum.photos/seed/1/300/200', tags: ['summer', 'beach'], campaign: 'Summer 2024' },
-  { id: '2', type: 'image', name: 'Social Media Post', url: 'https://picsum.photos/seed/5/600/400', thumbnailUrl: 'https://picsum.photos/seed/5/300/200', tags: ['social', 'instagram'], campaign: 'Summer 2024' },
-  { id: '2', type: 'image', name: 'Product Shot - Blue Bottle', url: 'https://picsum.photos/seed/2/600/400', thumbnailUrl: 'https://picsum.photos/seed/2/300/200', tags: ['product', 'blue'], campaign: 'Q3 Products', alignmentScore: { score: 0.85, justification: "The use of the primary blue color is excellent. However, the logo placement is slightly off-center.", guidelineId: '1' } },
-  { id: '3', type: 'image', name: 'Winter Ad', url: 'https://picsum.photos/seed/3/600/400', thumbnailUrl: 'https://picsum.photos/seed/3/300/200', tags: ['winter', 'ad'], campaign: 'Winter 2024' },
-  { id: '6', type: 'image', name: 'Logo Variation - Dark', url: 'https://picsum.photos/seed/6/600/400', thumbnailUrl: 'https://picsum.photos/seed/6/300/200', tags: ['logo', 'branding'], campaign: 'Brand Kit', alignmentScore: { score: 0.98, justification: "Perfectly adheres to the color and spacing guidelines for dark backgrounds.", guidelineId: '1' } },
-  { id: '4', type: 'image', name: 'Team Photo', url: 'https://picsum.photos/seed/4/600/400', thumbnailUrl: 'https://picsum.photos/seed/4/300/200', tags: ['team', 'corporate'], campaign: 'Internal' },
-];
-
-type Campaign = {
-  id: string;
-  name: string;
-  description: string;
-  assetCount: number;
-  owner: string;
-  dueDate: string;
+const getStatusIcon = (status: CampaignStatus) => {
+  switch (status) {
+    case CampaignStatus.DRAFT:
+      return <AlertCircle className="h-4 w-4" />;
+    case CampaignStatus.PENDING_APPROVAL:
+      return <Clock className="h-4 w-4" />;
+    case CampaignStatus.APPROVED:
+      return <CheckCircle className="h-4 w-4" />;
+    case CampaignStatus.REJECTED:
+      return <XCircle className="h-4 w-4" />;
+    default:
+      return null;
+  }
 };
 
-const placeholderCampaigns: Campaign[] = [
-  { id: '1', name: 'Summer 2024', description: 'All assets for the summer marketing push.', assetCount: 2, owner: 'Marketing Team', dueDate: '2024-08-31' },
-  { id: '2', name: 'Q3 Products', description: 'New product launch materials.', assetCount: 1, owner: 'Product Team', dueDate: '2024-09-30' },
-  { id: '3', name: 'Winter 2024', description: 'Holiday season campaigns.', assetCount: 1, owner: 'Marketing Team', dueDate: '2024-11-15' },
-  { id: '4', name: 'Brand Kit', description: 'Core brand assets and logos.', assetCount: 1, owner: 'Design Team', dueDate: '2025-01-01' },
-  { id: '5', name: 'Internal', description: 'Assets for internal use only.', assetCount: 1, owner: 'HR', dueDate: 'N/A' },
-];
+const getStatusColor = (status: CampaignStatus) => {
+  switch (status) {
+    case CampaignStatus.DRAFT:
+      return 'secondary';
+    case CampaignStatus.PENDING_APPROVAL:
+      return 'outline';
+    case CampaignStatus.APPROVED:
+      return 'default';
+    case CampaignStatus.REJECTED:
+      return 'destructive';
+    default:
+      return 'secondary';
+  }
+};
 
 export default function CampaignDetailPage() {
   const params = useParams();
   const campaignId = params.id as string;
+  const { toast } = useToast();
 
   const [campaign, setCampaign] = useState<Campaign | null>(null);
-  const [campaignAssets, setCampaignAssets] = useState<Asset[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isEvaluating, setIsEvaluating] = useState(false);
 
   useEffect(() => {
     if (campaignId) {
-      const foundCampaign = placeholderCampaigns.find(c => c.id === campaignId);
-      if(foundCampaign) {
-        setCampaign(foundCampaign);
-        const assets = placeholderAssets.filter(a => a.campaign === foundCampaign.name);
-        setCampaignAssets(assets);
-      }
+      fetchCampaign();
     }
   }, [campaignId]);
 
-  if (!campaign) {
-    return <div>Loading campaign...</div>;
+  const fetchCampaign = async () => {
+    try {
+      setIsLoading(true);
+      setError(null);
+      const data = await campaignsAPI.getCampaign(campaignId);
+      setCampaign(data);
+    } catch (error) {
+      console.error('Failed to fetch campaign:', error);
+      setError(error instanceof Error ? error.message : 'Failed to load campaign');
+      toast({ 
+        variant: 'destructive', 
+        title: 'Error', 
+        description: 'Failed to load campaign details' 
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleEvaluate = async () => {
+    if (!campaign) return;
+    
+    setIsEvaluating(true);
+    try {
+      const result = await campaignsAPI.evaluateCampaign(campaign.campaign_id);
+      toast({ 
+        title: 'Evaluation Started', 
+        description: `Report ID: ${result.report_id}. The evaluation is being processed.` 
+      });
+      // Could redirect to report page or poll for status
+    } catch (error) {
+      console.error('Failed to evaluate campaign:', error);
+      toast({ 
+        variant: 'destructive', 
+        title: 'Error', 
+        description: 'Failed to start evaluation' 
+      });
+    } finally {
+      setIsEvaluating(false);
+    }
+  };
+
+  const handleSubmit = async () => {
+    if (!campaign) return;
+    
+    setIsSubmitting(true);
+    try {
+      const updated = await campaignsAPI.submitCampaign(campaign.campaign_id);
+      setCampaign(updated);
+      toast({ 
+        title: 'Success', 
+        description: 'Campaign submitted for approval' 
+      });
+    } catch (error) {
+      console.error('Failed to submit campaign:', error);
+      toast({ 
+        variant: 'destructive', 
+        title: 'Error', 
+        description: 'Failed to submit campaign' 
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center py-12">
+        <p className="text-muted-foreground">Loading campaign...</p>
+      </div>
+    );
+  }
+
+  if (error || !campaign) {
+    return (
+      <div className="space-y-6">
+        <div className="flex items-center gap-4">
+          <Button variant="outline" size="icon" asChild>
+            <Link href="/dashboard/campaigns"><ArrowLeft /></Link>
+          </Button>
+          <div>
+            <h1 className="text-3xl font-bold font-headline tracking-tight">Campaign Not Found</h1>
+            <p className="text-muted-foreground">
+              {error || 'The campaign you are looking for does not exist.'}
+            </p>
+          </div>
+        </div>
+        <Card className="py-12">
+          <CardContent className="text-center">
+            <AlertCircle className="h-12 w-12 mx-auto text-destructive mb-4" />
+            <h3 className="text-lg font-semibold mb-2">Unable to load campaign</h3>
+            <p className="text-muted-foreground mb-4">{error || 'Campaign not found'}</p>
+            <Button asChild>
+              <Link href="/dashboard/campaigns">Back to Campaigns</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-4">
-        <Button variant="outline" size="icon" asChild>
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-4">
+          <Button variant="outline" size="icon" asChild>
             <Link href="/dashboard/campaigns"><ArrowLeft /></Link>
-        </Button>
-        <div>
-            <h1 className="text-3xl font-bold font-headline tracking-tight">{campaign.name}</h1>
+          </Button>
+          <div>
+            <div className="flex items-center gap-3">
+              <h1 className="text-3xl font-bold font-headline tracking-tight">{campaign.name}</h1>
+              <Badge variant={getStatusColor(campaign.campaign_status) as any} className="flex items-center gap-1">
+                {getStatusIcon(campaign.campaign_status)}
+                {campaign.campaign_status.replace('_', ' ')}
+              </Badge>
+            </div>
             <p className="text-muted-foreground">{campaign.description}</p>
+          </div>
+        </div>
+        <div className="flex gap-2">
+          <Button variant="outline">
+            <Edit className="mr-2 h-4 w-4" />
+            Edit Campaign
+          </Button>
+          {campaign.campaign_status === CampaignStatus.DRAFT && (
+            <>
+              <Button 
+                variant="secondary" 
+                onClick={handleEvaluate}
+                disabled={isEvaluating || !campaign.assets?.length || !campaign.guidelines?.length}
+              >
+                <Play className="mr-2 h-4 w-4" />
+                {isEvaluating ? 'Evaluating...' : 'Run Evaluation'}
+              </Button>
+              <Button 
+                onClick={handleSubmit}
+                disabled={isSubmitting}
+              >
+                <Send className="mr-2 h-4 w-4" />
+                {isSubmitting ? 'Submitting...' : 'Submit for Approval'}
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
-      <Card>
-        <CardContent className="p-6 grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
-             <div className="flex items-center">
-                <Folder className="mr-3 h-5 w-5 text-muted-foreground" />
-                <div>
-                    <strong className="block">Campaign</strong>
-                    <span>{campaign.name}</span>
-                </div>
-            </div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-medium text-muted-foreground">Campaign Details</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
             <div className="flex items-center">
-                <Users className="mr-3 h-5 w-5 text-muted-foreground" />
-                <div>
-                    <strong className="block">Owner</strong>
-                    <span>{campaign.owner}</span>
-                </div>
-            </div>
-            <div className="flex items-center">
-                <Calendar className="mr-3 h-5 w-5 text-muted-foreground" />
-                <div>
-                    <strong className="block">Due Date</strong>
-                    <span>{campaign.dueDate}</span>
-                </div>
-            </div>
-        </CardContent>
-      </Card>
-      
-      <div className="flex items-center justify-between">
-        <h2 className="text-2xl font-bold font-headline">Assets ({campaignAssets.length})</h2>
-        <Button>
-          <PlusCircle className="mr-2 h-5 w-5" />
-          Add Asset
-        </Button>
-      </div>
-
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-        {campaignAssets.map(asset => (
-          <Card key={asset.id} className="overflow-hidden cursor-pointer hover:shadow-lg transition-shadow group">
-            <div className="relative aspect-video">
-              <Image src={asset.thumbnailUrl} alt={asset.name} fill className="object-cover transition-transform group-hover:scale-105" data-ai-hint="stock image" />
-              {asset.alignmentScore && (
-                <div className="absolute top-2 right-2">
-                  <Badge variant={asset.alignmentScore.score > 0.8 ? 'default' : 'destructive'} className={`${asset.alignmentScore.score > 0.8 ? 'bg-green-500' : 'bg-red-500'} text-white`}>
-                    {Math.round(asset.alignmentScore.score * 100)}%
-                  </Badge>
-                </div>
-              )}
-            </div>
-            <div className="p-3">
-              <h3 className="font-semibold truncate">{asset.name}</h3>
-              <div className="flex flex-wrap gap-1 mt-2">
-                {asset.tags.map(tag => (
-                  <Badge key={tag} variant="secondary">{tag}</Badge>
-                ))}
+              <Folder className="mr-3 h-5 w-5 text-muted-foreground" />
+              <div>
+                <strong className="block text-sm">Campaign ID</strong>
+                <span className="text-sm text-muted-foreground font-mono">{campaign.campaign_id.slice(0, 8)}...</span>
               </div>
             </div>
-          </Card>
-        ))}
-         {campaignAssets.length === 0 && (
-            <div className="col-span-full text-center text-muted-foreground py-10">
-                <p>No assets found for this campaign.</p>
+            <div className="flex items-center">
+              <Calendar className="mr-3 h-5 w-5 text-muted-foreground" />
+              <div>
+                <strong className="block text-sm">Created</strong>
+                <span className="text-sm text-muted-foreground">
+                  {new Date(campaign.created_at).toLocaleDateString()}
+                </span>
+              </div>
             </div>
+            <div className="flex items-center">
+              <Clock className="mr-3 h-5 w-5 text-muted-foreground" />
+              <div>
+                <strong className="block text-sm">Last Updated</strong>
+                <span className="text-sm text-muted-foreground">
+                  {new Date(campaign.last_updated).toLocaleDateString()}
+                </span>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-medium text-muted-foreground">Assets</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center">
+                <FileText className="mr-3 h-5 w-5 text-primary" />
+                <div>
+                  <strong className="block text-2xl">{campaign.assets?.length || 0}</strong>
+                  <span className="text-sm text-muted-foreground">Total Assets</span>
+                </div>
+              </div>
+              <Button size="sm">
+                <PlusCircle className="mr-1 h-4 w-4" />
+                Add
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-medium text-muted-foreground">Guidelines</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center">
+                <ShieldCheck className="mr-3 h-5 w-5 text-primary" />
+                <div>
+                  <strong className="block text-2xl">{campaign.guidelines?.length || 0}</strong>
+                  <span className="text-sm text-muted-foreground">Active Guidelines</span>
+                </div>
+              </div>
+              <Button size="sm">
+                <PlusCircle className="mr-1 h-4 w-4" />
+                Add
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {campaign.additional_guidance && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">Additional Guidance</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-sm text-muted-foreground">{campaign.additional_guidance}</p>
+          </CardContent>
+        </Card>
+      )}
+      
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-2xl font-bold font-headline">Assets ({campaign.assets?.length || 0})</h2>
+          <Button>
+            <PlusCircle className="mr-2 h-5 w-5" />
+            Add Asset
+          </Button>
+        </div>
+
+        {campaign.assets && campaign.assets.length > 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+            {campaign.assets.map((assetGroup: AssetGroup) => {
+              // Check if thumbnail URL is valid (not a placeholder)
+              const hasValidThumbnail = assetGroup.active_version?.thumbnail_url && 
+                !assetGroup.active_version.thumbnail_url.includes('example.com') &&
+                !assetGroup.active_version.thumbnail_url.includes('placeholder');
+              
+              return (
+                <Card key={assetGroup.id} className="overflow-hidden cursor-pointer hover:shadow-lg transition-shadow group">
+                  <div className="relative aspect-video bg-muted">
+                    {hasValidThumbnail ? (
+                      <Image 
+                        src={assetGroup.active_version.thumbnail_url} 
+                        alt={assetGroup.name} 
+                        fill 
+                        className="object-cover transition-transform group-hover:scale-105" 
+                      />
+                    ) : (
+                      <div className="flex items-center justify-center h-full">
+                        <FileText className="h-12 w-12 text-muted-foreground" />
+                      </div>
+                    )}
+                  </div>
+                <div className="p-3">
+                  <h3 className="font-semibold truncate">{assetGroup.name}</h3>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Category: {assetGroup.category}
+                  </p>
+                  <div className="flex items-center justify-between mt-2">
+                    <Badge variant="secondary" className="text-xs">
+                      v{assetGroup.versions?.length || 1}
+                    </Badge>
+                    <span className="text-xs text-muted-foreground">
+                      {new Date(assetGroup.created_at).toLocaleDateString()}
+                    </span>
+                  </div>
+                </div>
+              </Card>
+              );
+            })}
+          </div>
+        ) : (
+          <Card className="py-12">
+            <CardContent className="text-center">
+              <FileText className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
+              <h3 className="text-lg font-semibold mb-2">No assets yet</h3>
+              <p className="text-muted-foreground mb-4">Add assets to this campaign to evaluate brand alignment.</p>
+              <Button>
+                <PlusCircle className="mr-2 h-4 w-4" />
+                Add First Asset
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+      </div>
+
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-2xl font-bold font-headline">Guidelines ({campaign.guidelines?.length || 0})</h2>
+          <Button>
+            <PlusCircle className="mr-2 h-5 w-5" />
+            Add Guideline
+          </Button>
+        </div>
+
+        {campaign.guidelines && campaign.guidelines.length > 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+            {campaign.guidelines.map((guideline) => (
+              <Card key={guideline.guideline_id} className="hover:shadow-lg transition-shadow">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <ShieldCheck className="h-5 w-5 text-primary" />
+                    {guideline.name}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <p className="text-sm text-muted-foreground line-clamp-2">{guideline.description}</p>
+                  {guideline.applicable_categories && guideline.applicable_categories.length > 0 && (
+                    <div className="flex flex-wrap gap-1 mt-3">
+                      {guideline.applicable_categories.slice(0, 3).map((category) => (
+                        <Badge key={category} variant="secondary" className="text-xs">
+                          {category}
+                        </Badge>
+                      ))}
+                      {guideline.applicable_categories.length > 3 && (
+                        <Badge variant="secondary" className="text-xs">
+                          +{guideline.applicable_categories.length - 3}
+                        </Badge>
+                      )}
+                    </div>
+                  )}
+                  {guideline.criteria && (
+                    <p className="text-xs text-muted-foreground mt-3">
+                      {guideline.criteria.length} evaluation criteria
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        ) : (
+          <Card className="py-12">
+            <CardContent className="text-center">
+              <ShieldCheck className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
+              <h3 className="text-lg font-semibold mb-2">No guidelines yet</h3>
+              <p className="text-muted-foreground mb-4">Add brand guidelines to evaluate assets against.</p>
+              <Button>
+                <PlusCircle className="mr-2 h-4 w-4" />
+                Add First Guideline
+              </Button>
+            </CardContent>
+          </Card>
         )}
       </div>
     </div>
