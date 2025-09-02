@@ -216,10 +216,50 @@ The API follows RESTful conventions.
 
 * POST /v1/assets/generate: Creates a new AssetGroup and its first AssetVersion.
   * **Body**: { "name": "...", "category": "...", "prompt": "..." }
+* POST /v1/assets/upload: Uploads a file to create a new AssetGroup and AssetVersion.
+  * **Form Data**: file, name, category
 * POST /v1/assets/groups/{asset\_group\_id}/versions: Creates a new AssetVersion for an existing asset (the "Edit" flow).
   * **Body**: { "source\_prompt": "...", "source\_version\_id": "asset\_ver\_..." }
 * GET /v1/assets/groups: Lists all AssetGroups with their active versions.
 * GET /v1/assets/groups/{asset\_group\_id}/versions: Lists all AssetVersions for a given group.
+
+### **Video Generation**
+
+* POST /v1/video/generate: Generates a new video using Google Veo 3.0.
+  * **Body**: 
+    ```json
+    {
+      "prompt": "Description of the video",
+      "negative_prompt": "What to avoid (optional)",
+      "aspect_ratio": "16:9", // Options: "16:9", "9:16", "1:1", "4:3"
+      "resolution": "1080p", // Options: "720p", "1080p"
+      "duration_seconds": 8, // Currently fixed at 8 seconds
+      "include_audio": false,
+      "output_format": "MP4", // Options: "MP4", "WEBM"
+      "start_frame": "base64_encoded_image (optional)",
+      "end_frame": "base64_encoded_image (optional)",
+      "guideline_ids": ["guide_id_1", "guide_id_2"] // Optional
+    }
+    ```
+  * **Response**: Returns operation ID for polling and video metadata
+  * **Features**:
+    - Text-to-video generation
+    - Image-to-video with start/end frame conditioning
+    - Uses Gemini 2.5 Pro for end frame analysis when both frames provided
+    - Automatic prompt enhancement based on frame images
+
+* POST /v1/video/edit: Edits an existing video (placeholder for future implementation).
+  * **Body**: { "source_video": "base64_encoded_video", "instruction": "Edit instructions" }
+
+* GET /v1/video/status/{operation_id}: Checks video generation status.
+  * **Response**: Returns operation status and video URIs when complete
+  * **Polling**: Frontend polls this endpoint until video is ready
+
+* GET /v1/video/stream/{video_path}: Streams video from Google Cloud Storage.
+  * Acts as a proxy to serve videos without requiring public GCS access
+  * Returns video with appropriate headers for browser playback
+
+* GET /v1/video/health: Health check for video service.
 
 ### **Guideline Management**
 
@@ -239,7 +279,72 @@ The API follows RESTful conventions.
 
 ---
 
-## **4\. Key Architectural Flows**
+## **4\. Video Service Architecture**
+
+### **Overview**
+
+The video service leverages Google's Veo 3.0 API for video generation and Gemini 2.5 Pro for intelligent frame analysis. It supports both text-to-video and image-to-video generation with advanced conditioning capabilities.
+
+### **Key Components**
+
+#### **VideoService (backend/video/service.py)**
+- **Configuration**: Uses VideoServiceConfig with model, safety, and storage settings
+- **API Clients**: Initializes Google GenAI client for both Veo and Gemini models
+- **Generation Methods**:
+  - `generate()`: Main entry point that routes to text or image-to-video generation
+  - `_generate_text_to_video()`: Creates videos from text prompts only
+  - `_generate_image_to_video()`: Creates videos using frame images as conditioning
+  - `check_video_operation_status()`: Polls Veo API for generation status
+
+#### **Frame Processing**
+- **Start Frame**: Used as primary conditioning image for video generation
+- **End Frame**: Analyzed by Gemini to extract visual details and enhance prompts
+- **Gemini Integration**: 
+  - Analyzes end frame to understand desired final state
+  - Generates detailed descriptions of visual elements
+  - Enhances prompts with transition instructions
+
+#### **Storage Integration**
+- Videos stored in Google Cloud Storage (GCS)
+- Automatic thumbnail generation
+- Signed URLs for secure access
+- Proxy endpoint for streaming without public GCS access
+
+### **Video Generation Flow**
+
+1. **Request Processing**:
+   - Parse incoming request with prompt and optional frame images
+   - Decode base64 frame data if provided
+   - Map aspect ratios and resolutions to Veo-supported formats
+
+2. **Frame Analysis** (if end frame provided):
+   - Send end frame to Gemini for analysis
+   - Extract colors, objects, composition, lighting
+   - Generate transition instructions
+
+3. **Prompt Enhancement**:
+   - Combine user prompt with frame analysis
+   - Add negative prompts if specified
+   - Include brand guideline context if provided
+
+4. **Video Generation**:
+   - Submit to Veo 3.0 with conditioning image
+   - Receive operation ID for tracking
+   - Store in active operations map
+
+5. **Status Polling**:
+   - Frontend polls status endpoint
+   - Check operation completion
+   - Return video URIs when ready
+
+6. **Delivery**:
+   - Generate signed URLs for video access
+   - Provide proxy streaming endpoint
+   - Return metadata for frontend display
+
+---
+
+## **5\. Key Architectural Flows**
 
 ### **Flow 1: New Campaign Evaluation**
 
@@ -266,6 +371,59 @@ The API follows RESTful conventions.
 6. **Re-evaluation**: The user can now re-run the campaign evaluation to get an updated report.
 
 
+
+## **6\. Frontend Pages**
+
+### **Generate Page (/dashboard/generate)**
+
+The Generate page is the central hub for creating AI-powered content including images and videos.
+
+#### **Features:**
+
+* **Content Type Selection**: Toggle between Image and Video generation modes
+* **Prompt Input**: Text area for describing the desired content
+* **Image Upload for Conditioning**: 
+  - For images: Upload reference images for style guidance
+  - For videos: Upload start frame and/or end frame images for image-to-video generation
+* **Configuration Options**:
+  - **Image Mode**: 
+    - Resolution: 1024x1024, 2048x2048
+    - Aspect ratio controlled by resolution
+  - **Video Mode**:
+    - Resolution: 720p (HD), 1080p (Full HD)  
+    - Duration: 8 seconds (currently fixed due to API limitations)
+    - Aspect ratio: Automatically determined by frame images or defaults to 16:9
+* **Live Preview**: Real-time display of generated content
+* **Refinement Features**:
+  - **Image Refinement**: Input box appears after generation to refine with additional prompts
+  - **Video Refinement**: Similar refinement box for videos to regenerate with modifications
+  - Press Enter or click the wand button to apply refinements
+* **Action Buttons**:
+  - Generate: Creates new content based on inputs
+  - Start Over: Clears current generation and inputs
+  - Add to Assets: Saves generated content to the assets library (video only)
+
+#### **Technical Implementation:**
+
+* **State Management**: React hooks manage generation state, polling status, and refinement prompts
+* **API Integration**: 
+  - Images use direct API calls with immediate response
+  - Videos use asynchronous generation with polling mechanism
+* **Frame Processing**: Base64 encoding/decoding for image uploads
+* **Video Playback**: Uses proxy URLs through backend for secure GCS streaming
+* **Error Handling**: Comprehensive error logging for video playback issues
+
+### **Assets Page (/dashboard/assets)**
+
+Displays all generated and uploaded assets in a grid view with filtering capabilities.
+
+### **Campaigns Page (/dashboard/campaigns)**
+
+Manages marketing campaigns and associates assets with brand guidelines for evaluation.
+
+### **Guidelines Page (/dashboard/guidelines)**
+
+Upload and manage brand guidelines that are used for asset alignment scoring.
 
 ## Getting Started
 To contribute to the project, use GCP project ID `brand-aligner-2` (in vdantas@ Argolis org - you will need a user).
