@@ -7,7 +7,7 @@ from google.genai import types
 from pydantic import BaseModel
 
 from backend.core.config import settings
-from backend.core.models import Category, Guideline
+from backend.core.models import Category, Criterion, Guideline
 from backend.core.storage import firestore_db
 
 logger = logging.getLogger(__name__)
@@ -155,7 +155,7 @@ async def create_guideline(request: GuidelineCreateRequest) -> Guideline:
     logger.info("Sending document to Gemini for extraction...")
     response = await client.aio.models.generate_content(
       model="gemini-2.5-flash",
-      contents=contents, # type: ignore
+      contents=contents,  # type: ignore
       config={
         "response_mime_type": "application/json",
         "response_schema": Guideline,
@@ -184,6 +184,49 @@ async def create_guideline(request: GuidelineCreateRequest) -> Guideline:
   await guideline_ref.set(guideline.model_dump(mode="json"))
   logger.info(f"Successfully created guideline: {guideline.guideline_id}")
   return guideline
+
+
+@router.get(
+  "/{guideline_id}/criteria",
+  status_code=status.HTTP_200_OK,
+  response_model=list[Criterion],
+)
+async def get_guideline_criteria(guideline_id: str) -> list[Criterion]:
+  """
+  Retrieves all criteria for a specific guideline.
+
+  Args:
+      guideline_id (str): The ID of the guideline to retrieve criteria from.
+
+  Returns:
+      A list of `Criterion` model instances for the given guideline.
+
+  Raises:
+      HTTPException: If the guideline is not found or if there's an error
+                     processing the data.
+  """
+  logger.info(f"Fetching criteria for guideline ID: {guideline_id}")
+  doc_ref = firestore_db.collection("guidelines").document(guideline_id)
+  doc = await doc_ref.get()
+
+  if not doc.exists:
+    logger.warning(f"Guideline with ID '{guideline_id}' not found.")
+    raise HTTPException(
+      status_code=status.HTTP_404_NOT_FOUND, detail="Guideline not found"
+    )
+
+  try:
+    guideline = Guideline.model_validate(doc.to_dict())
+    logger.info(
+      f"Found {len(guideline.criteria)} criteria for guideline '{guideline_id}'."
+    )
+    return guideline.criteria
+  except Exception as e:
+    logger.error(f"Error validating guideline data for ID '{guideline_id}': {e}")
+    raise HTTPException(
+      status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+      detail="Error processing guideline data.",
+    ) from e
 
 
 @router.put(
