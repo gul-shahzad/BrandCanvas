@@ -104,6 +104,10 @@ class CampaignUpdateRequest(BaseModel):
   guidelines: list[Guideline] | None = None
 
 
+class CampaignStatusUpdateRequest(BaseModel):
+  campaign_status: CampaignStatus
+
+
 class CriterionRubric(BaseModel):
   """A record for storing a question, its choices, the ground truth answer, and justification."""
 

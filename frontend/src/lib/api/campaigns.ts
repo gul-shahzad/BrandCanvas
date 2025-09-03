@@ -2,7 +2,7 @@
  * Campaigns API client for interacting with the backend campaigns service
  */
 
-import { Campaign, CampaignCreateRequest, CampaignUpdateRequest, Report, AssetGroup, Guideline } from '../types';
+import { Campaign, CampaignCreateRequest, CampaignUpdateRequest, CampaignStatusUpdateRequest, CampaignStatus, Report } from '../types';
 import { AuthenticatedAPIClient } from './client';
 
 export class CampaignsAPIClient extends AuthenticatedAPIClient {
@@ -120,19 +120,27 @@ export class CampaignsAPIClient extends AuthenticatedAPIClient {
   }
 
   /**
-   * Submit campaign for approval
+   * Update campaign status (RESTful endpoint)
    */
-  async submitCampaign(campaignId: string): Promise<Campaign> {
-    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/campaigns/${campaignId}/submit`, {
-      method: 'POST',
+  async updateCampaignStatus(campaignId: string, status: CampaignStatus): Promise<Campaign> {
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/campaigns/${campaignId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ campaign_status: status }),
     });
 
     if (!response.ok) {
       const error = await response.json();
-      throw new Error(error.detail || 'Failed to submit campaign');
+      throw new Error(error.detail || 'Failed to update campaign status');
     }
 
     return response.json();
+  }
+
+  /**
+   * Submit campaign for approval (convenience method)
+   */
+  async submitCampaign(campaignId: string): Promise<Campaign> {
+    return this.updateCampaignStatus(campaignId, CampaignStatus.PENDING_APPROVAL);
   }
 
   /**
@@ -163,6 +171,13 @@ export class CampaignsAPIClient extends AuthenticatedAPIClient {
       const error = await response.json();
       throw new Error(error.detail || 'Failed to delete campaign');
     }
+  }
+
+  /**
+   * Unpublish a campaign (set back to DRAFT status) - convenience method
+   */
+  async unpublishCampaign(campaignId: string): Promise<Campaign> {
+    return this.updateCampaignStatus(campaignId, CampaignStatus.DRAFT);
   }
 }
 

@@ -75,6 +75,7 @@ export default function CampaignDetailPage() {
   const [isAddingAssets, setIsAddingAssets] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isUnpublishing, setIsUnpublishing] = useState(false);
 
   useEffect(() => {
     if (campaignId) {
@@ -199,6 +200,29 @@ export default function CampaignDetailPage() {
     }
   };
 
+  const handleUnpublish = async () => {
+    if (!campaign) return;
+    
+    setIsUnpublishing(true);
+    try {
+      const updated = await campaignsAPI.unpublishCampaign(campaign.campaign_id);
+      setCampaign(updated);
+      toast({ 
+        title: 'Success', 
+        description: 'Campaign unpublished and set back to draft' 
+      });
+    } catch (error) {
+      console.error('Failed to unpublish campaign:', error);
+      toast({ 
+        variant: 'destructive', 
+        title: 'Error', 
+        description: 'Failed to unpublish campaign' 
+      });
+    } finally {
+      setIsUnpublishing(false);
+    }
+  };
+
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
@@ -266,6 +290,16 @@ export default function CampaignDetailPage() {
             <Edit className="mr-2 h-4 w-4" />
             Edit Campaign
           </Button>
+          {(campaign.campaign_status === CampaignStatus.PENDING_APPROVAL || 
+            campaign.campaign_status === CampaignStatus.APPROVED) && (
+            <Button 
+              variant="outline"
+              onClick={handleUnpublish}
+              disabled={isUnpublishing}
+            >
+              {isUnpublishing ? 'Unpublishing...' : 'Unpublish to Draft'}
+            </Button>
+          )}
           {campaign.campaign_status === CampaignStatus.DRAFT && (
             <>
               <Button 

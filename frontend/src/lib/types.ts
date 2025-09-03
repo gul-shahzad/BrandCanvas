@@ -105,6 +105,10 @@ export type CampaignUpdateRequest = {
   guidelines?: Guideline[];
 };
 
+export type CampaignStatusUpdateRequest = {
+  campaign_status: CampaignStatus;
+};
+
 export type CriterionRubric = {
   criterion_id: string;
   question: string;
