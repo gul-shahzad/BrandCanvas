@@ -135,22 +135,21 @@ async def save_asset_group(asset_group: AssetGroup):
   logger.info(f"Saved asset group metadata to Firestore: {group_to_save.id}")
 
 
-
 async def delete_asset_group(asset_group_id: str):
-    """
-    Deletes an AssetGroup from Firestore and all its associated files from GCS.
-    """
-    # First, delete the Firestore document
-    doc_ref = firestore_db.collection(ASSET_GROUPS_COLLECTION).document(asset_group_id)
-    await doc_ref.delete()
-    logger.info(f"Deleted asset group {asset_group_id} from Firestore.")
+  """
+  Deletes an AssetGroup from Firestore and all its associated files from GCS.
+  """
+  # First, delete the Firestore document
+  doc_ref = firestore_db.collection(ASSET_GROUPS_COLLECTION).document(asset_group_id)
+  await doc_ref.delete()
+  logger.info(f"Deleted asset group {asset_group_id} from Firestore.")
 
-    # Then, delete all associated files in GCS
-    prefix = f"assets/{asset_group_id}/"
-    blobs = storage_client.list_blobs(bucket.name, prefix=prefix)
-    for blob in blobs:
-        blob.delete()
-        logger.info(f"Deleted GCS blob: {blob.name}")
+  # Then, delete all associated files in GCS
+  prefix = f"assets/{asset_group_id}/"
+  blobs = storage_client.list_blobs(bucket.name, prefix=prefix)
+  for blob in blobs:
+    blob.delete()
+    logger.info(f"Deleted GCS blob: {blob.name}")
 
 
 def create_asset_version_in_gcs(
@@ -193,29 +192,28 @@ def create_asset_version_in_gcs(
   return new_version
 
 
-
 def create_asset_version_from_gcs_path(
-    asset_group_id: str, source_prompt: str, gcs_path: str
+  asset_group_id: str, source_prompt: str, gcs_path: str
 ) -> AssetVersion:
-    """
-    Creates a new AssetVersion model from an existing GCS path without uploading.
-    """
-    version_id = f"asset_ver_{uuid.uuid4().hex[:10]}"
+  """
+  Creates a new AssetVersion model from an existing GCS path without uploading.
+  """
+  version_id = f"asset_ver_{uuid.uuid4().hex[:10]}"
 
-    # Generate signed URLs for immediate use
-    signed_url = _get_signed_url(gcs_path)
+  # Generate signed URLs for immediate use
+  signed_url = _get_signed_url(gcs_path)
 
-    # Create the AssetVersion model
-    new_version = AssetVersion(
-        id=version_id,
-        source_prompt=source_prompt,
-        gcs_path=gcs_path,
-        url=signed_url,
-        thumbnail_url=signed_url,  # For video, thumbnail can be the same or a generated one
-    )
+  # Create the AssetVersion model
+  new_version = AssetVersion(
+    id=version_id,
+    source_prompt=source_prompt,
+    gcs_path=gcs_path,
+    url=signed_url,
+    thumbnail_url=signed_url,  # For video, thumbnail can be the same or a generated one
+  )
 
-    logger.info(f"Created new asset version from GCS path: {gcs_path}")
-    return new_version
+  logger.info(f"Created new asset version from GCS path: {gcs_path}")
+  return new_version
 
 
 def create_asset_version_from_upload(

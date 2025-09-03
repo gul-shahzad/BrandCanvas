@@ -161,6 +161,7 @@ class ImageService:
     parts = []
 
     if request.images:
+      logger.debug("ImageGenerationRequest contains image")
       for idx, image_b64 in enumerate(request.images):
         mime_type = (
           request.image_mime_types[idx]
@@ -170,9 +171,10 @@ class ImageService:
         image_data = base64.b64decode(image_b64)
         parts.append(types.Part.from_bytes(data=image_data, mime_type=mime_type))
 
-      parts.append(types.Part.from_text(text=request.prompt))
+    parts.append(types.Part.from_text(text=request.prompt))
 
     if request.negative_prompt:
+      logger.debug("ImageGenerationRequest contains negative prompt")
       parts.append(
         types.Part.from_text(
           text=f"{ImageGenerationPrompts.NEGATIVE_PROMPT_PREFIX}{request.negative_prompt}"
