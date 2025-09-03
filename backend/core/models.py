@@ -48,6 +48,7 @@ class AssetGroup(BaseModel):
   category: str
   active_version: AssetVersion
   versions: list[AssetVersion] = []
+  campaign_id: str | None = Field(default=None, description="ID of the campaign this asset is assigned to")
   created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
   last_updated: datetime = Field(default_factory=lambda: datetime.now(UTC))
 

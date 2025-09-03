@@ -16,6 +16,7 @@ export type AssetGroup = {
   category: string;
   active_version: AssetVersion;
   versions: AssetVersion[];
+  campaign_id?: string | null; // ID of the campaign this asset is assigned to
   created_at: string; // ISO 8601 date string
 };
 

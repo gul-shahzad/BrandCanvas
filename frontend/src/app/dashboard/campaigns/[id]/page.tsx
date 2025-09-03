@@ -21,10 +21,14 @@ import {
   XCircle,
   Edit,
   Play,
-  Send
+  Send,
+  Trash2
 } from 'lucide-react';
 import Link from 'next/link';
 import { useToast } from '@/hooks/use-toast';
+import { AssetSelectorModal } from '@/components/AssetSelectorModal';
+import { DeleteCampaignDialog } from '@/components/DeleteCampaignDialog';
+import { useRouter } from 'next/navigation';
 
 const getStatusIcon = (status: CampaignStatus) => {
   switch (status) {
@@ -60,12 +64,17 @@ export default function CampaignDetailPage() {
   const params = useParams();
   const campaignId = params.id as string;
   const { toast } = useToast();
+  const router = useRouter();
 
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isEvaluating, setIsEvaluating] = useState(false);
+  const [isAssetModalOpen, setIsAssetModalOpen] = useState(false);
+  const [isAddingAssets, setIsAddingAssets] = useState(false);
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
     if (campaignId) {
@@ -138,6 +147,58 @@ export default function CampaignDetailPage() {
     }
   };
 
+  const handleAddAssets = async (selectedAssets: AssetGroup[]) => {
+    if (!campaign) return;
+    
+    setIsAddingAssets(true);
+    try {
+      // Combine existing assets with new ones
+      const updatedAssets = [...(campaign.assets || []), ...selectedAssets];
+      
+      const updated = await campaignsAPI.updateCampaign(campaign.campaign_id, {
+        assets: updatedAssets,
+      });
+      
+      setCampaign(updated);
+      toast({ 
+        title: 'Success', 
+        description: `Added ${selectedAssets.length} asset${selectedAssets.length !== 1 ? 's' : ''} to campaign` 
+      });
+    } catch (error) {
+      console.error('Failed to add assets:', error);
+      toast({ 
+        variant: 'destructive', 
+        title: 'Error', 
+        description: 'Failed to add assets to campaign' 
+      });
+    } finally {
+      setIsAddingAssets(false);
+    }
+  };
+
+  const handleDeleteCampaign = async () => {
+    if (!campaign) return;
+    
+    setIsDeleting(true);
+    try {
+      await campaignsAPI.deleteCampaign(campaign.campaign_id);
+      toast({ 
+        title: 'Success', 
+        description: 'Campaign deleted successfully' 
+      });
+      // Redirect to campaigns list
+      router.push('/dashboard/campaigns');
+    } catch (error) {
+      console.error('Failed to delete campaign:', error);
+      toast({ 
+        variant: 'destructive', 
+        title: 'Error', 
+        description: 'Failed to delete campaign' 
+      });
+      setIsDeleting(false);
+    }
+  };
+
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
@@ -193,6 +254,14 @@ export default function CampaignDetailPage() {
           </div>
         </div>
         <div className="flex gap-2">
+          <Button 
+            variant="destructive" 
+            size="icon"
+            onClick={() => setIsDeleteDialogOpen(true)}
+            disabled={isDeleting}
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
           <Button variant="outline">
             <Edit className="mr-2 h-4 w-4" />
             Edit Campaign
@@ -266,7 +335,11 @@ export default function CampaignDetailPage() {
                   <span className="text-sm text-muted-foreground">Total Assets</span>
                 </div>
               </div>
-              <Button size="sm">
+              <Button 
+                size="sm"
+                onClick={() => setIsAssetModalOpen(true)}
+                disabled={isAddingAssets}
+              >
                 <PlusCircle className="mr-1 h-4 w-4" />
                 Add
               </Button>
@@ -310,7 +383,10 @@ export default function CampaignDetailPage() {
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-2xl font-bold font-headline">Assets ({campaign.assets?.length || 0})</h2>
-          <Button>
+          <Button 
+            onClick={() => setIsAssetModalOpen(true)}
+            disabled={isAddingAssets}
+          >
             <PlusCircle className="mr-2 h-5 w-5" />
             Add Asset
           </Button>
@@ -324,16 +400,32 @@ export default function CampaignDetailPage() {
                 !assetGroup.active_version.thumbnail_url.includes('example.com') &&
                 !assetGroup.active_version.thumbnail_url.includes('placeholder');
               
+              const isVideo = 
+                assetGroup.active_version?.gcs_path?.endsWith('.mp4') || 
+                assetGroup.active_version?.gcs_path?.endsWith('.webm') ||
+                assetGroup.active_version?.gcs_path?.endsWith('.mov') ||
+                assetGroup.active_version?.gcs_path?.endsWith('.avi');
+              
               return (
                 <Card key={assetGroup.id} className="overflow-hidden cursor-pointer hover:shadow-lg transition-shadow group">
                   <div className="relative aspect-video bg-muted">
                     {hasValidThumbnail ? (
-                      <Image 
-                        src={assetGroup.active_version.thumbnail_url} 
-                        alt={assetGroup.name} 
-                        fill 
-                        className="object-cover transition-transform group-hover:scale-105" 
-                      />
+                      isVideo ? (
+                        <video
+                          src={assetGroup.active_version.thumbnail_url}
+                          muted
+                          loop
+                          playsInline
+                          className="w-full h-full object-cover transition-transform group-hover:scale-105"
+                        />
+                      ) : (
+                        <Image 
+                          src={assetGroup.active_version.thumbnail_url} 
+                          alt={assetGroup.name} 
+                          fill 
+                          className="object-cover transition-transform group-hover:scale-105" 
+                        />
+                      )
                     ) : (
                       <div className="flex items-center justify-center h-full">
                         <FileText className="h-12 w-12 text-muted-foreground" />
@@ -364,7 +456,10 @@ export default function CampaignDetailPage() {
               <FileText className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
               <h3 className="text-lg font-semibold mb-2">No assets yet</h3>
               <p className="text-muted-foreground mb-4">Add assets to this campaign to evaluate brand alignment.</p>
-              <Button>
+              <Button 
+                onClick={() => setIsAssetModalOpen(true)}
+                disabled={isAddingAssets}
+              >
                 <PlusCircle className="mr-2 h-4 w-4" />
                 Add First Asset
               </Button>
@@ -431,6 +526,24 @@ export default function CampaignDetailPage() {
           </Card>
         )}
       </div>
+
+      {/* Asset Selector Modal */}
+      <AssetSelectorModal
+        isOpen={isAssetModalOpen}
+        onClose={() => setIsAssetModalOpen(false)}
+        onSelectAssets={handleAddAssets}
+        existingAssetIds={campaign?.assets?.map(a => a.id) || []}
+        campaignId={campaignId}
+      />
+
+      {/* Delete Campaign Dialog */}
+      <DeleteCampaignDialog
+        isOpen={isDeleteDialogOpen}
+        onClose={() => setIsDeleteDialogOpen(false)}
+        onConfirm={handleDeleteCampaign}
+        campaignName={campaign?.name || ''}
+        isDeleting={isDeleting}
+      />
     </div>
   );
 }

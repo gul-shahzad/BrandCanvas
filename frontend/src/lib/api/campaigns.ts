@@ -150,6 +150,20 @@ export class CampaignsAPIClient extends AuthenticatedAPIClient {
 
     return response.json();
   }
+
+  /**
+   * Delete a campaign
+   */
+  async deleteCampaign(campaignId: string): Promise<void> {
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/campaigns/${campaignId}`, {
+      method: 'DELETE',
+    });
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.detail || 'Failed to delete campaign');
+    }
+  }
 }
 
 // Export a default instance
