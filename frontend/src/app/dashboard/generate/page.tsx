@@ -49,8 +49,8 @@ const placeholderGuidelines: Guideline[] = [
   {guideline_id: '2', name: 'Social Media Kit', applicable_categories: ['social', 'linkedin', 'tiktok'], description: 'Guidelines for social media platforms. For TikTok videos, use upbeat music and fast cuts. For LinkedIn, maintain a professional tone.', file_uri: ''},
 ];
 
-export function GeneratePage() {
-    const [generationType, setGenerationType] = useState('image');
+export default function GeneratePage() {
+  const [generationType, setGenerationType] = useState<'image' | 'video'>('image');
     const [prompt, setPrompt] = useState('');
     const [aspectRatio, setAspectRatio] = useState('16:9');
     const [videoDuration, setVideoDuration] = useState(8);
@@ -278,7 +278,7 @@ export function GeneratePage() {
                     </div>
                     <Card>
                         <CardHeader>
-                            <Tabs value={generationType} onValueChange={setGenerationType} className="w-full">
+                            <Tabs value={generationType} onValueChange={(value) => setGenerationType(value as 'image' | 'video')} className="w-full">
                                 <TabsList className="grid w-full grid-cols-2">
                                     <TabsTrigger value="image"><Palette className="mr-2 h-4 w-4"/>Image</TabsTrigger>
                                     <TabsTrigger value="video"><Video className="mr-2 h-4 w-4"/>Video</TabsTrigger>
