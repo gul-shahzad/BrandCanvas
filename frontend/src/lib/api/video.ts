@@ -40,7 +40,7 @@ export class VideoAPIClient extends AuthenticatedAPIClient {
    * Generate a new video from text prompt and optional images
    */
   async generateVideo(request: VideoGenerationRequest): Promise<VideoGenerationResponse> {
-    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/video/generate`, {
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/videos`, {
       method: 'POST',
       body: JSON.stringify({
         prompt: request.prompt,
@@ -75,7 +75,7 @@ export class VideoAPIClient extends AuthenticatedAPIClient {
    * Edit an existing video based on instructions
    */
   async editVideo(request: VideoEditRequest): Promise<VideoGenerationResponse> {
-    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/video/edit`, {
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/videos/edits`, {
       method: 'POST',
       body: JSON.stringify({
         source_video: request.sourceVideo,
@@ -109,7 +109,7 @@ export class VideoAPIClient extends AuthenticatedAPIClient {
     videoUris?: string[];
     metadata?: Record<string, any>;
   }> {
-    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/video/status/${encodeURIComponent(operationId)}`, {
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/videos/operations/${encodeURIComponent(operationId)}`, {
       method: 'GET',
     });
 
@@ -136,7 +136,7 @@ export class VideoAPIClient extends AuthenticatedAPIClient {
     veoModel: string;
     geminiModel: string;
   }> {
-    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/video/health`);
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/videos/health`);
     
     if (!response.ok) {
       throw new Error('Video service is not healthy');

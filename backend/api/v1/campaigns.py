@@ -3,8 +3,9 @@ import uuid
 from datetime import UTC, datetime
 from functools import lru_cache
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, status, Depends
 
+from backend.core.auth import get_current_user
 from backend.core.config import settings
 from backend.core.models import (
   Campaign,
@@ -36,7 +37,9 @@ reports_router = APIRouter(
   status_code=status.HTTP_200_OK,
   response_model=list[Campaign],
 )
-async def list_campaigns() -> list[Campaign]:
+async def list_campaigns(
+  current_user: dict = Depends(get_current_user),
+) -> list[Campaign]:
   """Lists all campaigns."""
   logger.info("Listing all campaigns")
   campaigns = []
@@ -50,7 +53,9 @@ async def list_campaigns() -> list[Campaign]:
   status_code=status.HTTP_200_OK,
   response_model=Campaign,
 )
-async def get_campaign(campaign_id: str) -> Campaign:
+async def get_campaign(
+  campaign_id: str, current_user: dict = Depends(get_current_user)
+) -> Campaign:
   """Retrieves a single campaign by ID."""
   logger.info(f"Retrieving campaign {campaign_id}")
   doc_ref = firestore_db.collection("campaigns").document(campaign_id)
@@ -69,7 +74,9 @@ async def get_campaign(campaign_id: str) -> Campaign:
   status_code=status.HTTP_201_CREATED,
   response_model=Campaign,
 )
-async def create_campaign(campaign_create: CampaignCreateRequest) -> Campaign:
+async def create_campaign(
+  campaign_create: CampaignCreateRequest, current_user: dict = Depends(get_current_user)
+) -> Campaign:
   """Creates a new campaign in DRAFT status."""
   logger.info(f"Creating new campaign with name: {campaign_create.name}")
   campaign_id = str(uuid.uuid4())
@@ -100,7 +107,9 @@ async def create_campaign(campaign_create: CampaignCreateRequest) -> Campaign:
   response_model=Campaign,
 )
 async def update_campaign(
-  campaign_id: str, campaign_update: CampaignUpdateRequest
+  campaign_id: str,
+  campaign_update: CampaignUpdateRequest,
+  current_user: dict = Depends(get_current_user),
 ) -> Campaign:
   """Updates a campaign (e.g., add/remove assets)."""
   logger.info(f"Updating campaign {campaign_id}")
@@ -125,7 +134,9 @@ async def update_campaign(
   status_code=status.HTTP_202_ACCEPTED,
   response_model=Report,
 )
-async def evaluate_campaign(campaign_id: str) -> Report:
+async def evaluate_campaign(
+  campaign_id: str, current_user: dict = Depends(get_current_user)
+) -> Report:
   """Runs a brand alignment evaluation on a set of assets against a set of guidelines."""
   logger.info(f"Triggering evaluation for campaign {campaign_id}")
   doc_ref = firestore_db.collection("campaigns").document(campaign_id)
@@ -151,7 +162,9 @@ async def evaluate_campaign(campaign_id: str) -> Report:
   status_code=status.HTTP_200_OK,
   response_model=Report,
 )
-async def get_report(report_id: str) -> Report:
+async def get_report(
+  report_id: str, current_user: dict = Depends(get_current_user)
+) -> Report:
   """Retrieves the evaluation report."""
   logger.info(f"Retrieving report {report_id}")
   doc_ref = firestore_db.collection("reports").document(report_id)
@@ -170,7 +183,9 @@ async def get_report(report_id: str) -> Report:
   status_code=status.HTTP_200_OK,
   response_model=Campaign,
 )
-async def submit_campaign(campaign_id: str) -> Campaign:
+async def submit_campaign(
+  campaign_id: str, current_user: dict = Depends(get_current_user)
+) -> Campaign:
   """Submits a campaign for approval. Changes status to PENDING_APPROVAL."""
   logger.info(f"Submitting campaign {campaign_id} for approval")
   doc_ref = firestore_db.collection("campaigns").document(campaign_id)

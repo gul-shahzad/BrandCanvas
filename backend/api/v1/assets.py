@@ -1,10 +1,11 @@
 import logging
 import uuid
-from fastapi import APIRouter, HTTPException, status, File, UploadFile, Form
+from fastapi import APIRouter, HTTPException, status, File, UploadFile, Form, Depends
 from pydantic import BaseModel
 
 from backend.core.models import AssetGroup, AssetVersion
 from backend.core import storage
+from backend.core.auth import get_current_user
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +26,7 @@ async def upload_asset(
   file: UploadFile = File(...),
   name: str = Form(...),
   category: str = Form(...),
+  current_user: dict = Depends(get_current_user),
 ):
   """
   Uploads a new asset and creates its corresponding AssetGroup.
@@ -65,7 +67,9 @@ class CreateAssetFromGCSRequest(BaseModel):
 @router.post(
   "/from-gcs", response_model=AssetGroup, status_code=status.HTTP_201_CREATED
 )
-async def create_asset_from_gcs(request: CreateAssetFromGCSRequest):
+async def create_asset_from_gcs(
+  request: CreateAssetFromGCSRequest, current_user: dict = Depends(get_current_user)
+):
   """
   Creates a new AssetGroup from a file already in Google Cloud Storage.
   """
@@ -94,7 +98,7 @@ async def create_asset_from_gcs(request: CreateAssetFromGCSRequest):
 
 
 @router.get("/", response_model=list[AssetGroup])
-async def list_asset_groups():
+async def list_asset_groups(current_user: dict = Depends(get_current_user)):
   """
   Lists all AssetGroups with their active versions from Firestore.
   """
@@ -102,7 +106,11 @@ async def list_asset_groups():
 
 
 @router.put("/{asset_group_id}", response_model=AssetGroup)
-async def update_asset_group(asset_group_id: str, request: UpdateAssetGroupRequest):
+async def update_asset_group(
+  asset_group_id: str,
+  request: UpdateAssetGroupRequest,
+  current_user: dict = Depends(get_current_user),
+):
   """
   Updates an AssetGroup's mutable fields.
   """
@@ -119,7 +127,9 @@ async def update_asset_group(asset_group_id: str, request: UpdateAssetGroupReque
 
 
 @router.delete("/{asset_group_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_asset_group(asset_group_id: str):
+async def delete_asset_group(
+  asset_group_id: str, current_user: dict = Depends(get_current_user)
+):
   """
   Deletes an asset group and all its associated files.
   """

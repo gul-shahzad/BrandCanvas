@@ -211,8 +211,55 @@ export default function GeneratePage() {
         };
 
         const result = await generationAPI.generateImage(request);
+        console.log('Image generation result:', result);
+        
         if (result.images && result.images.length > 0) {
-          setGeneratedImage(result.images[0]);
+          const imageObj = result.images[0];
+          console.log('First image object:', imageObj);
+          
+          let imageDataStr: string;
+          
+          // Handle different possible formats from backend
+          if (typeof imageObj === 'string') {
+            // Already a string (base64)
+            imageDataStr = imageObj;
+          } else if (imageObj && typeof imageObj === 'object') {
+            // It's an object - likely the serialized Image from google.genai.types
+            // Check for various possible property names
+            if (imageObj.imageBytes) {
+              imageDataStr = imageObj.imageBytes;
+            } else if (imageObj.image_bytes) {
+              imageDataStr = imageObj.image_bytes;
+            } else if (imageObj.data) {
+              imageDataStr = imageObj.data;
+            } else if (imageObj.base64) {
+              imageDataStr = imageObj.base64;
+            } else {
+              console.error('Unknown image object structure:', imageObj);
+              throw new Error('Unexpected image format from server');
+            }
+          } else {
+            console.error('Invalid image data type:', typeof imageObj, imageObj);
+            throw new Error('Invalid image data received');
+          }
+          
+          // Convert to data URL if needed
+          if (imageDataStr && !imageDataStr.startsWith('data:')) {
+            // The imageBytes field contains base64-encoded image data
+            const mimeType = imageObj.mimeType || imageObj.mime_type || request.output_format || 'image/png';
+            
+            // Clean up the base64 string if needed (remove any whitespace/newlines)
+            const cleanBase64 = imageDataStr.replace(/[\s\n\r]/g, '');
+            
+            const dataUrl = `data:${mimeType};base64,${cleanBase64}`;
+            console.log('Setting data URL with mime type:', mimeType);
+            console.log('Data URL length:', dataUrl.length);
+            console.log('First 100 chars of data URL:', dataUrl.substring(0, 100));
+            
+            setGeneratedImage(dataUrl);
+          } else {
+            setGeneratedImage(imageDataStr);
+          }
         }
       } else {
         setIsPolling(true);
@@ -668,7 +715,7 @@ export default function GeneratePage() {
                     className="font-semibold">{isPolling ? 'Processing video, this may take a minute...' : 'Generating your masterpiece...'}</p>
                 </div>
               )}
-              {!isLoading && generatedImage && (
+              {!isLoading && generatedImage && generatedImage !== '' && (
                 <div className="relative w-full h-full">
                   <Image src={generatedImage} alt={prompt} fill className="object-contain rounded-md"/>
                 </div>
