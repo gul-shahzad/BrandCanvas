@@ -26,6 +26,11 @@ class CreateAssetVersionRequest(BaseModel):
   source_version_id: str
 
 
+class UpdateAssetGroupRequest(BaseModel):
+  name: str
+  category: str
+
+
 # --- API Endpoints ---
 @router.post("/upload", response_model=AssetGroup, status_code=status.HTTP_201_CREATED)
 async def upload_asset(
@@ -97,6 +102,25 @@ async def list_asset_groups():
   Lists all AssetGroups with their active versions from Firestore.
   """
   return await storage.list_asset_groups()
+
+
+@router.put("/groups/{asset_group_id}", response_model=AssetGroup)
+async def update_asset_group(
+  asset_group_id: str, request: UpdateAssetGroupRequest
+):
+  """
+  Updates an AssetGroup's mutable fields.
+  """
+  asset_group = await storage.get_asset_group(asset_group_id)
+  if not asset_group:
+    raise HTTPException(status_code=404, detail="Asset group not found")
+
+  # Update fields
+  asset_group.name = request.name
+  asset_group.category = request.category
+
+  await storage.save_asset_group(asset_group)
+  return asset_group
 
 
 @router.get("/groups/{asset_group_id}/versions", response_model=list[AssetVersion])
