@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import Image from 'next/image';
-import { PlusCircle, SlidersHorizontal, Tag, Folder, Sparkles, UploadCloud, X, Pencil } from 'lucide-react';
+import { PlusCircle, Trash2, Tag, Folder, Sparkles, UploadCloud, X, Pencil } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -24,6 +24,16 @@ import {
   DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Separator } from '@/components/ui/separator';
 import { Progress } from '@/components/ui/progress';
 import { useToast } from '@/hooks/use-toast';
@@ -50,6 +60,7 @@ export default function AssetsPage() {
   const [error, setError] = useState<string | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
   const [editingAsset, setEditingAsset] = useState<Partial<Asset> | null>(null);
+  const [isDeleteAlertOpen, setIsDeleteAlertOpen] = useState(false);
   const [filterTag, setFilterTag] = useState('');
   const [filterCampaign, setFilterCampaign] = useState('all');
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
@@ -118,6 +129,36 @@ export default function AssetsPage() {
     }
   };
 
+  const handleDeleteAsset = async () => {
+    if (!selectedAsset) return;
+
+    try {
+      const response = await fetch(`${API_URL}/api/v1/assets/groups/${selectedAsset.id}`, {
+        method: 'DELETE',
+      });
+
+      if (!response.ok) {
+        throw new Error('Failed to delete asset');
+      }
+
+      setAssets(assets.filter(a => a.id !== selectedAsset.id));
+      setSelectedAsset(null);
+      setEditingAsset(null);
+      setIsDeleteAlertOpen(false);
+      toast({
+        title: "Success",
+        description: "Asset deleted successfully.",
+      });
+    } catch (err) {
+      toast({
+        title: "Error",
+        description: err instanceof Error ? err.message : 'An unknown error occurred',
+        variant: "destructive",
+      });
+    }
+  };
+
+
   const allCampaigns = ['all', ...Array.from(new Set(assets.map(a => a.campaign)))];
 
   const filteredAssets = assets.filter(asset => {
@@ -141,179 +182,204 @@ export default function AssetsPage() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold font-headline tracking-tight">Assets</h1>
-          <p className="text-muted-foreground">Browse, filter, and manage your brand assets.</p>
-        </div>
-        <Button size="lg" onClick={() => setIsUploadModalOpen(true)}>
-          <PlusCircle className="mr-2 h-5 w-5" />
-          Upload Asset
-        </Button>
-      </div>
-
-      <Card>
-        <CardContent className="p-4">
-          <div className="flex flex-col md:flex-row items-center gap-4">
-            <div className="flex-1 w-full md:w-auto">
-              <Input
-                placeholder="Filter by tag..."
-                value={filterTag}
-                onChange={(e) => setFilterTag(e.target.value)}
-              />
-            </div>
-            <div className="w-full md:w-[200px]">
-              <Select value={filterCampaign} onValueChange={setFilterCampaign}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Filter by campaign..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {allCampaigns.map(campaign => (
-                    <SelectItem key={campaign} value={campaign}>
-                      {campaign === 'all' ? 'All Campaigns' : campaign}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+    <>
+      <div className="space-y-6">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-bold font-headline tracking-tight">Assets</h1>
+            <p className="text-muted-foreground">Browse, filter, and manage your brand assets.</p>
           </div>
-        </CardContent>
-      </Card>
-
-      {isLoading ? (
-        <div className="text-center py-10">
-          <p>Loading assets...</p>
+          <Button size="lg" onClick={() => setIsUploadModalOpen(true)}>
+            <PlusCircle className="mr-2 h-5 w-5" />
+            Upload Asset
+          </Button>
         </div>
-      ) : error ? (
-        <div className="text-center py-10 text-red-500">
-          <p>Error: {error}</p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-          {filteredAssets.map(asset => (
-            <Card key={asset.id} className="overflow-hidden cursor-pointer hover:shadow-lg transition-shadow group" onClick={() => handleSelectAsset(asset)}>
-              <div className="relative aspect-video">
-                <Image src={asset.thumbnailUrl} alt={asset.name} fill sizes="(max-width: 640px) 100vw, (max-width: 768px) 50vw, (max-width: 1024px) 33vw, (max-width: 1280px) 25vw, 20vw" className="object-cover transition-transform group-hover:scale-105" />
-                {asset.alignmentScore && (
-                  <div className="absolute top-2 right-2">
-                    <Badge variant={asset.alignmentScore.score > 0.8 ? 'default' : 'destructive'} className={`${asset.alignmentScore.score > 0.8 ? 'bg-green-500' : 'bg-red-500'} text-white`}>
-                      {Math.round(asset.alignmentScore.score * 100)}%
-                    </Badge>
-                  </div>
-                )}
-              </div>
-              <div className="p-3">
-                <h3 className="font-semibold truncate">{asset.name}</h3>
-                <div className="flex flex-wrap gap-1 mt-2">
-                  {asset.tags.map(tag => (
-                    <Badge key={tag} variant="secondary">{tag}</Badge>
-                  ))}
-                </div>
-              </div>
-            </Card>
-          ))}
-        </div>
-      )}
 
-      <UploadAssetModal
-        isOpen={isUploadModalOpen}
-        onClose={() => setIsUploadModalOpen(false)}
-        onUploadSuccess={() => {
-          setIsUploadModalOpen(false);
-          fetchAssets();
-          toast({
-            title: "Upload Successful",
-            description: "Your new asset has been added.",
-          });
-        }}
-      />
-
-      {selectedAsset && editingAsset && (
-        <Dialog open={!!selectedAsset} onOpenChange={(open) => {
-          if (!open) {
-            setSelectedAsset(null);
-            setEditingAsset(null);
-          }
-        }}>
-          <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
-            <DialogHeader>
-              <DialogTitle className="font-headline text-2xl flex items-center">
-                <Pencil className="h-6 w-6 mr-3 text-muted-foreground" />
-                Edit Asset
-              </DialogTitle>
-              <DialogDescription>
-                Modify the details and alignment score for your asset.
-              </DialogDescription>
-            </DialogHeader>
-            <Separator />
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 flex-1 overflow-y-auto pr-2">
-              <div className="md:col-span-2 relative bg-muted/30 rounded-lg">
-                <Image src={selectedAsset.url} alt={selectedAsset.name} fill sizes="(max-width: 768px) 100vw, 66vw" className="object-contain rounded-md" />
+        <Card>
+          <CardContent className="p-4">
+            <div className="flex flex-col md:flex-row items-center gap-4">
+              <div className="flex-1 w-full md:w-auto">
+                <Input
+                  placeholder="Filter by tag..."
+                  value={filterTag}
+                  onChange={(e) => setFilterTag(e.target.value)}
+                />
               </div>
-              <div className="space-y-6">
-                <div>
-                  <h4 className="font-semibold mb-2 flex items-center"><Pencil className="mr-2 h-4 w-4 text-muted-foreground" /> Name</h4>
-                  <Input
-                    value={editingAsset.name || ''}
-                    onChange={(e) => setEditingAsset({ ...editingAsset, name: e.target.value })}
-                  />
-                </div>
-                <div>
-                  <h4 className="font-semibold mb-2 flex items-center"><Folder className="mr-2 h-4 w-4 text-muted-foreground" /> Campaign</h4>
-                  <Input
-                    value={editingAsset.campaign || ''}
-                    onChange={(e) => setEditingAsset({ ...editingAsset, campaign: e.target.value, tags: [e.target.value] })}
-                  />
-                </div>
-                <div>
-                  <h4 className="font-semibold mb-2 flex items-center"><Tag className="mr-2 h-4 w-4 text-muted-foreground" /> Tags</h4>
-                  <Input
-                    value={(editingAsset.tags || []).join(', ')}
-                    onChange={(e) => setEditingAsset({ ...editingAsset, tags: e.target.value.split(',').map(t => t.trim()) })}
-                    placeholder="Add tags, comma separated"
-                  />
-                   <p className="text-xs text-muted-foreground mt-1">The first tag is used as the category.</p>
-                </div>
-                <Separator />
-                <div>
-                  <h4 className="font-semibold mb-2">Alignment Score</h4>
-                  <div className="space-y-4">
-                    <Select>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select Guideline..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="1">Primary Brand Guidelines</SelectItem>
-                        <SelectItem value="2">Social Media Kit</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <Button onClick={handleScoreAsset} className="w-full">
-                      <Sparkles className="mr-2 h-4 w-4" /> Run Alignment Check
-                    </Button>
-                    {selectedAsset.alignmentScore && (
-                      <Card>
-                        <CardContent className="p-4 space-y-3">
-                          <div className="flex items-center justify-between">
-                            <span className="font-bold text-lg">Score: {Math.round(selectedAsset.alignmentScore.score * 100)}%</span>
-                            <Progress value={selectedAsset.alignmentScore.score * 100} className="w-2/3" />
-                          </div>
-                          <p className="text-sm text-muted-foreground">{selectedAsset.alignmentScore.justification}</p>
-                        </CardContent>
-                      </Card>
-                    )}
-                  </div>
-                </div>
+              <div className="w-full md:w-[200px]">
+                <Select value={filterCampaign} onValueChange={setFilterCampaign}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Filter by campaign..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {allCampaigns.map(campaign => (
+                      <SelectItem key={campaign} value={campaign}>
+                        {campaign === 'all' ? 'All Campaigns' : campaign}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setSelectedAsset(null)}>Close</Button>
-              <Button onClick={handleSaveChanges}>Save Changes</Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      )}
-    </div>
+          </CardContent>
+        </Card>
+
+        {isLoading ? (
+          <div className="text-center py-10">
+            <p>Loading assets...</p>
+          </div>
+        ) : error ? (
+          <div className="text-center py-10 text-red-500">
+            <p>Error: {error}</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+            {filteredAssets.map(asset => (
+              <Card key={asset.id} className="overflow-hidden cursor-pointer hover:shadow-lg transition-shadow group" onClick={() => handleSelectAsset(asset)}>
+                <div className="relative aspect-video">
+                  <Image src={asset.thumbnailUrl} alt={asset.name} fill sizes="(max-width: 640px) 100vw, (max-width: 768px) 50vw, (max-width: 1024px) 33vw, (max-width: 1280px) 25vw, 20vw" className="object-cover transition-transform group-hover:scale-105" />
+                  {asset.alignmentScore && (
+                    <div className="absolute top-2 right-2">
+                      <Badge variant={asset.alignmentScore.score > 0.8 ? 'default' : 'destructive'} className={`${asset.alignmentScore.score > 0.8 ? 'bg-green-500' : 'bg-red-500'} text-white`}>
+                        {Math.round(asset.alignmentScore.score * 100)}%
+                      </Badge>
+                    </div>
+                  )}
+                </div>
+                <div className="p-3">
+                  <h3 className="font-semibold truncate">{asset.name}</h3>
+                  <div className="flex flex-wrap gap-1 mt-2">
+                    {asset.tags.map(tag => (
+                      <Badge key={tag} variant="secondary">{tag}</Badge>
+                    ))}
+                  </div>
+                </div>
+              </Card>
+            ))}
+          </div>
+        )}
+
+        <UploadAssetModal
+          isOpen={isUploadModalOpen}
+          onClose={() => setIsUploadModalOpen(false)}
+          onUploadSuccess={() => {
+            setIsUploadModalOpen(false);
+            fetchAssets();
+            toast({
+              title: "Upload Successful",
+              description: "Your new asset has been added.",
+            });
+          }}
+        />
+
+        {selectedAsset && editingAsset && (
+          <Dialog open={!!selectedAsset} onOpenChange={(open) => {
+            if (!open) {
+              setSelectedAsset(null);
+              setEditingAsset(null);
+            }
+          }}>
+            <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
+              <DialogHeader>
+                <DialogTitle className="font-headline text-2xl flex items-center">
+                  <Pencil className="h-6 w-6 mr-3 text-muted-foreground" />
+                  Edit Asset
+                </DialogTitle>
+                <DialogDescription>
+                  Modify the details and alignment score for your asset.
+                </DialogDescription>
+              </DialogHeader>
+              <Separator />
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6 flex-1 overflow-y-auto pr-2">
+                <div className="md:col-span-2 relative bg-muted/30 rounded-lg">
+                  <Image src={selectedAsset.url} alt={selectedAsset.name} fill sizes="(max-width: 768px) 100vw, 66vw" className="object-contain rounded-md" />
+                </div>
+                <div className="space-y-6">
+                  <div>
+                    <h4 className="font-semibold mb-2 flex items-center"><Pencil className="mr-2 h-4 w-4 text-muted-foreground" /> Name</h4>
+                    <Input
+                      value={editingAsset.name || ''}
+                      onChange={(e) => setEditingAsset({ ...editingAsset, name: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <h4 className="font-semibold mb-2 flex items-center"><Folder className="mr-2 h-4 w-4 text-muted-foreground" /> Campaign</h4>
+                    <Input
+                      value={editingAsset.campaign || ''}
+                      onChange={(e) => setEditingAsset({ ...editingAsset, campaign: e.target.value, tags: [e.target.value] })}
+                    />
+                  </div>
+                  <div>
+                    <h4 className="font-semibold mb-2 flex items-center"><Tag className="mr-2 h-4 w-4 text-muted-foreground" /> Tags</h4>
+                    <Input
+                      value={(editingAsset.tags || []).join(', ')}
+                      onChange={(e) => setEditingAsset({ ...editingAsset, tags: e.target.value.split(',').map(t => t.trim()) })}
+                      placeholder="Add tags, comma separated"
+                    />
+                    <p className="text-xs text-muted-foreground mt-1">The first tag is used as the category.</p>
+                  </div>
+                  <Separator />
+                  <div>
+                    <h4 className="font-semibold mb-2">Alignment Score</h4>
+                    <div className="space-y-4">
+                      <Select>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select Guideline..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="1">Primary Brand Guidelines</SelectItem>
+                          <SelectItem value="2">Social Media Kit</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <Button onClick={handleScoreAsset} className="w-full">
+                        <Sparkles className="mr-2 h-4 w-4" /> Run Alignment Check
+                      </Button>
+                      {selectedAsset.alignmentScore && (
+                        <Card>
+                          <CardContent className="p-4 space-y-3">
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-lg">Score: {Math.round(selectedAsset.alignmentScore.score * 100)}%</span>
+                              <Progress value={selectedAsset.alignmentScore.score * 100} className="w-2/3" />
+                            </div>
+                            <p className="text-sm text-muted-foreground">{selectedAsset.alignmentScore.justification}</p>
+                          </CardContent>
+                        </Card>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <DialogFooter className="!justify-between">
+                <div>
+                  <Button variant="destructive" onClick={() => setIsDeleteAlertOpen(true)}>
+                    <Trash2 className="mr-2 h-4 w-4" />
+                    Delete Asset
+                  </Button>
+                </div>
+                <div className="flex gap-2">
+                  <Button variant="outline" onClick={() => setSelectedAsset(null)}>Close</Button>
+                  <Button onClick={handleSaveChanges}>Save Changes</Button>
+                </div>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        )}
+      </div>
+      <AlertDialog open={isDeleteAlertOpen} onOpenChange={setIsDeleteAlertOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This action cannot be undone. This will permanently delete the asset
+              and all its versions from storage.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDeleteAsset}>Continue</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
 
