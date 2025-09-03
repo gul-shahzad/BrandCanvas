@@ -57,7 +57,7 @@ async def upload_asset(
   )
 
   # Save the group's metadata
-  storage.save_asset_group(new_group)
+  await storage.save_asset_group(new_group)
 
   return new_group
 
@@ -86,7 +86,7 @@ async def generate_asset(request: GenerateAssetRequest):
   )
 
   # Save the group's metadata
-  storage.save_asset_group(new_group)
+  await storage.save_asset_group(new_group)
 
   return new_group
 
@@ -94,17 +94,17 @@ async def generate_asset(request: GenerateAssetRequest):
 @router.get("/groups", response_model=list[AssetGroup])
 async def list_asset_groups():
   """
-  Lists all AssetGroups with their active versions from GCS.
+  Lists all AssetGroups with their active versions from Firestore.
   """
-  return storage.list_asset_groups()
+  return await storage.list_asset_groups()
 
 
 @router.get("/groups/{asset_group_id}/versions", response_model=list[AssetVersion])
 async def list_asset_versions(asset_group_id: str):
   """
-  Lists all AssetVersions for a given asset group from GCS.
+  Lists all AssetVersions for a given asset group from Firestore.
   """
-  asset_group = storage.get_asset_group(asset_group_id)
+  asset_group = await storage.get_asset_group(asset_group_id)
   if not asset_group:
     raise HTTPException(status_code=404, detail="Asset group not found")
   return asset_group.versions
