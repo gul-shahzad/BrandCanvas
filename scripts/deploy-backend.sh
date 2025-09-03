@@ -35,7 +35,7 @@ OPTIONS:
     -r, --region                GCP Region (default: us-central1)
     -e, --environment           Environment (development|staging|production) (default: production)
     -s, --service               Service name (default: brand-aligner-backend)
-    -a, --service-account       Service account email (default: brand-aligner-sa@brand-aligner-2.iam.gserviceaccount.com)
+    -a, --service-account       The service account email to be used by the Cloud Run service (default: brand-aligner-sa@{PROJECT_ID}.iam.gserviceaccount.com)
     -h, --help                  Show this help message
 
 EXAMPLES:

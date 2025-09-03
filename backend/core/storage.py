@@ -1,11 +1,10 @@
 import io
 import logging
 import uuid
-from datetime import timedelta, datetime, UTC
-from typing import Optional
+from datetime import UTC, datetime, timedelta
 
-from google.cloud import storage
-from google.cloud import firestore
+from google.auth import default, impersonated_credentials
+from google.cloud import firestore, storage
 from pydantic import ValidationError
 
 from backend.core.config import settings
@@ -14,7 +13,19 @@ from backend.core.models import AssetGroup, AssetVersion
 logger = logging.getLogger(__name__)
 
 # --- GCS Client ---
-storage_client = storage.Client(project=settings.PROJECT_ID)
+source_credentials, project_id = default(
+  scopes=["https://www.googleapis.com/auth/cloud-platform"]
+)
+
+impersonated_creds = impersonated_credentials.Credentials(
+  source_credentials=source_credentials,
+  target_principal=settings.GCS_SIGNER_SERVICE_ACCOUNT_EMAIL,
+  target_scopes=["https://www.googleapis.com/auth/devstorage.read_write"],
+  # The signer is automatically created from source_credentials
+)
+storage_client = storage.Client(
+  project=settings.PROJECT_ID, credentials=impersonated_creds
+)
 bucket = storage_client.bucket(settings.GCS_BUCKET_NAME)
 
 # --- Firestore Client ---
@@ -52,9 +63,10 @@ def _generate_placeholder_image() -> bytes:
   return buf.read()
 
 
-async def get_asset_group(asset_group_id: str) -> Optional[AssetGroup]:
+async def get_asset_group(asset_group_id: str) -> AssetGroup | None:
   """
-  Retrieves a single AssetGroup from Firestore and populates its versions with fresh signed URLs.
+  Retrieves a single AssetGroup from Firestore and populates
+  its versions with fresh signed URLs.
   """
   doc_ref = firestore_db.collection(ASSET_GROUPS_COLLECTION).document(asset_group_id)
   try:
@@ -88,7 +100,8 @@ async def get_asset_group(asset_group_id: str) -> Optional[AssetGroup]:
 
 async def list_asset_groups() -> list[AssetGroup]:
   """
-  Lists all AssetGroups from Firestore, generating signed URLs only for the active version.
+  Lists all AssetGroups from Firestore, generating signed URLs
+  only for the active version.
   """
   asset_groups = []
   docs = firestore_db.collection(ASSET_GROUPS_COLLECTION).stream()
@@ -102,7 +115,8 @@ async def list_asset_groups() -> list[AssetGroup]:
         asset_group.active_version.url = signed_url
         asset_group.active_version.thumbnail_url = signed_url
 
-      # Clear URLs for other versions to avoid returning stale/empty data, but preserve active thumbnail
+      # Clear URLs for other versions to avoid returning stale/empty data,
+      # but preserve active thumbnail
       for version in asset_group.versions:
         if asset_group.active_version and version.id == asset_group.active_version.id:
           version.url = asset_group.active_version.url
@@ -155,7 +169,7 @@ async def delete_asset_group(asset_group_id: str):
 
 
 def create_asset_version_in_gcs(
-  asset_group_id: str, source_prompt: str, source_version_id: Optional[str] = None
+  asset_group_id: str, source_prompt: str, source_version_id: str | None = None
 ) -> AssetVersion:
   """
   Creates a new asset version by uploading a placeholder image to GCS.
@@ -223,7 +237,7 @@ def create_asset_version_from_upload(
   file_name: str,
   file_content: bytes,
   file_content_type: str,
-  source_prompt: Optional[str] = "Uploaded by user",
+  source_prompt: str | None = "Uploaded by user",
 ) -> AssetVersion:
   """
   Creates a new asset version from an uploaded file.
