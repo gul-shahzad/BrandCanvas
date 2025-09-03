@@ -96,6 +96,45 @@ async def generate_asset(request: GenerateAssetRequest):
   return new_group
 
 
+
+class CreateAssetFromGCSRequest(BaseModel):
+    name: str
+    category: str
+    prompt: str
+    gcs_path: str
+
+
+@router.post(
+    "/create-from-gcs", response_model=AssetGroup, status_code=status.HTTP_201_CREATED
+)
+async def create_asset_from_gcs(request: CreateAssetFromGCSRequest):
+    """
+    Creates a new AssetGroup from a file already in Google Cloud Storage.
+    """
+    group_id = f"asset_grp_{uuid.uuid4().hex[:10]}"
+
+    # Create the first version from the GCS path
+    first_version = storage.create_asset_version_from_gcs_path(
+        asset_group_id=group_id,
+        source_prompt=request.prompt,
+        gcs_path=request.gcs_path,
+    )
+
+    # Create the asset group structure
+    new_group = AssetGroup(
+        id=group_id,
+        name=request.name,
+        category=request.category,
+        active_version=first_version,
+        versions=[first_version],
+    )
+
+    # Save the group's metadata
+    await storage.save_asset_group(new_group)
+
+    return new_group
+
+
 @router.get("/groups", response_model=list[AssetGroup])
 async def list_asset_groups():
   """
@@ -119,6 +158,15 @@ async def update_asset_group(asset_group_id: str, request: UpdateAssetGroupReque
 
   await storage.save_asset_group(asset_group)
   return asset_group
+
+
+@router.delete("/groups/{asset_group_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_asset_group(asset_group_id: str):
+    """
+    Deletes an asset group and all its associated files.
+    """
+    await storage.delete_asset_group(asset_group_id)
+    return
 
 
 @router.get("/groups/{asset_group_id}/versions", response_model=list[AssetVersion])

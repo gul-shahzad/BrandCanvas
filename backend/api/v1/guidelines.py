@@ -147,8 +147,8 @@ async def create_guideline(request: GuidelineCreateRequest) -> Guideline:
     prompt = GUIDELINE_EXTRACTION_PROMPT.format(categories=", ".join(category_enums))
     guideline_file = types.Part.from_uri(file_uri=request.file_uri, mime_type=mime_type)
     contents = types.Content(
-        role="user",
-        parts=[types.Part.from_text(text=prompt), guideline_file],
+      role="user",
+      parts=[types.Part.from_text(text=prompt), guideline_file],
     )
 
     logger.debug("Sending document to Gemini for extraction...")

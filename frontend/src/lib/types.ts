@@ -171,6 +171,11 @@ export enum ImageFormat {
   WEBP = 'WEBP',
 }
 
+export enum VideoFormat {
+  MP4 = 'video/mp4',
+  WEBM = 'video/webm',
+}
+
 export enum ImageGenerationType {
   IMAGE_TO_IMAGE = 'IMAGE_TO_IMAGE',
   TEXT_TO_IMAGE = 'TEXT_TO_IMAGE',

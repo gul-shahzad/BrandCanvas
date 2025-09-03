@@ -23,13 +23,11 @@ from tenacity import (
 from backend.core.config import settings
 from backend.image.config import ImageServiceConfig
 from backend.image.models import (
-  AspectRatio,
   CloudStorageConfig,
   ImageEditRequest,
   ImageGenerationRequest,
   ImageGenerationResponse,
   ImageGenerationType,
-  ImageResolution,
 )
 from backend.image.prompts import (
   BrandAlignmentPrompts,
@@ -122,6 +120,7 @@ class ImageService:
     self.imagen_client = genai.Client(
       vertexai=True,
       project=settings.PROJECT_ID,
+      # Imagen does not support `global` region (2025-09-03)
       location=settings.LOCATION,
     )
     self.gemini_client = genai.Client(
@@ -146,7 +145,7 @@ class ImageService:
     # TODO: Invoke actual method here when ready.
     return []
 
-  async def generate_from_request(
+  async def generate(
     self,
     request: ImageGenerationRequest,
   ) -> ImageGenerationResponse:
@@ -185,52 +184,6 @@ class ImageService:
     else:
       # For image-to-image, aspect ratio and resolution are not customizable
       return await self._generate_image_to_image(parts, request.guideline_ids)
-
-  async def generate(
-    self,
-    parts: list[types.Part],
-    aspect_ratio: AspectRatio = AspectRatio.SQUARE,
-    resolution: ImageResolution = ImageResolution.RESOLUTION_1K,
-    guideline_ids: list[str] | None = None,
-  ) -> ImageGenerationResponse:
-    """
-    Generate images based on the provided parts.
-
-    Args:
-        parts: List of Part objects containing text and/or images
-        aspect_ratio: Aspect ratio for text-to-image generation
-        resolution: Resolution for text-to-image generation
-        guideline_ids: Optional list of guideline IDs for brand alignment
-
-    Returns:
-        ImageGenerationResponse with generated images
-    """
-    generation_type = self._determine_generation_type(parts)
-
-    if generation_type == ImageGenerationType.TEXT_TO_IMAGE:
-      # Create a minimal request object for backwards compatibility
-      request = ImageGenerationRequest(
-        prompt=self._extract_text_prompt(parts),
-        aspect_ratio=aspect_ratio,
-        resolution=resolution,
-        guideline_ids=guideline_ids,
-      )
-      return await self._generate_text_to_image(parts, request)
-    else:
-      # Gemini doesn't support custom resolution/aspect ratio
-      return await self._generate_image_to_image(parts, guideline_ids)
-
-  def _determine_generation_type(self, parts: list[types.Part]) -> ImageGenerationType:
-    """Determine if this is text-to-image or image-to-image generation."""
-    has_image = any(
-      (hasattr(part, "inline_data") and hasattr(part.inline_data, "data"))
-      or (hasattr(part, "mime_type") and "image" in getattr(part, "mime_type", ""))
-      for part in parts
-    )
-
-    if has_image:
-      return ImageGenerationType.IMAGE_TO_IMAGE
-    return ImageGenerationType.TEXT_TO_IMAGE
 
   def _extract_text_prompt(self, parts: list[types.Part]) -> str:
     """Extract text content from parts."""
