@@ -11,14 +11,15 @@ import type { Asset, AssetGroup } from '@/lib/types';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
-// Helper function to transform backend data into frontend format
 const transformAssetGroupToAsset = (group: AssetGroup): Asset => {
   return {
     id: group.id,
     versionId: group.active_version.id,
     name: group.name,
+    category: group.category,
     url: group.active_version.url,
     thumbnailUrl: group.active_version.thumbnail_url,
+    gcs_path: group.active_version.gcs_path,
     tags: [group.category],
     campaign: group.category,
     alignmentScore: undefined,
@@ -89,14 +90,26 @@ export default function DashboardPage() {
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-4">
-                  {recentAssets.map(asset => (
+                  {recentAssets.map(asset => {
+                    const isVideo = asset.gcs_path.endsWith('.mp4') || asset.gcs_path.endsWith('.webm');
+                    return (
                       <Link href="/dashboard/assets" key={asset.id} className="group relative block overflow-hidden rounded-md">
-                          <Image src={asset.thumbnailUrl} alt={asset.name} width={300} height={200} className="w-full object-cover aspect-video transition-transform group-hover:scale-105" />
+                          {isVideo ? (
+                            <video
+                              src={asset.thumbnailUrl}
+                              muted
+                              loop
+                              playsInline
+                              className="w-full h-full object-cover transition-transform group-hover:scale-105"
+                            />
+                          ) : (
+                            <Image src={asset.thumbnailUrl} alt={asset.name} width={300} height={200} className="w-full object-cover aspect-video transition-transform group-hover:scale-105" />
+                          )}
                           <div className="absolute bottom-0 left-0 right-0 bg-black/50 p-2 text-white">
                               <p className="text-xs font-semibold truncate">{asset.campaign} - {asset.name}</p>
                           </div>
                       </Link>
-                  ))}
+                  )})}
               </div>
             )}
           </CardContent>

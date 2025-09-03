@@ -102,9 +102,11 @@ async def list_asset_groups() -> list[AssetGroup]:
         asset_group.active_version.url = signed_url
         asset_group.active_version.thumbnail_url = signed_url
 
-      # Clear URLs for other versions
+      # Clear URLs for other versions to avoid returning stale/empty data, but preserve active thumbnail
       for version in asset_group.versions:
         if asset_group.active_version and version.id == asset_group.active_version.id:
+          version.url = asset_group.active_version.url
+          version.thumbnail_url = asset_group.active_version.thumbnail_url
           continue
         version.url = ""
         version.thumbnail_url = ""

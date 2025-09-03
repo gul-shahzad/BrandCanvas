@@ -48,6 +48,8 @@ const transformAssetGroupToAsset = (group: AssetGroup): Asset => {
     name: group.name,
     url: group.active_version.url,
     thumbnailUrl: group.active_version.thumbnail_url,
+    category: group.category.toLowerCase(),
+    gcs_path: group.active_version.gcs_path,
     tags: [group.category],
     campaign: group.category,
     alignmentScore: undefined,
@@ -233,10 +235,22 @@ export default function AssetsPage() {
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-            {filteredAssets.map(asset => (
+            {filteredAssets.map(asset => {
+              const isVideo = asset.gcs_path.endsWith('.mp4') || asset.gcs_path.endsWith('.webm');
+              return (
               <Card key={asset.id} className="overflow-hidden cursor-pointer hover:shadow-lg transition-shadow group" onClick={() => handleSelectAsset(asset)}>
-                <div className="relative aspect-video">
-                  <Image src={asset.thumbnailUrl} alt={asset.name} fill sizes="(max-width: 640px) 100vw, (max-width: 768px) 50vw, (max-width: 1024px) 33vw, (max-width: 1280px) 25vw, 20vw" className="object-cover transition-transform group-hover:scale-105" />
+                <div className="relative aspect-video bg-muted">
+                  {isVideo ? (
+                    <video
+                      src={asset.thumbnailUrl}
+                      muted
+                      loop
+                      playsInline
+                      className="w-full h-full object-cover transition-transform group-hover:scale-105"
+                    />
+                  ) : (
+                    <Image src={asset.thumbnailUrl} alt={asset.name} fill sizes="(max-width: 640px) 100vw, (max-width: 768px) 50vw, (max-width: 1024px) 33vw, (max-width: 1280px) 25vw, 20vw" className="object-cover transition-transform group-hover:scale-105" />
+                  )}
                   {asset.alignmentScore && (
                     <div className="absolute top-2 right-2">
                       <Badge variant={asset.alignmentScore.score > 0.8 ? 'default' : 'destructive'} className={`${asset.alignmentScore.score > 0.8 ? 'bg-green-500' : 'bg-red-500'} text-white`}>
@@ -254,7 +268,7 @@ export default function AssetsPage() {
                   </div>
                 </div>
               </Card>
-            ))}
+            )})}
           </div>
         )}
 
@@ -291,7 +305,29 @@ export default function AssetsPage() {
               <Separator />
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6 flex-1 overflow-y-auto pr-2">
                 <div className="md:col-span-2 relative bg-muted/30 rounded-lg">
+                  {selectedAsset.category === 'video' ? (
+                    <video
+                      src={selectedAsset.url}
+                      controls
+                      autoPlay
+                      loop
+                      className="w-full h-full object-contain rounded-md"
+                    />
+                  ) : (
+                    <div className="md:col-span-2 relative bg-muted/30 rounded-lg">
+                {(selectedAsset.gcs_path.endsWith('.mp4') || selectedAsset.gcs_path.endsWith('.webm')) ? (
+                  <video
+                    src={selectedAsset.url}
+                    controls
+                    autoPlay
+                    loop
+                    className="w-full h-full object-contain rounded-md"
+                  />
+                ) : (
                   <Image src={selectedAsset.url} alt={selectedAsset.name} fill sizes="(max-width: 768px) 100vw, 66vw" className="object-contain rounded-md" />
+                )}
+              </div>
+                  )}
                 </div>
                 <div className="space-y-6">
                   <div>

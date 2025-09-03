@@ -708,9 +708,12 @@ function AddToAssetsModal({isOpen, onClose, assetUrl, assetType, prompt, onSucce
     try {
       // New logic: parse URL to get GCS path
       const url = new URL(assetUrl);
+      // The GCS path is the part of the pathname after the bucket name.
+      // Example URL: https://storage.googleapis.com/emea-north-fsa-brand-aligner-assets/generated-videos/...
+      // Pathname: /emea-north-fsa-brand-aligner-assets/generated-videos/...
       const pathParts = url.pathname.split('/');
-      const bucketName = pathParts[1];
-      const objectPath = pathParts.slice(2).join('/');
+      const bucketName = pathParts[1]; // The bucket name is the first part after the initial slash
+      const objectPath = pathParts.slice(2).join('/'); // The rest is the object path
       const gcsPath = `gs://${bucketName}/${objectPath}`;
 
       const response = await fetch(`${API_URL}/api/v1/assets/create-from-gcs`, {

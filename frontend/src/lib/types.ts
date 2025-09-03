@@ -2,6 +2,7 @@
 export type AssetVersion = {
   id: string;
   source_prompt: string;
+  gcs_path: string;
   url: string;
   thumbnail_url: string;
   source_version_id: string | null;
@@ -26,6 +27,8 @@ export type Asset = {
   name: string;
   url: string;
   thumbnailUrl: string;
+  category: string;
+  gcs_path: string;
   tags: string[]; // Will be derived from category for now
   campaign: string; // Will be derived from category for now
   alignmentScore?: {

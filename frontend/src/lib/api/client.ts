@@ -39,7 +39,7 @@ export class AuthenticatedAPIClient {
    */
   protected async authenticatedFetch(url: string, options: RequestInit = {}): Promise<Response> {
     const authHeaders = await this.getAuthHeaders();
-    
+
     const response = await fetch(url, {
       ...options,
       headers: {
