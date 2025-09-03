@@ -138,3 +138,72 @@ export type Report = {
   result?: CampaignEvaluationResult;
   created_at: string; // ISO 8601 date string
 };
+
+
+// Image generation types
+export enum AspectRatio {
+  SQUARE = 'SQUARE',
+  VERTICAL = 'VERTICAL',
+  HORIZONTAL = 'HORIZONTAL',
+}
+
+export enum ImageResolution {
+  RESOLUTION_1K = 'RESOLUTION_1K',
+  RESOLUTION_2K = 'RESOLUTION_2K',
+  RESOLUTION_4K = 'RESOLUTION_4K',
+}
+
+export enum PersonGeneration {
+  ALLOW_ALL = 'ALLOW_ALL',
+  BLOCK_ALL = 'BLOCK_ALL',
+  BLOCK_NONE = 'BLOCK_NONE',
+}
+
+export enum SafetyFilterLevel {
+  BLOCK_FEW = 'BLOCK_FEW',
+  BLOCK_SOME = 'BLOCK_SOME',
+  BLOCK_ALL = 'BLOCK_ALL',
+}
+
+export enum ImageFormat {
+  JPEG = 'JPEG',
+  PNG = 'PNG',
+  WEBP = 'WEBP',
+}
+
+export enum ImageGenerationType {
+  IMAGE_TO_IMAGE = 'IMAGE_TO_IMAGE',
+  TEXT_TO_IMAGE = 'TEXT_TO_IMAGE',
+  EDIT_IMAGE = 'EDIT_IMAGE',
+}
+
+export interface ImageGenerationRequest {
+  prompt: string;
+  images?: File[] | null;
+  image_mime_types?: string[] | null;
+  aspect_ratio?: AspectRatio;
+  resolution?: ImageResolution;
+  number_of_images?: number;
+  negative_prompt?: string | null;
+  output_mime_type?: string;
+  person_generation?: PersonGeneration;
+  safety_filter_level?: SafetyFilterLevel;
+  add_watermark?: boolean;
+  guidance_scale?: number | null;
+  seed?: number | null;
+  language?: string | null;
+  output_compression_quality?: number | null;
+  enhance_prompt?: boolean;
+  output_format?: ImageFormat;
+  guideline_ids?: string[] | null;
+}
+
+// Assuming the `Image` type is a string representing the image data
+export type Image = string;
+
+export interface ImageGenerationResponse {
+  generation_type: ImageGenerationType;
+  images: Image[];
+  gcs_uris?: string[] | null;
+  metadata?: { [key: string]: any };
+}

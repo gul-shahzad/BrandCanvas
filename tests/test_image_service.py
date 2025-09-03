@@ -41,32 +41,6 @@ def mock_image_service(mock_config):
         return service
 
 
-def test_determine_generation_type_text_only(mock_image_service):
-  text_part = Mock(spec=types.Part)
-  text_part.text = "Generate an image of a cat"
-  parts = [text_part]
-
-  result = mock_image_service._determine_generation_type(parts)
-  assert result == ImageGenerationType.TEXT_TO_IMAGE
-
-
-def test_determine_generation_type_with_image(mock_image_service):
-  text_part = Mock(spec=types.Part)
-  text_part.text = "Edit this image"
-
-  image_part = Mock(spec=types.Part)
-  # Mock inline_data attribute used by genai SDK
-  inline_data = Mock()
-  inline_data.data = b"fake_image_data"
-  inline_data.mime_type = "image/jpeg"
-  image_part.inline_data = inline_data
-
-  parts = [text_part, image_part]
-
-  result = mock_image_service._determine_generation_type(parts)
-  assert result == ImageGenerationType.IMAGE_TO_IMAGE
-
-
 def test_extract_text_prompt(mock_image_service):
   text_part1 = Mock(spec=types.Part)
   text_part1.text = "Generate an image"
@@ -108,7 +82,7 @@ def test_extract_images(mock_image_service):
 
 
 @pytest.mark.asyncio
-async def test_generate_from_request_text_to_image(mock_image_service):
+async def test_generate_text_to_image(mock_image_service):
   request = ImageGenerationRequest(
     prompt="A beautiful sunset",
     aspect_ratio=AspectRatio.LANDSCAPE,
@@ -132,7 +106,7 @@ async def test_generate_from_request_text_to_image(mock_image_service):
     return_value=mock_response
   )
 
-  response = await mock_image_service.generate_from_request(request)
+  response = await mock_image_service.generate(request)
 
   assert response.generation_type == ImageGenerationType.TEXT_TO_IMAGE
   assert len(response.images) == 2
@@ -206,7 +180,7 @@ async def test_edit_image_request(mock_image_service):
 
 
 @pytest.mark.asyncio
-async def test_generate_from_request_with_guidelines(mock_image_service):
+async def test_generate_with_guidelines(mock_image_service):
   """Test image generation with brand guidelines."""
   request = ImageGenerationRequest(
     prompt="Create a product image",
@@ -251,7 +225,7 @@ async def test_generate_from_request_with_guidelines(mock_image_service):
     return_value=mock_response
   )
 
-  response = await mock_image_service.generate_from_request(request)
+  response = await mock_image_service.generate(request)
 
   assert response.generation_type == ImageGenerationType.TEXT_TO_IMAGE
   assert len(response.images) == 1
