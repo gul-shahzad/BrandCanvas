@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException, status
 from google import genai
 from google.cloud import storage
 from google.genai import types
+
 from pydantic import BaseModel
 
 from backend.core.config import settings
@@ -89,7 +90,7 @@ async def list_guidelines() -> list[Guideline]:
   async for doc in firestore_db.collection("guidelines").stream():
     guideline = Guideline.model_validate(doc.to_dict())
     guidelines.append(guideline)
-  logger.info(f"Successfully fetched {len(guidelines)} guidelines")
+  logger.debug(f"Successfully fetched {len(guidelines)} guidelines")
   return guidelines
 
 
@@ -113,7 +114,7 @@ async def create_guideline(request: GuidelineCreateRequest) -> Guideline:
   Returns:
       The created `Guideline` object after successfully saving it.
   """
-  logger.info(f"Received request to create guideline from: {request.file_uri}")
+  logger.debug(f"Received request to create guideline from: {request.file_uri}")
 
   # 1. Get file from GCS and determine mime type
   try:
@@ -126,7 +127,7 @@ async def create_guideline(request: GuidelineCreateRequest) -> Guideline:
     if not blob:
       raise HTTPException(status_code=404, detail="File not found in GCS.")
     mime_type = blob.content_type
-    logger.info(f"Found file in GCS with mime_type: {mime_type}")
+    logger.debug(f"Found file in GCS with mime_type: {mime_type}")
   except Exception as e:
     logger.error(f"Failed to access GCS file: {e}")
     raise HTTPException(
@@ -145,17 +146,15 @@ async def create_guideline(request: GuidelineCreateRequest) -> Guideline:
     category_enums = [cat.value for cat in Category]
     prompt = GUIDELINE_EXTRACTION_PROMPT.format(categories=", ".join(category_enums))
     guideline_file = types.Part.from_uri(file_uri=request.file_uri, mime_type=mime_type)
-    contents = [
-      types.Content(
+    contents = types.Content(
         role="user",
         parts=[types.Part.from_text(text=prompt), guideline_file],
-      )
-    ]
+    )
 
-    logger.info("Sending document to Gemini for extraction...")
+    logger.debug("Sending document to Gemini for extraction...")
     response = await client.aio.models.generate_content(
       model="gemini-2.5-flash",
-      contents=contents,  # type: ignore
+      contents=contents,
       config={
         "response_mime_type": "application/json",
         "response_schema": Guideline,
@@ -167,10 +166,10 @@ async def create_guideline(request: GuidelineCreateRequest) -> Guideline:
         detail="Failed to extract guideline",
       )
 
-    guideline: Guideline = response.parsed  # type: ignore
+    guideline: Guideline = Guideline.model_validate(response.parsed)
     guideline.file_uri = request.file_uri
     guideline.guideline_version_id = "1"
-    logger.info("Successfully extracted guideline data from Gemini.")
+    logger.debug("Successfully extracted guideline data from Gemini.")
   except Exception as e:
     logger.error(f"Error during Gemini processing: {e}")
     raise HTTPException(
@@ -179,10 +178,10 @@ async def create_guideline(request: GuidelineCreateRequest) -> Guideline:
     ) from e
 
   # 4. Persist to Firestore
-  logger.info(f"Creating guideline with id: {guideline.guideline_id}")
+  logger.debug(f"Creating guideline with id: {guideline.guideline_id}")
   guideline_ref = firestore_db.collection("guidelines").document(guideline.guideline_id)
   await guideline_ref.set(guideline.model_dump(mode="json"))
-  logger.info(f"Successfully created guideline: {guideline.guideline_id}")
+  logger.debug(f"Successfully created guideline: {guideline.guideline_id}")
   return guideline
 
 
@@ -205,7 +204,7 @@ async def get_guideline_criteria(guideline_id: str) -> list[Criterion]:
       HTTPException: If the guideline is not found or if there's an error
                      processing the data.
   """
-  logger.info(f"Fetching criteria for guideline ID: {guideline_id}")
+  logger.debug(f"Fetching criteria for guideline ID: {guideline_id}")
   doc_ref = firestore_db.collection("guidelines").document(guideline_id)
   doc = await doc_ref.get()
 
@@ -217,7 +216,7 @@ async def get_guideline_criteria(guideline_id: str) -> list[Criterion]:
 
   try:
     guideline = Guideline.model_validate(doc.to_dict())
-    logger.info(
+    logger.debug(
       f"Found {len(guideline.criteria)} criteria for guideline '{guideline_id}'."
     )
     return guideline.criteria
