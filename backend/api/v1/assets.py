@@ -105,9 +105,7 @@ async def list_asset_groups():
 
 
 @router.put("/groups/{asset_group_id}", response_model=AssetGroup)
-async def update_asset_group(
-  asset_group_id: str, request: UpdateAssetGroupRequest
-):
+async def update_asset_group(asset_group_id: str, request: UpdateAssetGroupRequest):
   """
   Updates an AssetGroup's mutable fields.
   """
