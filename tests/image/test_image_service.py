@@ -6,13 +6,11 @@ from google.api_core import exceptions
 from google.genai import types
 from google.genai.errors import ClientError, ServerError
 
+from backend.core.models import ImageGenerationRequest, ImageGenerationType
 from backend.image import (
   AspectRatio,
   CloudStorageConfig,
-  ImageEditRequest,
   ImageFormat,
-  ImageGenerationRequest,
-  ImageGenerationType,
   ImageResolution,
   ImageService,
   ImageServiceConfig,
@@ -137,46 +135,6 @@ async def test_save_to_cloud_storage(mock_image_service):
     )
 
   assert result == "gs://test-bucket/images/test_image.png"
-
-
-@pytest.mark.asyncio
-async def test_edit_image_request(mock_image_service):
-  request = ImageEditRequest(
-    instruction="Make the colors more vibrant",
-    source_image=base64.b64encode(b"source_image").decode(),
-    source_mime_type="image/jpeg",
-    maintain_content=True,
-    output_format=ImageFormat.PNG,
-  )
-
-  mock_response = MagicMock()
-  mock_candidate = MagicMock()
-  mock_part = MagicMock()
-  # Use inline_data structure to match actual Gemini response
-  mock_part.inline_data = MagicMock()
-  mock_part.inline_data.data = b"edited_image_data"
-  mock_part.inline_data.mime_type = "image/png"
-
-  mock_candidate.content.parts = [mock_part]
-  mock_response.candidates = [mock_candidate]
-
-  with patch("backend.image.service.PILImage.open") as mock_pil_open:
-    with patch("backend.image.service.io.BytesIO") as mock_bytesio:
-      mock_img = MagicMock()
-      mock_pil_open.return_value = mock_img
-      mock_buffer = MagicMock()
-      mock_buffer.read.return_value = b"edited_image_data"
-      mock_bytesio.return_value = mock_buffer
-
-      mock_image_service.gemini_client.aio.models.generate_content = AsyncMock(
-        return_value=mock_response
-      )
-
-      response = await mock_image_service.edit_image(request)
-
-  assert response.generation_type == ImageGenerationType.IMAGE_TO_IMAGE
-  assert len(response.images) == 1
-  assert response.metadata["maintain_content"] is True
 
 
 @pytest.mark.asyncio
@@ -327,9 +285,6 @@ class TestRetryLogic:
       part = MagicMock(spec=types.Part)
       part.text = "Test prompt"
       parts = [part]
-
-      # Create a request object for the test
-      from backend.image.models import ImageGenerationRequest
 
       request = ImageGenerationRequest(prompt="Test prompt")
 
