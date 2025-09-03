@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
-import { Campaign, CampaignStatus, AssetGroup } from '@/lib/types';
+import { Campaign, CampaignStatus, AssetGroup, Guideline } from '@/lib/types';
 import { campaignsAPI } from '@/lib/api/campaigns';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -27,6 +27,7 @@ import {
 import Link from 'next/link';
 import { useToast } from '@/hooks/use-toast';
 import { AssetSelectorModal } from '@/components/AssetSelectorModal';
+import { GuidelineSelectorModal } from '@/components/GuidelineSelectorModal';
 import { DeleteCampaignDialog } from '@/components/DeleteCampaignDialog';
 import { useRouter } from 'next/navigation';
 
@@ -73,6 +74,8 @@ export default function CampaignDetailPage() {
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [isAssetModalOpen, setIsAssetModalOpen] = useState(false);
   const [isAddingAssets, setIsAddingAssets] = useState(false);
+  const [isGuidelineModalOpen, setIsGuidelineModalOpen] = useState(false);
+  const [isAddingGuidelines, setIsAddingGuidelines] = useState(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isUnpublishing, setIsUnpublishing] = useState(false);
@@ -174,6 +177,35 @@ export default function CampaignDetailPage() {
       });
     } finally {
       setIsAddingAssets(false);
+    }
+  };
+
+  const handleAddGuidelines = async (selectedGuidelines: Guideline[]) => {
+    if (!campaign) return;
+    
+    setIsAddingGuidelines(true);
+    try {
+      // Combine existing guidelines with new ones
+      const updatedGuidelines = [...(campaign.guidelines || []), ...selectedGuidelines];
+      
+      const updated = await campaignsAPI.updateCampaign(campaign.campaign_id, {
+        guidelines: updatedGuidelines,
+      });
+      
+      setCampaign(updated);
+      toast({ 
+        title: 'Success', 
+        description: `Added ${selectedGuidelines.length} guideline${selectedGuidelines.length !== 1 ? 's' : ''} to campaign` 
+      });
+    } catch (error) {
+      console.error('Failed to add guidelines:', error);
+      toast({ 
+        variant: 'destructive', 
+        title: 'Error', 
+        description: 'Failed to add guidelines to campaign' 
+      });
+    } finally {
+      setIsAddingGuidelines(false);
     }
   };
 
@@ -391,7 +423,11 @@ export default function CampaignDetailPage() {
                   <span className="text-sm text-muted-foreground">Active Guidelines</span>
                 </div>
               </div>
-              <Button size="sm">
+              <Button 
+                size="sm"
+                onClick={() => setIsGuidelineModalOpen(true)}
+                disabled={isAddingGuidelines}
+              >
                 <PlusCircle className="mr-1 h-4 w-4" />
                 Add
               </Button>
@@ -502,7 +538,10 @@ export default function CampaignDetailPage() {
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-2xl font-bold font-headline">Guidelines ({campaign.guidelines?.length || 0})</h2>
-          <Button>
+          <Button 
+            onClick={() => setIsGuidelineModalOpen(true)}
+            disabled={isAddingGuidelines}
+          >
             <PlusCircle className="mr-2 h-5 w-5" />
             Add Guideline
           </Button>
@@ -549,7 +588,10 @@ export default function CampaignDetailPage() {
               <ShieldCheck className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
               <h3 className="text-lg font-semibold mb-2">No guidelines yet</h3>
               <p className="text-muted-foreground mb-4">Add brand guidelines to evaluate assets against.</p>
-              <Button>
+              <Button 
+                onClick={() => setIsGuidelineModalOpen(true)}
+                disabled={isAddingGuidelines}
+              >
                 <PlusCircle className="mr-2 h-4 w-4" />
                 Add First Guideline
               </Button>
@@ -564,6 +606,15 @@ export default function CampaignDetailPage() {
         onClose={() => setIsAssetModalOpen(false)}
         onSelectAssets={handleAddAssets}
         existingAssetIds={campaign?.assets?.map(a => a.id) || []}
+        campaignId={campaignId}
+      />
+
+      {/* Guideline Selector Modal */}
+      <GuidelineSelectorModal
+        isOpen={isGuidelineModalOpen}
+        onClose={() => setIsGuidelineModalOpen(false)}
+        onSelectGuidelines={handleAddGuidelines}
+        existingGuidelineIds={campaign?.guidelines?.map(g => g.guideline_id) || []}
         campaignId={campaignId}
       />
 
