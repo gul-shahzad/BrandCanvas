@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import Image from 'next/image';
-import { PlusCircle, SlidersHorizontal, Tag, Folder, Sparkles, UploadCloud, X } from 'lucide-react';
+import { PlusCircle, SlidersHorizontal, Tag, Folder, Sparkles, UploadCloud, X, Pencil } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/dialog';
 import { Separator } from '@/components/ui/separator';
 import { Progress } from '@/components/ui/progress';
+import { useToast } from '@/hooks/use-toast';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
@@ -48,9 +49,11 @@ export default function AssetsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
+  const [editingAsset, setEditingAsset] = useState<Partial<Asset> | null>(null);
   const [filterTag, setFilterTag] = useState('');
   const [filterCampaign, setFilterCampaign] = useState('all');
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
+  const { toast } = useToast();
 
   const fetchAssets = async () => {
     try {
@@ -73,6 +76,47 @@ export default function AssetsPage() {
   useEffect(() => {
     fetchAssets();
   }, []);
+
+  const handleSelectAsset = (asset: Asset) => {
+    setSelectedAsset(asset);
+    setEditingAsset({ ...asset });
+  };
+
+  const handleSaveChanges = async () => {
+    if (!editingAsset || !selectedAsset) return;
+
+    try {
+      const response = await fetch(`${API_URL}/api/v1/assets/groups/${selectedAsset.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: editingAsset.name,
+          category: editingAsset.campaign,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error('Failed to save changes');
+      }
+
+      const updatedGroup: AssetGroup = await response.json();
+      const updatedAsset = transformAssetGroupToAsset(updatedGroup);
+
+      setAssets(assets.map(a => (a.id === updatedAsset.id ? updatedAsset : a)));
+      setSelectedAsset(null);
+      setEditingAsset(null);
+      toast({
+        title: "Success",
+        description: "Asset updated successfully.",
+      });
+    } catch (err) {
+      toast({
+        title: "Error",
+        description: err instanceof Error ? err.message : 'An unknown error occurred',
+        variant: "destructive",
+      });
+    }
+  };
 
   const allCampaigns = ['all', ...Array.from(new Set(assets.map(a => a.campaign)))];
 
@@ -148,7 +192,7 @@ export default function AssetsPage() {
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
           {filteredAssets.map(asset => (
-            <Card key={asset.id} className="overflow-hidden cursor-pointer hover:shadow-lg transition-shadow group" onClick={() => setSelectedAsset(asset)}>
+            <Card key={asset.id} className="overflow-hidden cursor-pointer hover:shadow-lg transition-shadow group" onClick={() => handleSelectAsset(asset)}>
               <div className="relative aspect-video">
                 <Image src={asset.thumbnailUrl} alt={asset.name} fill sizes="(max-width: 640px) 100vw, (max-width: 768px) 50vw, (max-width: 1024px) 33vw, (max-width: 1280px) 25vw, 20vw" className="object-cover transition-transform group-hover:scale-105" />
                 {asset.alignmentScore && (
@@ -177,18 +221,29 @@ export default function AssetsPage() {
         onClose={() => setIsUploadModalOpen(false)}
         onUploadSuccess={() => {
           setIsUploadModalOpen(false);
-          fetchAssets(); // Refresh the asset list
-          alert("Upload Successful: Your new asset has been added.");
+          fetchAssets();
+          toast({
+            title: "Upload Successful",
+            description: "Your new asset has been added.",
+          });
         }}
       />
 
-      {selectedAsset && (
-        <Dialog open={!!selectedAsset} onOpenChange={(open) => !open && setSelectedAsset(null)}>
+      {selectedAsset && editingAsset && (
+        <Dialog open={!!selectedAsset} onOpenChange={(open) => {
+          if (!open) {
+            setSelectedAsset(null);
+            setEditingAsset(null);
+          }
+        }}>
           <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
             <DialogHeader>
-              <DialogTitle className="font-headline text-2xl">{selectedAsset.name}</DialogTitle>
+              <DialogTitle className="font-headline text-2xl flex items-center">
+                <Pencil className="h-6 w-6 mr-3 text-muted-foreground" />
+                Edit Asset
+              </DialogTitle>
               <DialogDescription>
-                Asset Details & Alignment Score
+                Modify the details and alignment score for your asset.
               </DialogDescription>
             </DialogHeader>
             <Separator />
@@ -198,12 +253,27 @@ export default function AssetsPage() {
               </div>
               <div className="space-y-6">
                 <div>
+                  <h4 className="font-semibold mb-2 flex items-center"><Pencil className="mr-2 h-4 w-4 text-muted-foreground" /> Name</h4>
+                  <Input
+                    value={editingAsset.name || ''}
+                    onChange={(e) => setEditingAsset({ ...editingAsset, name: e.target.value })}
+                  />
+                </div>
+                <div>
                   <h4 className="font-semibold mb-2 flex items-center"><Folder className="mr-2 h-4 w-4 text-muted-foreground" /> Campaign</h4>
-                  <Input defaultValue={selectedAsset.campaign} />
+                  <Input
+                    value={editingAsset.campaign || ''}
+                    onChange={(e) => setEditingAsset({ ...editingAsset, campaign: e.target.value, tags: [e.target.value] })}
+                  />
                 </div>
                 <div>
                   <h4 className="font-semibold mb-2 flex items-center"><Tag className="mr-2 h-4 w-4 text-muted-foreground" /> Tags</h4>
-                  <Input defaultValue={selectedAsset.tags.join(', ')} placeholder="Add tags, comma separated" />
+                  <Input
+                    value={(editingAsset.tags || []).join(', ')}
+                    onChange={(e) => setEditingAsset({ ...editingAsset, tags: e.target.value.split(',').map(t => t.trim()) })}
+                    placeholder="Add tags, comma separated"
+                  />
+                   <p className="text-xs text-muted-foreground mt-1">The first tag is used as the category.</p>
                 </div>
                 <Separator />
                 <div>
@@ -238,7 +308,7 @@ export default function AssetsPage() {
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setSelectedAsset(null)}>Close</Button>
-              <Button>Save Changes</Button>
+              <Button onClick={handleSaveChanges}>Save Changes</Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
@@ -320,14 +390,22 @@ function UploadAssetModal({ isOpen, onClose, onUploadSuccess }: UploadAssetModal
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'An unknown error occurred';
       setError(errorMessage);
-      alert(`Upload Failed: ${errorMessage}`);
     } finally {
       setIsUploading(false);
     }
   };
 
+  const handleClose = () => {
+    setName('');
+    setCategory('');
+    setFile(null);
+    setError(null);
+    setIsUploading(false);
+    onClose();
+  }
+
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
+    <Dialog open={isOpen} onOpenChange={handleClose}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Upload New Asset</DialogTitle>
@@ -377,7 +455,7 @@ function UploadAssetModal({ isOpen, onClose, onUploadSuccess }: UploadAssetModal
           </div>
           {error && <p className="text-sm text-red-500">{error}</p>}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={isUploading}>
+            <Button type="button" variant="outline" onClick={handleClose} disabled={isUploading}>
               Cancel
             </Button>
             <Button type="submit" disabled={isUploading || !file}>

@@ -52,6 +52,7 @@ export default function GeneratePage() {
   const [isLoading, setIsLoading] = useState(false);
   const [isPolling, setIsPolling] = useState(false);
   const [refinementPrompt, setRefinementPrompt] = useState('');
+  const [videoRefinementPrompt, setVideoRefinementPrompt] = useState('');
   const [selectedGuidelines, setSelectedGuidelines] = useState<Set<string>>(new Set());
   const [inputImages, setInputImages] = useState<File[]>([]);
   const {toast} = useToast();
@@ -218,11 +219,48 @@ export default function GeneratePage() {
     }
   };
 
+  const handleVideoRefine = async () => {
+    if (!videoRefinementPrompt || !generatedVideo) return;
+    setIsLoading(true);
+    setIsPolling(true);
+    try {
+      // Combine original prompt with refinement prompt
+      const fullPrompt = `${prompt}. ${videoRefinementPrompt}`;
+      
+      // Use the existing video generation with the refined prompt
+      // We'll pass the original parameters but with enhanced prompt
+      const generateParams: any = {
+        prompt: fullPrompt,
+        aspectRatio,
+        durationSeconds: videoDuration,
+        resolution: videoResolution
+      };
+      
+      // If we had input images, reuse them
+      if (inputImages.length > 0) {
+        const [startImageFile, endImageFile] = inputImages;
+        generateParams.startImage = await convertImageToBase64(startImageFile);
+        if (endImageFile) {
+          generateParams.endImage = await convertImageToBase64(endImageFile);
+        }
+      }
+      
+      const result = await generateVideoFromTextPrompt(generateParams);
+      startPolling(result.operationName);
+      setVideoRefinementPrompt('');
+    } catch (error: any) {
+      toast({variant: 'destructive', title: 'Video Refinement Failed', description: error.message});
+      setIsLoading(false);
+      setIsPolling(false);
+    }
+  };
+
   const handleStartOver = () => {
     setGeneratedImage(null);
     setGeneratedVideo(null);
     setPrompt('');
     setRefinementPrompt('');
+    setVideoRefinementPrompt('');
     setInputImages([]);
     stopPolling();
   };
@@ -586,6 +624,21 @@ export default function GeneratePage() {
                     onChange={e => setRefinementPrompt(e.target.value)}
                   />
                   <Button onClick={handleRefine} disabled={!refinementPrompt}><Wand2 className="h-4 w-4" /></Button>
+                </div>
+              )}
+              {generatedVideo && generationType === 'video' && (
+                <div className="flex gap-2">
+                  <Input
+                    placeholder="Refine with another prompt... (e.g., 'make it more vibrant')"
+                    value={videoRefinementPrompt}
+                    onChange={e => setVideoRefinementPrompt(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' && videoRefinementPrompt) {
+                        handleVideoRefine();
+                      }
+                    }}
+                  />
+                  <Button onClick={handleVideoRefine} disabled={!videoRefinementPrompt}><Wand2 className="h-4 w-4" /></Button>
                 </div>
               )}
               <div className="flex gap-2">

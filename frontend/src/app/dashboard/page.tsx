@@ -90,9 +90,9 @@ export default function DashboardPage() {
             ) : (
               <div className="grid grid-cols-2 gap-4">
                   {recentAssets.map(asset => (
-                      <Link href="/dashboard/assets" key={asset.id} className="group relative">
-                          <Image src={asset.thumbnailUrl} alt={asset.name} width={300} height={200} className="rounded-md object-cover aspect-video transition-transform group-hover:scale-105" />
-                          <div className="absolute bottom-0 left-0 right-0 bg-black/50 p-2 text-white rounded-b-md">
+                      <Link href="/dashboard/assets" key={asset.id} className="group relative block overflow-hidden rounded-md">
+                          <Image src={asset.thumbnailUrl} alt={asset.name} width={300} height={200} className="w-full object-cover aspect-video transition-transform group-hover:scale-105" />
+                          <div className="absolute bottom-0 left-0 right-0 bg-black/50 p-2 text-white">
                               <p className="text-xs font-semibold truncate">{asset.campaign} - {asset.name}</p>
                           </div>
                       </Link>

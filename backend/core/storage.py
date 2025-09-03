@@ -6,7 +6,6 @@ from typing import Optional
 
 from google.cloud import storage
 from google.cloud import firestore
-from google.api_core.exceptions import NotFound
 from pydantic import ValidationError
 
 from backend.core.config import settings
@@ -20,6 +19,7 @@ bucket = storage_client.bucket(settings.GCS_BUCKET_NAME)
 
 # --- Firestore Client ---
 firestore_db = firestore.AsyncClient(project=settings.PROJECT_ID)
+ASSET_GROUPS_COLLECTION = "asset_groups"
 
 
 def _get_signed_url(blob_path: str) -> str:
@@ -52,17 +52,20 @@ def _generate_placeholder_image() -> bytes:
   return buf.read()
 
 
-def get_asset_group(asset_group_id: str) -> Optional[AssetGroup]:
+async def get_asset_group(asset_group_id: str) -> Optional[AssetGroup]:
   """
-  Retrieves a single AssetGroup from GCS and populates its versions with fresh signed URLs.
+  Retrieves a single AssetGroup from Firestore and populates its versions with fresh signed URLs.
   """
-  blob_name = f"assets/{asset_group_id}/group.json"
-  blob = bucket.blob(blob_name)
+  doc_ref = firestore_db.collection(ASSET_GROUPS_COLLECTION).document(asset_group_id)
   try:
-    group_data = blob.download_as_string()
-    asset_group = AssetGroup.model_validate_json(group_data)
+    doc = await doc_ref.get()
+    if not doc.exists:
+      logger.warning(f"Asset group not found in Firestore: {asset_group_id}")
+      return None
 
-    # Dynamically generate signed URLs for all versions, avoiding duplicate calls
+    asset_group = AssetGroup.model_validate(doc.to_dict())
+
+    # Dynamically generate signed URLs for all versions
     for version in asset_group.versions:
       signed_url = _get_signed_url(version.gcs_path)
       version.url = signed_url
@@ -70,43 +73,28 @@ def get_asset_group(asset_group_id: str) -> Optional[AssetGroup]:
 
     # Ensure the active version also has a fresh URL
     if asset_group.active_version:
-      # The active_version is a copy of one of the versions in the list.
-      # We need to find it and ensure its URL is set.
       for v in asset_group.versions:
         if v.id == asset_group.active_version.id:
           asset_group.active_version.url = v.url
           asset_group.active_version.thumbnail_url = v.thumbnail_url
           break
     return asset_group
-  except NotFound:
-    logger.warning(f"Asset group metadata not found: {blob_name}")
-    return None
   except ValidationError as e:
     logger.error(
-      f"Failed to validate AssetGroup data from GCS for {asset_group_id}: {e}"
+      f"Failed to validate AssetGroup data from Firestore for {asset_group_id}: {e}"
     )
     return None
 
 
-def list_asset_groups() -> list[AssetGroup]:
+async def list_asset_groups() -> list[AssetGroup]:
   """
-  Lists all AssetGroups, generating signed URLs only for the active version
-  to improve performance.
+  Lists all AssetGroups from Firestore, generating signed URLs only for the active version.
   """
   asset_groups = []
-  # Use storage.Client.list_blobs to correctly handle prefixes
-  blobs = storage_client.list_blobs(bucket.name, prefix="assets/", delimiter="/")
-
-  # The prefixes are available in the `prefixes` property of the iterator
-  list(blobs)  # Consume the iterator to populate prefixes
-
-  for prefix in blobs.prefixes:
-    group_id = prefix.strip("/").split("/")[-1]
-    blob_name = f"assets/{group_id}/group.json"
-    blob = bucket.blob(blob_name)
+  docs = firestore_db.collection(ASSET_GROUPS_COLLECTION).stream()
+  async for doc in docs:
     try:
-      group_data = blob.download_as_string()
-      asset_group = AssetGroup.model_validate_json(group_data)
+      asset_group = AssetGroup.model_validate(doc.to_dict())
 
       # OPTIMIZATION: Only generate signed URL for the active version
       if asset_group.active_version:
@@ -114,7 +102,7 @@ def list_asset_groups() -> list[AssetGroup]:
         asset_group.active_version.url = signed_url
         asset_group.active_version.thumbnail_url = signed_url
 
-      # Clear URLs for other versions to avoid returning stale/empty data
+      # Clear URLs for other versions
       for version in asset_group.versions:
         if asset_group.active_version and version.id == asset_group.active_version.id:
           continue
@@ -122,23 +110,19 @@ def list_asset_groups() -> list[AssetGroup]:
         version.thumbnail_url = ""
 
       asset_groups.append(asset_group)
-    except NotFound:
-      logger.warning(f"Asset group metadata not found for prefix: {prefix}")
     except ValidationError as e:
-      logger.error(f"Failed to validate AssetGroup data for {group_id}: {e}")
-
+      logger.error(f"Failed to validate AssetGroup data for doc {doc.id}: {e}")
   return asset_groups
 
 
-def save_asset_group(asset_group: AssetGroup):
+async def save_asset_group(asset_group: AssetGroup):
   """
-  Saves or updates an AssetGroup's metadata file in GCS.
+  Saves or updates an AssetGroup's metadata in Firestore.
   The signed URLs are NOT saved; only the permanent GCS path is stored.
   """
-  # Create a deep copy to avoid modifying the original object in memory
   group_to_save = asset_group.model_copy(deep=True)
 
-  # Before saving, strip the temporary signed URLs to store only the GCS path
+  # Before saving, strip the temporary signed URLs
   for version in group_to_save.versions:
     version.url = ""
     version.thumbnail_url = ""
@@ -146,12 +130,9 @@ def save_asset_group(asset_group: AssetGroup):
     group_to_save.active_version.url = ""
     group_to_save.active_version.thumbnail_url = ""
 
-  blob_name = f"assets/{group_to_save.id}/group.json"
-  blob = bucket.blob(blob_name)
-  blob.upload_from_string(
-    group_to_save.model_dump_json(indent=2), content_type="application/json"
-  )
-  logger.info(f"Saved asset group metadata to {blob_name}")
+  doc_ref = firestore_db.collection(ASSET_GROUPS_COLLECTION).document(group_to_save.id)
+  await doc_ref.set(group_to_save.model_dump())
+  logger.info(f"Saved asset group metadata to Firestore: {group_to_save.id}")
 
 
 def create_asset_version_in_gcs(
@@ -159,37 +140,31 @@ def create_asset_version_in_gcs(
 ) -> AssetVersion:
   """
   Creates a new asset version by uploading a placeholder image to GCS.
-  The AssetVersion model is populated with the permanent GCS path and temporary signed URLs.
   """
   version_id = f"asset_ver_{uuid.uuid4().hex[:10]}"
   file_name = f"{version_id}.png"
   blob_name = f"assets/{asset_group_id}/{file_name}"
   gcs_path = f"gs://{bucket.name}/{blob_name}"
 
-  # In a real scenario, this would be the generated image from a model
   image_bytes = _generate_placeholder_image()
 
   blob = bucket.blob(blob_name)
   blob.upload_from_string(image_bytes, content_type="image/png")
 
-  # Generate signed URLs for immediate use
   signed_url = _get_signed_url(gcs_path)
 
-  # Create the AssetVersion model
   new_version = AssetVersion(
     id=version_id,
     source_prompt=source_prompt,
     source_version_id=source_version_id,
     gcs_path=gcs_path,
     url=signed_url,
-    thumbnail_url=signed_url,  # For simplicity, using the same URL
+    thumbnail_url=signed_url,
   )
 
-  # Store metadata on the GCS object (optional but good practice)
   metadata_to_set = new_version.model_dump(
     exclude={"url", "thumbnail_url"}, exclude_none=True
   )
-  # GCS metadata values must be strings
   for key, value in metadata_to_set.items():
     metadata_to_set[key] = str(value)
 
@@ -211,14 +186,12 @@ def create_asset_version_from_upload(
   Creates a new asset version from an uploaded file.
   """
   version_id = f"asset_ver_{uuid.uuid4().hex[:10]}"
-  # Use a sanitized version of the original filename
   blob_name = f"assets/{asset_group_id}/{version_id}_{file_name}"
   gcs_path = f"gs://{bucket.name}/{blob_name}"
 
   blob = bucket.blob(blob_name)
   blob.upload_from_string(file_content, content_type=file_content_type)
 
-  # Generate signed URLs for immediate use
   signed_url = _get_signed_url(gcs_path)
 
   new_version = AssetVersion(

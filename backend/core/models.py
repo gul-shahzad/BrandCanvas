@@ -1,6 +1,6 @@
+import uuid
 from datetime import UTC, datetime
 from enum import Enum
-from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -58,7 +58,10 @@ class Criterion(BaseModel):
 
 
 class Guideline(BaseModel):
-  guideline_id: str = Field(..., description="Unique identifier for the guideline")
+  guideline_id: str = Field(
+    default_factory=lambda: f"guide_{uuid.uuid4().hex[:10]}",
+    description="Unique identifier for the guideline",
+  )
   guideline_version_id: str
   name: str
   description: str
