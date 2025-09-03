@@ -204,16 +204,11 @@ class TestVideoServiceIntegration:
     video_data = b"fake_video_data"
     video_base64 = base64.b64encode(video_data).decode()
 
-    # Setup proper mock for generate_content - it's called directly on the model
-    mock_model = MagicMock()
+    # Setup proper mock for generate_content - it's called directly on models
     mock_response = MagicMock()
     mock_response.text = "Edit plan: Apply slow motion at 50% speed"
-    # The model's generate_content is called directly
-    mock_model.generate_content.return_value = mock_response
-    mock_genai_client.models.get.return_value = mock_model
-
-    # Set gemini_client to None so it uses genai_client
-    video_service.gemini_client = None
+    # The models.generate_content is called directly
+    mock_genai_client.models.generate_content.return_value = mock_response
 
     request = VideoEditRequest(
       source_video=video_base64,

@@ -357,9 +357,7 @@ class TestVideoService:
     # Setup mock response
     mock_response = MagicMock()
     mock_response.text = "Edit plan: Apply slow motion effect at 50% speed"
-    mock_model = MagicMock()
-    mock_model.generate_content.return_value = mock_response
-    mock_genai_client.models.get.return_value = mock_model
+    mock_genai_client.models.generate_content.return_value = mock_response
 
     # Create edit request
     request = VideoEditRequest(

@@ -256,14 +256,16 @@ class VideoService:
         resolution = "720p"
 
       logger.info(
-        f"Video configuration: duration={duration}s, resolution={resolution}, aspect_ratio={veo_aspect_ratio}"
+        f"Video configuration: duration={duration}s, resolution={resolution}, aspect_ratio={veo_aspect_ratio}, audio={request.include_audio}"
       )
 
+      # Include audio generation based on request parameter
       config = GenerateVideosConfig(
         aspect_ratio=veo_aspect_ratio,
         output_gcs_uri=output_gcs_uri,
         duration_seconds=duration,
         resolution=resolution,  # Veo 3.0 specific parameter
+        generate_audio=request.include_audio,  # Control audio generation
       )
 
       # Start video generation (returns an operation)
@@ -290,6 +292,7 @@ class VideoService:
           "prompt": request.prompt,
           "guideline_ids": request.guideline_ids,
           "aspect_ratio": veo_aspect_ratio,
+          "include_audio": request.include_audio,  # Track audio preference
           "status": "processing",
           "message": "Video generation started. Poll for status updates.",
         },
@@ -472,11 +475,13 @@ class VideoService:
       # Prepare the image parts for Veo
       # Veo 3.0 expects images to be passed as part of the prompt
 
+      # Include audio generation based on request parameter
       config = GenerateVideosConfig(
         aspect_ratio=veo_aspect_ratio,
         output_gcs_uri=output_gcs_uri,
         duration_seconds=duration,
         resolution=resolution,
+        generate_audio=request.include_audio,  # Control audio generation
       )
 
       # For image-to-video, we need to pass the image along with the prompt
@@ -642,6 +647,7 @@ class VideoService:
           "has_start_frame": bool(request.start_frame),
           "has_end_frame": bool(request.end_frame),
           "duration_seconds": request.duration_seconds,
+          "include_audio": request.include_audio,  # Track audio preference
           "status": "processing",
           "message": "Image-to-video generation started. Poll for status updates.",
         },
@@ -677,12 +683,11 @@ class VideoService:
     # In a real scenario, this would interact with a video editing API or
     # generate detailed instructions for a human editor or another AI model.
     try:
-      # Use Gemini client with API key if available, otherwise use Vertex AI
-      client = self.gemini_client if self.gemini_client else self.genai_client
-      model = client.models.get(self.model_config.gemini_model)
-      response = model.generate_content(
+      # Use the genai client for Gemini model
+      response = self.genai_client.models.generate_content(
+        model=self.model_config.gemini_model,
         contents=[
-          types.Part.from_text(edit_prompt),
+          types.Part.from_text(text=edit_prompt),
           types.Part.from_bytes(
             data=source_video_bytes, mime_type=request.source_mime_type
           ),
