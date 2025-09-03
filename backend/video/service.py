@@ -16,6 +16,7 @@ from backend.video.models import (
   AspectRatio,
   CloudStorageConfig,
   VideoEditRequest,
+  VideoFormat,
   VideoGenerationRequest,
   VideoGenerationResponse,
   VideoGenerationType,
@@ -261,7 +262,7 @@ class VideoService:
         output_format = "webm"
       elif request.output_format == VideoFormat.MP4:
         output_format = "mp4"
-      
+
       logger.info(
         f"Video configuration: duration={duration}s, resolution={resolution}, aspect_ratio={veo_aspect_ratio}, audio={request.include_audio}, format={output_format}"
       )
@@ -479,7 +480,7 @@ class VideoService:
         output_format = "webm"
       elif request.output_format == VideoFormat.MP4:
         output_format = "mp4"
-      
+
       logger.info(
         f"Starting image-to-video generation with Veo 3.0 - Start frame: {bool(request.start_frame)}, End frame: {bool(request.end_frame)}"
       )

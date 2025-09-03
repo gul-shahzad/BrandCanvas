@@ -1,6 +1,7 @@
 'use client';
 
 import {useState, useEffect} from 'react';
+import {auth} from '@/lib/firebase';
 import {Button} from '@/components/ui/button';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
 import {Textarea} from '@/components/ui/textarea';
@@ -50,7 +51,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import {Accordion, AccordionContent, AccordionItem, AccordionTrigger} from "@/components/ui/accordion";
 import {Switch} from "@/components/ui/switch";
-import {videoAPI, VideoGenerationRequest} from '@/lib/api/video';
+import {VideoGenerationRequest} from '@/lib/api/video';
 import {generationAPI} from '@/lib/api/generation';
 import { assetsAPI } from '@/lib/api/assets';
 
@@ -107,18 +108,29 @@ export default function GeneratePage() {
 
   const {startPolling, stopPolling} = usePolling(async (operationName: string) => {
     try {
-      const status = await videoAPI.checkVideoStatus(operationName);
+      // Get auth token for server action
+      const user = auth.currentUser;
+      let authToken: string | undefined;
+      if (user) {
+        authToken = await user.getIdToken();
+      }
+      
+      const status = await checkVideoGenerationStatus({
+        operationName,
+        authToken
+      });
+      
       if (status.done) {
         stopPolling();
         setIsLoading(false);
         setIsPolling(false);
         if (status.error) {
           toast({variant: 'destructive', title: 'Video Generation Failed', description: status.error});
-        } else if (status.videoUris && status.videoUris.length > 0) {
+        } else if (status.videoUri) {
           const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
-          const videoUrl = status.videoUris[0].startsWith('http')
-            ? status.videoUris[0]
-            : `${API_URL}${status.videoUris[0]}`;
+          const videoUrl = status.videoUri.startsWith('http')
+            ? status.videoUri
+            : `${API_URL}${status.videoUri}`;
           setGeneratedVideo(videoUrl);
         }
       }
@@ -283,6 +295,13 @@ export default function GeneratePage() {
           }
         }
 
+        // Get auth token for server action
+        const user = auth.currentUser;
+        if (user) {
+          const token = await user.getIdToken();
+          generateParams.authToken = token;
+        }
+
         const result = await generateVideoFromTextPrompt(generateParams);
         startPolling(result.operationName);
       }
@@ -331,6 +350,14 @@ export default function GeneratePage() {
           generateParams.endImage = await convertImageToBase64(endImageFile);
         }
       }
+      
+      // Get auth token for server action
+      const user = auth.currentUser;
+      if (user) {
+        const token = await user.getIdToken();
+        generateParams.authToken = token;
+      }
+      
       const result = await generateVideoFromTextPrompt(generateParams);
       startPolling(result.operationName);
       setVideoRefinementPrompt('');

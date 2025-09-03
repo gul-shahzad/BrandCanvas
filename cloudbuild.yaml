@@ -51,7 +51,7 @@ steps:
       - '8080'
       - '--allow-unauthenticated'
       - '--set-env-vars'
-      - 'PROJECT_ID=$PROJECT_ID,GCP_PROJECT=$PROJECT_ID,ENVIRONMENT=${_ENVIRONMENT}'
+      - 'PROJECT_ID=$PROJECT_ID,GCP_PROJECT=$PROJECT_ID,ENVIRONMENT=${_ENVIRONMENT},ALLOWED_ORIGINS=${_ALLOWED_ORIGINS}'
       - '--service-account'
       - '${_SERVICE_ACCOUNT}'
     id: 'deploy-cloud-run'
@@ -68,6 +68,7 @@ substitutions:
   _MIN_INSTANCES: '1'
   _ENVIRONMENT: 'production'
   _SERVICE_ACCOUNT: 'brand-aligner-sa@${PROJECT_ID}.iam.gserviceaccount.com'
+  _ALLOWED_ORIGINS: '["https://brand-aligner-2--brand-aligner-2.europe-west4.hosted.app"]'
 
 # Build configuration
 options:

@@ -32,8 +32,35 @@ export interface VideoGenerationResponse {
 }
 
 export class VideoAPIClient extends AuthenticatedAPIClient {
+  private authToken?: string;
+  
   constructor(baseUrl?: string) {
     super(baseUrl);
+  }
+  
+  /**
+   * Set an explicit auth token to use instead of getting it from Firebase
+   */
+  setAuthToken(token: string) {
+    this.authToken = token;
+  }
+  
+  /**
+   * Override getAuthHeaders to use explicit token if set
+   */
+  protected async getAuthHeaders(): Promise<HeadersInit> {
+    const headers: HeadersInit = {
+      'Content-Type': 'application/json',
+    };
+
+    // Use explicit token if set (for server actions)
+    if (this.authToken) {
+      headers['Authorization'] = `Bearer ${this.authToken}`;
+      return headers;
+    }
+
+    // Otherwise fall back to parent implementation (Firebase auth)
+    return super.getAuthHeaders();
   }
 
   /**
@@ -109,7 +136,7 @@ export class VideoAPIClient extends AuthenticatedAPIClient {
     videoUris?: string[];
     metadata?: Record<string, any>;
   }> {
-    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/videos/operations/${encodeURIComponent(operationId)}`, {
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/videos/status/${encodeURIComponent(operationId)}`, {
       method: 'GET',
     });
 

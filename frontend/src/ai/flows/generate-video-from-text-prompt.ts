@@ -27,6 +27,7 @@ const GenerateVideoFromTextPromptInputSchema = z.object({
   startImage: z.string().optional().describe('Base64-encoded start frame image.'),
   endImage: z.string().optional().describe('Base64-encoded end frame image.'),
   includeAudio: z.boolean().optional().describe('Whether to include audio in the generated video.'),
+  authToken: z.string().optional().describe('Firebase auth token for API authentication.'),
 });
 
 // Define the output schema for the generateVideoFromTextPrompt flow.
@@ -40,6 +41,7 @@ export type GenerateVideoFromTextPromptOutput = z.infer<typeof GenerateVideoFrom
 // Define the input schema for checking the video generation status.
 const CheckVideoStatusInputSchema = z.object({
   operationName: z.string(),
+  authToken: z.string().optional().describe('Firebase auth token for API authentication.'),
 });
 
 // Define the output schema for checking the video generation status.
@@ -81,6 +83,11 @@ const generateVideoFromTextPromptFlow = ai.defineFlow(
   async input => {
     // Call our backend API instead of using Genkit's AI directly
     const videoClient = new VideoAPIClient();
+    
+    // Set auth token if provided
+    if (input.authToken) {
+      videoClient.setAuthToken(input.authToken);
+    }
     
     // Prepare the request for our backend
     const request = {
@@ -127,6 +134,11 @@ const checkVideoGenerationStatusFlow = ai.defineFlow(
   async input => {
     // Call our backend API to check video status
     const videoClient = new VideoAPIClient();
+    
+    // Set auth token if provided
+    if (input.authToken) {
+      videoClient.setAuthToken(input.authToken);
+    }
     
     try {
       const status = await videoClient.checkVideoStatus(input.operationName);

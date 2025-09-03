@@ -229,38 +229,46 @@ async def update_campaign_status(
   current_user: dict = Depends(get_current_user),
 ) -> Campaign:
   """Updates the status of a campaign."""
-  logger.info(f"Updating campaign {campaign_id} status to {status_update.campaign_status}")
+  logger.info(
+    f"Updating campaign {campaign_id} status to {status_update.campaign_status}"
+  )
   doc_ref = firestore_db.collection("campaigns").document(campaign_id)
   doc = await doc_ref.get()
   if not doc.exists:
     raise HTTPException(
       status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
     )
-  
+
   campaign = Campaign(**doc.to_dict())
   current_status = campaign.campaign_status
   new_status = status_update.campaign_status
-  
+
   # Validate status transitions
   valid_transitions = {
     CampaignStatus.DRAFT: [CampaignStatus.PENDING_APPROVAL],
-    CampaignStatus.PENDING_APPROVAL: [CampaignStatus.DRAFT, CampaignStatus.APPROVED, CampaignStatus.REJECTED],
+    CampaignStatus.PENDING_APPROVAL: [
+      CampaignStatus.DRAFT,
+      CampaignStatus.APPROVED,
+      CampaignStatus.REJECTED,
+    ],
     CampaignStatus.APPROVED: [CampaignStatus.DRAFT],
     CampaignStatus.REJECTED: [CampaignStatus.DRAFT],
   }
-  
+
   if new_status not in valid_transitions.get(current_status, []):
     raise HTTPException(
       status_code=status.HTTP_400_BAD_REQUEST,
-      detail=f"Invalid status transition from {current_status.value} to {new_status.value}"
+      detail=f"Invalid status transition from {current_status.value} to {new_status.value}",
     )
-  
-  await doc_ref.update({
-    "campaign_status": new_status.value,
-    "campaign_version_id": str(uuid.uuid4()),
-    "last_updated": datetime.now(UTC)
-  })
-  
+
+  await doc_ref.update(
+    {
+      "campaign_status": new_status.value,
+      "campaign_version_id": str(uuid.uuid4()),
+      "last_updated": datetime.now(UTC),
+    }
+  )
+
   updated_doc = await doc_ref.get()
   return Campaign(**updated_doc.to_dict())
 
