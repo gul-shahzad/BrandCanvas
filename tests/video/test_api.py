@@ -125,7 +125,7 @@ class TestVideoGenerationEndpoints:
 
     # Make request
     response = test_client.post(
-      "/api/v1/video/generate",
+      "/api/v1/videos",
       json={
         "prompt": "A serene mountain landscape",
         "aspect_ratio": "16:9",  # Use actual enum value
@@ -149,7 +149,7 @@ class TestVideoGenerationEndpoints:
 
     # Make request
     response = test_client.post(
-      "/api/v1/video/generate",
+      "/api/v1/videos",
       json={
         "prompt": "Zoom out from the object",
         "start_frame": sample_image_base64,
@@ -171,7 +171,7 @@ class TestVideoGenerationEndpoints:
 
     # Make request
     response = test_client.post(
-      "/api/v1/video/generate",
+      "/api/v1/videos",
       json={
         "prompt": "Smooth transition between frames",
         "start_frame": sample_image_base64,
@@ -192,7 +192,7 @@ class TestVideoGenerationEndpoints:
 
     # Make request
     response = test_client.post(
-      "/api/v1/video/generate",
+      "/api/v1/videos",
       json={
         "prompt": "Corporate office environment",
         "guideline_ids": ["guideline1", "guideline2"],
@@ -210,7 +210,7 @@ class TestVideoGenerationEndpoints:
 
     # Make request
     response = test_client.post(
-      "/api/v1/video/generate",
+      "/api/v1/videos",
       json={
         "prompt": "Beautiful sunset scene",
         "negative_prompt": "people, cars, buildings",
@@ -241,12 +241,12 @@ class TestVideoGenerationEndpoints:
       mock_service.check_video_operation_status.return_value = VideoOperationStatus(
         operation_id="test-operation-123",
         done=True,
-        video_uris=["/api/v1/video/stream/bucket/path/video.mp4"],
+        video_uris=["/api/v1/videos/bucket/path/video.mp4/stream"],
         metadata={"status": "completed"},
       )
 
       # Make request inside the with block
-      response = test_client.get("/api/v1/video/status/test-operation-123")
+      response = test_client.get("/api/v1/videos/operations/test-operation-123")
 
       # Verify response
       assert response.status_code == status.HTTP_200_OK
@@ -266,7 +266,7 @@ class TestVideoGenerationEndpoints:
       )
 
       # Make request inside the with block
-      response = test_client.get("/api/v1/video/status/test-operation-123")
+      response = test_client.get("/api/v1/videos/operations/test-operation-123")
 
       # Verify response
       assert response.status_code == status.HTTP_200_OK
@@ -280,7 +280,7 @@ class TestVideoGenerationEndpoints:
 
     # Make request
     response = test_client.post(
-      "/api/v1/video/edit",
+      "/api/v1/videos/edits",
       json={
         "source_video": sample_image_base64,
         "source_mime_type": "video/mp4",
@@ -309,7 +309,7 @@ class TestVideoGenerationEndpoints:
       mock_storage.return_value.bucket.return_value = mock_bucket
 
       # Make request
-      response = test_client.get("/api/v1/video/stream/test-bucket/videos/test.mp4")
+      response = test_client.get("/api/v1/videos/test-bucket/videos/test.mp4/stream")
 
       # Verify response
       assert response.status_code == status.HTTP_200_OK
@@ -326,7 +326,7 @@ class TestVideoGenerationEndpoints:
 
       # Make request
       response = test_client.get(
-        "/api/v1/video/stream/test-bucket/videos/nonexistent.mp4"
+        "/api/v1/videos/test-bucket/videos/nonexistent.mp4/stream"
       )
 
       # Verify response - could be 404 or 500 depending on error handling
@@ -338,7 +338,7 @@ class TestVideoGenerationEndpoints:
   def test_generate_invalid_aspect_ratio(self, test_client):
     """Test generation with invalid aspect ratio."""
     response = test_client.post(
-      "/api/v1/video/generate",
+      "/api/v1/videos",
       json={"prompt": "Test video", "aspect_ratio": "invalid_ratio"},
     )
 
@@ -353,7 +353,7 @@ class TestVideoGenerationEndpoints:
   def test_generate_invalid_duration(self, test_client):
     """Test generation with invalid duration."""
     response = test_client.post(
-      "/api/v1/video/generate",
+      "/api/v1/videos",
       json={
         "prompt": "Test video",
         "duration_seconds": 100,  # Too long (max is 60)
@@ -369,7 +369,7 @@ class TestVideoGenerationEndpoints:
   def test_generate_missing_prompt(self, test_client):
     """Test generation without required prompt field."""
     response = test_client.post(
-      "/api/v1/video/generate", json={"aspect_ratio": "landscape"}
+      "/api/v1/videos", json={"aspect_ratio": "landscape"}
     )
 
     # Should fail validation

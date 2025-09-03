@@ -29,8 +29,8 @@ from backend.core.config import settings
 logger = logging.getLogger(__name__)
 
 router = APIRouter(
-  prefix="/video",
-  tags=["video"],
+  prefix="/videos",
+  tags=["videos"],
 )
 
 # Initialize the video service with proper configuration
@@ -79,7 +79,7 @@ class EditVideoRequest(BaseModel):
 
 # API Endpoints
 @router.post(
-  "/generate",
+  "",
   response_model=VideoGenerationResponse,
   status_code=status.HTTP_201_CREATED,
 )
@@ -87,7 +87,7 @@ async def generate_video(
   request: GenerateVideoRequest, current_user: dict = Depends(get_current_user)
 ):
   """
-  Generate a new video based on text prompt and optional images.
+  Create a new video based on text prompt and optional images.
 
   - If only prompt is provided: Text-to-video generation
   - If prompt + start/end frames: Image-to-video generation
@@ -184,7 +184,7 @@ async def generate_video(
 
 
 @router.post(
-  "/edit",
+  "/edits",
   response_model=VideoGenerationResponse,
   status_code=status.HTTP_201_CREATED,
 )
@@ -192,7 +192,7 @@ async def edit_video(
   request: EditVideoRequest, current_user: dict = Depends(get_current_user)
 ):
   """
-  Edit an existing video based on instructions.
+  Create a new video edit based on instructions.
   """
   try:
     # Convert API request to service request
@@ -222,7 +222,7 @@ async def check_video_status(
   operation_id: str, current_user: dict = Depends(get_current_user)
 ):
   """
-  Check the status of a video generation operation.
+  Get the status of a video generation operation.
 
   Returns the current status and video URIs if generation is complete.
   """
@@ -240,7 +240,7 @@ async def check_video_status(
 @router.get("/stream/{video_path:path}")
 async def stream_video(video_path: str, current_user: dict = Depends(get_current_user)):
   """
-  Stream a video from GCS.
+  Get a video stream from GCS.
 
   This endpoint acts as a proxy to serve videos from GCS without requiring public access.
   """
@@ -290,7 +290,7 @@ async def video_health_check(current_user: dict = Depends(get_current_user)):
   """Check if video service is operational."""
   return {
     "status": "healthy",
-    "service": "video",
+    "service": "videos",
     "veo_model": video_service.model_config.veo_model,
     "gemini_model": video_service.model_config.gemini_model,
     "project_id": settings.PROJECT_ID,

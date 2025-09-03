@@ -225,7 +225,7 @@ The API follows RESTful conventions.
 
 ### **Video Generation**
 
-* POST /v1/video/generate: Generates a new video using Google Veo 3.0.
+* POST /v1/videos: Creates a new video using Google Veo 3.0.
   * **Body**: 
     ```json
     {
@@ -248,14 +248,14 @@ The API follows RESTful conventions.
     - Uses Gemini 2.5 Pro for end frame analysis when both frames provided
     - Automatic prompt enhancement based on frame images
 
-* POST /v1/video/edit: Edits an existing video (placeholder for future implementation).
+* POST /v1/videos/edits: Creates a video edit (placeholder for future implementation).
   * **Body**: { "source_video": "base64_encoded_video", "instruction": "Edit instructions" }
 
-* GET /v1/video/status/{operation_id}: Checks video generation status.
+* GET /v1/videos/operations/{operation_id}: Gets video generation operation status.
   * **Response**: Returns operation status and video URIs when complete
   * **Polling**: Frontend polls this endpoint until video is ready
 
-* GET /v1/video/stream/{video_path}: Streams video from Google Cloud Storage.
+* GET /v1/videos/{video_path}/stream: Gets video stream from Google Cloud Storage.
   * Acts as a proxy to serve videos without requiring public GCS access
   * Returns video with appropriate headers for browser playback
 
