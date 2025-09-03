@@ -17,14 +17,13 @@ import {Sparkles, Wand2, Plus, CornerDownLeft, Palette, Video, FileText, Upload,
 import {Input} from '@/components/ui/input';
 import {Tabs, TabsContent, TabsList, TabsTrigger} from '@/components/ui/tabs';
 import {
-  generateImageFromTextPrompt,
   refineGeneratedImage,
   checkVideoGenerationStatus,
   generateVideoFromTextPrompt,
 } from '@/ai/actions';
 import {useToast} from '@/hooks/use-toast';
 import {usePolling} from '@/hooks/use-polling';
-import type {Guideline} from '@/lib/types';
+import type {Guideline, ImageGenerationRequest, AspectRatio, ImageResolution, PersonGeneration, SafetyFilterLevel} from '@/lib/types';
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -33,6 +32,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { Switch } from "@/components/ui/switch";
+import { generationAPI } from '@/lib/api/generation';
 
 const placeholderGuidelines: Guideline[] = [
   {guideline_id: '1', name: 'Primary Brand Guidelines', applicable_categories: ['core', 'marketing'], description: 'Core color and logo usage rules. Our main colors are #4285F4 (blue) and #E3F2FD (light blue). Logo should always have 24px padding...', file_uri: ''},
@@ -54,6 +56,19 @@ export default function GeneratePage() {
   const [selectedGuidelines, setSelectedGuidelines] = useState<Set<string>>(new Set());
   const [inputImages, setInputImages] = useState<File[]>([]);
   const {toast} = useToast();
+
+  const [resolution, setResolution] = useState('1024');
+  const [negativePrompt, setNegativePrompt] = useState('');
+  const [numberOfImages, setNumberOfImages] = useState(1);
+  const [seed, setSeed] = useState<number | undefined>(undefined);
+  const [guidanceScale, setGuidanceScale] = useState<number>(7.5);
+  const [enhancePrompt, setEnhancePrompt] = useState(true);
+  const [personGeneration, setPersonGeneration] = useState<PersonGeneration>('ALLOW_ALL' as PersonGeneration);
+  const [safetyFilterLevel, setSafetyFilterLevel] = useState<SafetyFilterLevel>('BLOCK_SOME' as SafetyFilterLevel);
+  const [addWatermark, setAddWatermark] = useState(false);
+  const [language, setLanguage] = useState('en');
+  const [outputCompressionQuality, setOutputCompressionQuality] = useState<number | undefined>(90);
+
 
   const {startPolling, stopPolling} = usePolling(async (operationName: string) => {
     try {
@@ -118,20 +133,51 @@ export default function GeneratePage() {
     setIsLoading(true);
     setGeneratedImage(null);
     setGeneratedVideo(null);
-    const fullPrompt = getCombinedPrompt();
 
     try {
       if (generationType === 'image') {
-        const inputImagesBase64 = await Promise.all(
-          inputImages.map(file => convertImageToBase64(file))
-        );
-        const result = await generateImageFromTextPrompt({
-          prompt: fullPrompt,
-          inputImages: inputImagesBase64.length > 0 ? inputImagesBase64 : undefined
-        });
-        setGeneratedImage(result.image);
+        const mapAspectRatio = (ratio: string): AspectRatio | undefined => {
+          switch (ratio) {
+            case '1:1': return 'SQUARE' as AspectRatio;
+            case '9:16': return 'VERTICAL' as AspectRatio;
+            case '16:9': return 'HORIZONTAL' as AspectRatio;
+            default: return undefined;
+          }
+        };
+
+        const mapResolution = (res: string): ImageResolution | undefined => {
+            switch(res) {
+                case '1024': return 'RESOLUTION_1K' as ImageResolution;
+                case '2048': return 'RESOLUTION_2K' as ImageResolution;
+                default: return undefined;
+            }
+        }
+        
+        const request: ImageGenerationRequest = {
+          prompt: prompt,
+          images: inputImages.length > 0 ? inputImages : undefined,
+          guideline_ids: Array.from(selectedGuidelines),
+          aspect_ratio: mapAspectRatio(aspectRatio),
+          resolution: mapResolution(resolution),
+          number_of_images: inputImages.length > 0 ? inputImages.length : numberOfImages,
+          negative_prompt: negativePrompt,
+          seed: seed,
+          guidance_scale: guidanceScale,
+          enhance_prompt: enhancePrompt,
+          person_generation: personGeneration,
+          safety_filter_level: safetyFilterLevel,
+          add_watermark: addWatermark,
+          language: language,
+          output_compression_quality: outputCompressionQuality,
+        };
+
+        const result = await generationAPI.generateImage(request);
+        if (result.images && result.images.length > 0) {
+            setGeneratedImage(result.images[0]);
+        }
       } else {
         setIsPolling(true);
+        const fullPrompt = getCombinedPrompt();
         const generateParams: any = {
           prompt: fullPrompt,
           aspectRatio,
@@ -368,66 +414,153 @@ export default function GeneratePage() {
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label>Aspect Ratio</Label>
-                <Select value={aspectRatio} onValueChange={setAspectRatio}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {generationType === 'image' ? (
-                      <>
-                        <SelectItem value="1:1">1:1 (Square)</SelectItem>
-                        <SelectItem value="16:9">16:9 (Widescreen)</SelectItem>
-                        <SelectItem value="9:16">9:16 (Vertical)</SelectItem>
-                        <SelectItem value="4:3">4:3 (Standard)</SelectItem>
-                      </>
-                    ) : (
-                      <>
-                        <SelectItem value="16:9">16:9 (Widescreen)</SelectItem>
-                        <SelectItem value="9:16">9:16 (Vertical)</SelectItem>
-                        <SelectItem value="1:1">1:1 (Square - Converts to 16:9)</SelectItem>
-                        <SelectItem value="4:3">4:3 (Standard - Converts to 16:9)</SelectItem>
-                      </>
-                    )}
-                  </SelectContent>
-                </Select>
-              </div>
-              {generationType === 'image' ? (
+            {inputImages.length === 0 && (
+              <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label>Resolution</Label>
-                  <Select defaultValue="1024">
+                  <Label>Aspect Ratio</Label>
+                  <Select value={aspectRatio} onValueChange={setAspectRatio}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="1024">1024x1024</SelectItem>
-                      <SelectItem value="2048">2048x2048</SelectItem>
+                      {generationType === 'image' ? (
+                        <>
+                          <SelectItem value="1:1">1:1 (Square)</SelectItem>
+                          <SelectItem value="16:9">16:9 (Widescreen)</SelectItem>
+                          <SelectItem value="9:16">9:16 (Vertical)</SelectItem>
+                          <SelectItem value="4:3">4:3 (Standard)</SelectItem>
+                        </>
+                      ) : (
+                        <>
+                          <SelectItem value="16:9">16:9 (Widescreen)</SelectItem>
+                          <SelectItem value="9:16">9:16 (Vertical)</SelectItem>
+                          <SelectItem value="1:1">1:1 (Square - Converts to 16:9)</SelectItem>
+                          <SelectItem value="4:3">4:3 (Standard - Converts to 16:9)</SelectItem>
+                        </>
+                      )}
                     </SelectContent>
                   </Select>
                 </div>
-              ) : (
-                <>
+                {generationType === 'image' ? (
                   <div className="space-y-2">
                     <Label>Resolution</Label>
-                    <Select value={videoResolution} onValueChange={setVideoResolution}>
+                    <Select value={resolution} onValueChange={setResolution}>
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="720p">720p (HD)</SelectItem>
-                        <SelectItem value="1080p">1080p (Full HD)</SelectItem>
+                        <SelectItem value="1024">1024x1024</SelectItem>
+                        <SelectItem value="2048">2048x2048</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
+                ) : (
+                  <>
+                    <div className="space-y-2">
+                      <Label>Resolution</Label>
+                      <Select value={videoResolution} onValueChange={setVideoResolution}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="720p">720p (HD)</SelectItem>
+                          <SelectItem value="1080p">1080p (Full HD)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Duration</Label>
+                      <Select value={videoDuration.toString()} onValueChange={(value) => setVideoDuration(parseInt(value))}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="5" disabled>5 Seconds (Coming Soon)</SelectItem>
+                          <SelectItem value="8">8 Seconds</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            <Accordion type="single" collapsible>
+              <AccordionItem value="advanced">
+                <AccordionTrigger>Advanced Settings</AccordionTrigger>
+                <AccordionContent className="space-y-4 pt-2">
                   <div className="space-y-2">
-                    <Label>Duration</Label>
-                    <Select value={videoDuration.toString()} onValueChange={(value) => setVideoDuration(parseInt(value))}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="5" disabled>5 Seconds (Coming Soon)</SelectItem>
-                        <SelectItem value="8">8 Seconds</SelectItem>
-                      </SelectContent>
-                    </Select>
+                    <Label htmlFor="negative-prompt">Negative Prompt</Label>
+                    <Input id="negative-prompt" value={negativePrompt} onChange={e => setNegativePrompt(e.target.value)} placeholder="e.g., blurry, ugly, text" />
                   </div>
-                </>
-              )}
-            </div>
+                  
+                  <div className="grid grid-cols-2 gap-4">
+                    {inputImages.length === 0 && (
+                      <div className="space-y-2">
+                        <Label htmlFor="num-images">Number of Images</Label>
+                        <Input id="num-images" type="number" value={numberOfImages} onChange={e => setNumberOfImages(Math.max(1, parseInt(e.target.value)))} min={1} max={4} />
+                      </div>
+                    )}
+                    <div className={inputImages.length === 0 ? "space-y-2" : "space-y-2 col-span-2"}>
+                      <Label htmlFor="seed">Seed</Label>
+                      <Input id="seed" type="number" value={seed ?? ''} onChange={e => setSeed(e.target.value ? parseInt(e.target.value) : undefined)} placeholder="Random" />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="guidance-scale">Guidance Scale</Label>
+                    <Input id="guidance-scale" type="number" value={guidanceScale} onChange={e => setGuidanceScale(parseFloat(e.target.value))} step={0.5} />
+                  </div>
+
+                  {inputImages.length === 0 && (
+                    <>
+                      <div className="grid grid-cols-2 gap-4">
+                        <div className="space-y-2">
+                            <Label>Person Generation</Label>
+                            <Select value={personGeneration} onValueChange={(value) => setPersonGeneration(value as PersonGeneration)}>
+                                <SelectTrigger><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="ALLOW_ALL">Allow All</SelectItem>
+                                    <SelectItem value="BLOCK_ALL">Block All</SelectItem>
+                                    <SelectItem value="BLOCK_NONE">Block None</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+                        <div className="space-y-2">
+                            <Label>Safety Filter Level</Label>
+                            <Select value={safetyFilterLevel} onValueChange={(value) => setSafetyFilterLevel(value as SafetyFilterLevel)}>
+                                <SelectTrigger><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="BLOCK_FEW">Block Few</SelectItem>
+                                    <SelectItem value="BLOCK_SOME">Block Some</SelectItem>
+                                    <SelectItem value="BLOCK_ALL">Block All</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-4">
+                          <div className="space-y-2">
+                              <Label htmlFor="language">Language</Label>
+                              <Input id="language" value={language} onChange={e => setLanguage(e.target.value)} placeholder="e.g., en" />
+                          </div>
+                          <div className="space-y-2">
+                              <Label htmlFor="compression">Output Compression Quality</Label>
+                              <Input id="compression" type="number" value={outputCompressionQuality ?? ''} onChange={e => setOutputCompressionQuality(e.target.value ? parseInt(e.target.value) : undefined)} placeholder="1-100" />
+                          </div>
+                      </div>
+                    </>
+                  )}
+
+                  <div className="flex items-center justify-between rounded-lg border p-3">
+                      <div className="space-y-0.5">
+                          <Label>Add Watermark</Label>
+                          <p className="text-sm text-muted-foreground">Add a watermark to the generated images.</p>
+                      </div>
+                      <Switch checked={addWatermark} onCheckedChange={setAddWatermark} />
+                  </div>
+                  <div className="flex items-center justify-between rounded-lg border p-3">
+                    <div className="space-y-0.5">
+                      <Label>Enhance Prompt</Label>
+                      <p className="text-sm text-muted-foreground">Let the AI improve your prompt for better results.</p>
+                    </div>
+                    <Switch checked={enhancePrompt} onCheckedChange={setEnhancePrompt} />
+                  </div>
+                </AccordionContent>
+              </AccordionItem>
+            </Accordion>
+
             <Button size="lg" className="w-full" onClick={handleGenerate} disabled={isLoading || !prompt}>
               <Sparkles className="mr-2 h-5 w-5" />
               {isLoading ? (isPolling ? 'Generating video...' : 'Generating image...') : `Generate ${generationType}`}
