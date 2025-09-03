@@ -368,9 +368,7 @@ class TestVideoGenerationEndpoints:
 
   def test_generate_missing_prompt(self, test_client):
     """Test generation without required prompt field."""
-    response = test_client.post(
-      "/api/v1/videos", json={"aspect_ratio": "landscape"}
-    )
+    response = test_client.post("/api/v1/videos", json={"aspect_ratio": "landscape"})
 
     # Should fail validation
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
