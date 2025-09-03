@@ -26,6 +26,7 @@ const GenerateVideoFromTextPromptInputSchema = z.object({
   resolution: z.string().optional().describe('The resolution of the video (720p or 1080p).'),
   startImage: z.string().optional().describe('Base64-encoded start frame image.'),
   endImage: z.string().optional().describe('Base64-encoded end frame image.'),
+  includeAudio: z.boolean().optional().describe('Whether to include audio in the generated video.'),
 });
 
 // Define the output schema for the generateVideoFromTextPrompt flow.
@@ -89,6 +90,7 @@ const generateVideoFromTextPromptFlow = ai.defineFlow(
       resolution: input.resolution || '1080p',
       startFrame: input.startImage,  // Pass frame images if provided
       endFrame: input.endImage,      // Pass frame images if provided
+      includeAudio: input.includeAudio || false,  // Include audio flag
     };
 
     try {

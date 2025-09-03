@@ -57,6 +57,7 @@ export default function GeneratePage() {
     const [aspectRatio, setAspectRatio] = useState('16:9');
     const [videoDuration, setVideoDuration] = useState(8);
     const [videoResolution, setVideoResolution] = useState('1080p');
+    const [includeAudio, setIncludeAudio] = useState(false);
     const [generatedImage, setGeneratedImage] = useState<string | null>(null);
     const [generatedVideo, setGeneratedVideo] = useState<string | null>(null);
     const [isLoading, setIsLoading] = useState(false);
@@ -186,7 +187,8 @@ export default function GeneratePage() {
                     prompt: fullPrompt,
                     aspectRatio,
                     durationSeconds: videoDuration,
-                    resolution: videoResolution
+                    resolution: videoResolution,
+                    includeAudio
                 };
 
                 if (inputImages.length > 0) {
@@ -233,7 +235,8 @@ export default function GeneratePage() {
                 prompt: fullPrompt,
                 aspectRatio,
                 durationSeconds: videoDuration,
-                resolution: videoResolution
+                resolution: videoResolution,
+                includeAudio
             };
             if (inputImages.length > 0) {
                 const [startImageFile, endImageFile] = inputImages;
@@ -477,6 +480,14 @@ export default function GeneratePage() {
                                                     <SelectItem value="8">8 Seconds</SelectItem>
                                                 </SelectContent>
                                             </Select>
+                                        </div>
+                                        <div className="flex items-center space-x-2">
+                                            <Switch
+                                                id="include-audio"
+                                                checked={includeAudio}
+                                                onCheckedChange={setIncludeAudio}
+                                            />
+                                            <Label htmlFor="include-audio">Include Audio</Label>
                                         </div>
                                     </>
                                 )}
