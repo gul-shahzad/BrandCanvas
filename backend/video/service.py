@@ -255,8 +255,15 @@ class VideoService:
       elif request.resolution == VideoResolution.RESOLUTION_SD:
         resolution = "720p"
 
+      # Map output format to Veo's format string
+      output_format = "mp4"  # default
+      if request.output_format == VideoFormat.WEBM:
+        output_format = "webm"
+      elif request.output_format == VideoFormat.MP4:
+        output_format = "mp4"
+      
       logger.info(
-        f"Video configuration: duration={duration}s, resolution={resolution}, aspect_ratio={veo_aspect_ratio}, audio={request.include_audio}"
+        f"Video configuration: duration={duration}s, resolution={resolution}, aspect_ratio={veo_aspect_ratio}, audio={request.include_audio}, format={output_format}"
       )
 
       # Include audio generation based on request parameter
@@ -266,6 +273,7 @@ class VideoService:
         duration_seconds=duration,
         resolution=resolution,  # Veo 3.0 specific parameter
         generate_audio=request.include_audio,  # Control audio generation
+        output_format=output_format,  # Veo 3.0 supports mp4 and webm
       )
 
       # Start video generation (returns an operation)
@@ -293,6 +301,7 @@ class VideoService:
           "guideline_ids": request.guideline_ids,
           "aspect_ratio": veo_aspect_ratio,
           "include_audio": request.include_audio,  # Track audio preference
+          "output_format": request.output_format.value,  # Track output format
           "status": "processing",
           "message": "Video generation started. Poll for status updates.",
         },
@@ -464,11 +473,18 @@ class VideoService:
       elif request.resolution == VideoResolution.RESOLUTION_SD:
         resolution = "720p"
 
+      # Map output format to Veo's format string
+      output_format = "mp4"  # default
+      if request.output_format == VideoFormat.WEBM:
+        output_format = "webm"
+      elif request.output_format == VideoFormat.MP4:
+        output_format = "mp4"
+      
       logger.info(
         f"Starting image-to-video generation with Veo 3.0 - Start frame: {bool(request.start_frame)}, End frame: {bool(request.end_frame)}"
       )
       logger.info(
-        f"Configuration: duration={duration}s, resolution={resolution}, aspect_ratio={veo_aspect_ratio}"
+        f"Configuration: duration={duration}s, resolution={resolution}, aspect_ratio={veo_aspect_ratio}, format={output_format}"
       )
       logger.info(f"Output will be saved to: {output_gcs_uri}")
 
@@ -482,6 +498,7 @@ class VideoService:
         duration_seconds=duration,
         resolution=resolution,
         generate_audio=request.include_audio,  # Control audio generation
+        output_format=output_format,  # Veo 3.0 supports mp4 and webm
       )
 
       # For image-to-video, we need to pass the image along with the prompt
@@ -648,6 +665,7 @@ class VideoService:
           "has_end_frame": bool(request.end_frame),
           "duration_seconds": request.duration_seconds,
           "include_audio": request.include_audio,  # Track audio preference
+          "output_format": request.output_format.value,  # Track output format
           "status": "processing",
           "message": "Image-to-video generation started. Poll for status updates.",
         },

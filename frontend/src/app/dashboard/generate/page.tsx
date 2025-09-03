@@ -266,10 +266,12 @@ export default function GeneratePage() {
         const fullPrompt = getCombinedPrompt();
         const generateParams: any = {
           prompt: fullPrompt,
+          negativePrompt: negativePrompt || undefined,
           aspectRatio,
           durationSeconds: videoDuration,
           resolution: videoResolution,
-          includeAudio
+          includeAudio,
+          outputFormat: outputFormat === 'video/webm' ? 'WEBM' : 'MP4'
         };
 
         if (inputImages.length > 0) {
@@ -314,10 +316,12 @@ export default function GeneratePage() {
       const fullPrompt = `${prompt}. ${videoRefinementPrompt}`;
       const generateParams: any = {
         prompt: fullPrompt,
+        negativePrompt: negativePrompt || undefined,
         aspectRatio,
         durationSeconds: videoDuration,
         resolution: videoResolution,
-        includeAudio
+        includeAudio,
+        outputFormat: outputFormat === 'video/webm' ? 'WEBM' : 'MP4'
       };
       if (inputImages.length > 0) {
         const [startImageFile, endImageFile] = inputImages;
@@ -581,7 +585,8 @@ export default function GeneratePage() {
                     <div className="space-y-2">
                       <Label htmlFor="negative-prompt">Negative Prompt</Label>
                       <Input id="negative-prompt" value={negativePrompt}
-                             onChange={e => setNegativePrompt(e.target.value)} placeholder="e.g., blurry, ugly, text"/>
+                             onChange={e => setNegativePrompt(e.target.value)} 
+                             placeholder={generationType === 'image' ? "e.g., blurry, ugly, text" : "e.g., shaky camera, low quality, blurry"}/>
                     </div>
 
                     {generationType === 'image' && (
