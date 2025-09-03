@@ -15,9 +15,9 @@ export class AssetsAPIClient extends AuthenticatedAPIClient {
    * List all asset groups
    */
   async listAssetGroups(): Promise<AssetGroup[]> {
-    const url = `${this.baseUrl}/api/v1/assets/groups`;
+    const url = `${this.baseUrl}/api/v1/assets`;
     console.log('Attempting to fetch asset groups from:', url);
-    
+
     try {
       const response = await this.authenticatedFetch(url, {
         method: 'GET',
@@ -44,7 +44,7 @@ export class AssetsAPIClient extends AuthenticatedAPIClient {
    * Update an asset group
    */
   async updateAssetGroup(assetGroupId: string, update: { name: string; category: string }): Promise<AssetGroup> {
-    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/assets/groups/${assetGroupId}`, {
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/assets/${assetGroupId}`, {
       method: 'PUT',
       body: JSON.stringify(update),
     });
@@ -61,7 +61,7 @@ export class AssetsAPIClient extends AuthenticatedAPIClient {
    * Delete an asset group
    */
   async deleteAssetGroup(assetGroupId: string): Promise<void> {
-    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/assets/groups/${assetGroupId}`, {
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/assets/${assetGroupId}`, {
       method: 'DELETE',
     });
 
@@ -83,7 +83,7 @@ export class AssetsAPIClient extends AuthenticatedAPIClient {
     // Get auth headers but remove Content-Type (FormData sets it)
     const authHeaders = await this.getAuthHeaders();
     const headers: Record<string, string> = {};
-    
+
     // Convert HeadersInit to plain object and remove Content-Type
     if (authHeaders instanceof Headers) {
       authHeaders.forEach((value, key) => {
@@ -99,7 +99,7 @@ export class AssetsAPIClient extends AuthenticatedAPIClient {
       });
     }
 
-    const response = await fetch(`${this.baseUrl}/api/v1/assets/upload`, {
+    const response = await fetch(`${this.baseUrl}/api/v1/assets`, {
       method: 'POST',
       headers,
       body: formData,
@@ -114,33 +114,17 @@ export class AssetsAPIClient extends AuthenticatedAPIClient {
   }
 
   /**
-   * Generate a new asset
+   * Create a new asset from a GCS path
    */
-  async generateAsset(request: { name: string; category: string; prompt: string }): Promise<AssetGroup> {
-    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/assets/generate`, {
+  async createAssetFromGCS(request: { name: string; category: string; prompt: string; gcs_path: string }): Promise<AssetGroup> {
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/assets/from-gcs`, {
       method: 'POST',
       body: JSON.stringify(request),
     });
 
     if (!response.ok) {
       const error = await response.json();
-      throw new Error(error.detail || 'Failed to generate asset');
-    }
-
-    return response.json();
-  }
-
-  /**
-   * Get asset versions
-   */
-  async getAssetVersions(assetGroupId: string) {
-    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/assets/groups/${assetGroupId}/versions`, {
-      method: 'GET',
-    });
-
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.detail || 'Failed to get asset versions');
+      throw new Error(error.detail || 'Failed to create asset from GCS');
     }
 
     return response.json();

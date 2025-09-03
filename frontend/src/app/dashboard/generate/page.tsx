@@ -52,6 +52,7 @@ import {Accordion, AccordionContent, AccordionItem, AccordionTrigger} from "@/co
 import {Switch} from "@/components/ui/switch";
 import {videoAPI, VideoGenerationRequest} from '@/lib/api/video';
 import {generationAPI} from '@/lib/api/generation';
+import { assetsAPI } from '@/lib/api/assets';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
@@ -832,23 +833,12 @@ function AddToAssetsModal({isOpen, onClose, assetUrl, assetType, prompt, onSucce
       const objectPath = pathParts.slice(bucketIndex + 1).join('/');
       const gcsPath = `gs://${bucketName}/${objectPath}`;
 
-      const response = await fetch(`${API_URL}/api/v1/assets/from-gcs`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          name,
-          category,
-          prompt,
-          gcs_path: gcsPath,
-        }),
+      await assetsAPI.createAssetFromGCS({
+        name,
+        category,
+        prompt,
+        gcs_path: gcsPath,
       });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.detail || 'Failed to add asset');
-      }
 
       onSuccess();
     } catch (error: any) {
