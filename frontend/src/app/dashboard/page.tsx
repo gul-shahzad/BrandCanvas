@@ -8,10 +8,9 @@ import Image from 'next/image';
 import { ArrowRight, Folder, ImageIcon, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import type { Asset, AssetGroup } from '@/lib/types';
+import { assetsAPI } from '@/lib/api/assets';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
-
-const transformAssetGroupToAsset = (group: AssetGroup): Asset => {
+  const transformAssetGroupToAsset = (group: AssetGroup): Asset => {
   return {
     id: group.id,
     versionId: group.active_version.id,
@@ -42,11 +41,7 @@ export default function DashboardPage() {
       try {
         setIsLoading(true);
         setError(null);
-        const response = await fetch(`${API_URL}/api/v1/assets/groups`);
-        if (!response.ok) {
-          throw new Error('Failed to fetch recent assets');
-        }
-        const data: AssetGroup[] = await response.json();
+        const data = await assetsAPI.listAssetGroups();
         // Sort by name descending as a proxy for recency and take the first 4
         const sortedAssets = data
           .sort((a, b) => b.name.localeCompare(a.name))
