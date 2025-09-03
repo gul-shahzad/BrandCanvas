@@ -15,7 +15,7 @@ export class AssetsAPIClient extends AuthenticatedAPIClient {
    * List all asset groups
    */
   async listAssetGroups(): Promise<AssetGroup[]> {
-    const url = `${this.baseUrl}/api/v1/assets`;
+    const url = `${this.baseUrl}/api/v1/assets/`;  // Added trailing slash to prevent redirect
     console.log('Attempting to fetch asset groups from:', url);
 
     try {
@@ -27,8 +27,20 @@ export class AssetsAPIClient extends AuthenticatedAPIClient {
       console.log('Response ok:', response.ok);
 
       if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.detail || 'Failed to list asset groups');
+        let errorMessage = 'Failed to list asset groups';
+        try {
+          const error = await response.json();
+          errorMessage = error.detail || errorMessage;
+          
+          // Check for authentication errors
+          if (response.status === 401 || response.status === 403) {
+            console.error('Authentication error. Please ensure you are logged in.');
+            errorMessage = 'Authentication required. Please log in.';
+          }
+        } catch (e) {
+          console.error('Could not parse error response:', e);
+        }
+        throw new Error(errorMessage);
       }
 
       const data = await response.json();
@@ -99,7 +111,7 @@ export class AssetsAPIClient extends AuthenticatedAPIClient {
       });
     }
 
-    const response = await fetch(`${this.baseUrl}/api/v1/assets`, {
+    const response = await fetch(`${this.baseUrl}/api/v1/assets/`, {
       method: 'POST',
       headers,
       body: formData,
@@ -117,7 +129,7 @@ export class AssetsAPIClient extends AuthenticatedAPIClient {
    * Create a new asset from a GCS path
    */
   async createAssetFromGCS(request: { name: string; category: string; prompt: string; gcs_path: string }): Promise<AssetGroup> {
-    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/assets/from-gcs`, {
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/assets/from-gcs/`, {
       method: 'POST',
       body: JSON.stringify(request),
     });

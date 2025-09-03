@@ -22,13 +22,18 @@ export class AuthenticatedAPIClient {
     };
 
     const user = auth.currentUser;
+    console.log('Current user:', user?.email || 'Not logged in');
+    
     if (user) {
       try {
         const token = await user.getIdToken();
         headers['Authorization'] = `Bearer ${token}`;
+        console.log('Auth token added to headers');
       } catch (error) {
         console.error('Failed to get auth token:', error);
       }
+    } else {
+      console.warn('No authenticated user found. API calls will fail.');
     }
 
     return headers;

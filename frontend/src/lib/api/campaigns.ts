@@ -15,7 +15,7 @@ export class CampaignsAPIClient extends AuthenticatedAPIClient {
    * List all campaigns
    */
   async listCampaigns(): Promise<Campaign[]> {
-    const url = `${this.baseUrl}/api/v1/campaigns`;
+    const url = `${this.baseUrl}/api/v1/campaigns/`;
     console.log('Attempting to fetch campaigns from:', url);
     
     try {
@@ -73,7 +73,7 @@ export class CampaignsAPIClient extends AuthenticatedAPIClient {
    * Create a new campaign
    */
   async createCampaign(campaign: CampaignCreateRequest): Promise<Campaign> {
-    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/campaigns`, {
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/campaigns/`, {
       method: 'POST',
       body: JSON.stringify(campaign),
     });

@@ -283,12 +283,9 @@ export default function CampaignDetailPage() {
             size="icon"
             onClick={() => setIsDeleteDialogOpen(true)}
             disabled={isDeleting}
+            title="Delete Campaign"
           >
             <Trash2 className="h-4 w-4" />
-          </Button>
-          <Button variant="outline">
-            <Edit className="mr-2 h-4 w-4" />
-            Edit Campaign
           </Button>
           {(campaign.campaign_status === CampaignStatus.PENDING_APPROVAL || 
             campaign.campaign_status === CampaignStatus.APPROVED) && (
