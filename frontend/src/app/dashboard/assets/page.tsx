@@ -72,7 +72,7 @@ export default function AssetsPage() {
     try {
       setIsLoading(true);
       setError(null);
-      const response = await fetch(`${API_URL}/api/v1/assets/groups`);
+      const response = await fetch(`${API_URL}/api/v1/assets`);
       if (!response.ok) {
         throw new Error('Failed to fetch assets');
       }
@@ -99,7 +99,7 @@ export default function AssetsPage() {
     if (!editingAsset || !selectedAsset) return;
 
     try {
-      const response = await fetch(`${API_URL}/api/v1/assets/groups/${selectedAsset.id}`, {
+      const response = await fetch(`${API_URL}/api/v1/assets/${selectedAsset.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -135,7 +135,7 @@ export default function AssetsPage() {
     if (!selectedAsset) return;
 
     try {
-      const response = await fetch(`${API_URL}/api/v1/assets/groups/${selectedAsset.id}`, {
+      const response = await fetch(`${API_URL}/api/v1/assets/${selectedAsset.id}`, {
         method: 'DELETE',
       });
 
@@ -466,7 +466,7 @@ function UploadAssetModal({ isOpen, onClose, onUploadSuccess }: UploadAssetModal
     formData.append('category', category);
 
     try {
-      const response = await fetch(`${API_URL}/api/v1/assets/upload`, {
+      const response = await fetch(`${API_URL}/api/v1/assets`, {
         method: 'POST',
         body: formData,
       });

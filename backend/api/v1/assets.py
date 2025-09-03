@@ -20,7 +20,7 @@ class UpdateAssetGroupRequest(BaseModel):
 
 
 # --- API Endpoints ---
-@router.post("/upload", response_model=AssetGroup, status_code=status.HTTP_201_CREATED)
+@router.post("/", response_model=AssetGroup, status_code=status.HTTP_201_CREATED)
 async def upload_asset(
   file: UploadFile = File(...),
   name: str = Form(...),
@@ -63,7 +63,7 @@ class CreateAssetFromGCSRequest(BaseModel):
 
 
 @router.post(
-  "/create-from-gcs", response_model=AssetGroup, status_code=status.HTTP_201_CREATED
+  "/from-gcs", response_model=AssetGroup, status_code=status.HTTP_201_CREATED
 )
 async def create_asset_from_gcs(request: CreateAssetFromGCSRequest):
   """
@@ -93,7 +93,7 @@ async def create_asset_from_gcs(request: CreateAssetFromGCSRequest):
   return new_group
 
 
-@router.get("/groups", response_model=list[AssetGroup])
+@router.get("/", response_model=list[AssetGroup])
 async def list_asset_groups():
   """
   Lists all AssetGroups with their active versions from Firestore.
@@ -101,7 +101,7 @@ async def list_asset_groups():
   return await storage.list_asset_groups()
 
 
-@router.put("/groups/{asset_group_id}", response_model=AssetGroup)
+@router.put("/{asset_group_id}", response_model=AssetGroup)
 async def update_asset_group(asset_group_id: str, request: UpdateAssetGroupRequest):
   """
   Updates an AssetGroup's mutable fields.
@@ -118,7 +118,7 @@ async def update_asset_group(asset_group_id: str, request: UpdateAssetGroupReque
   return asset_group
 
 
-@router.delete("/groups/{asset_group_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{asset_group_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_asset_group(asset_group_id: str):
   """
   Deletes an asset group and all its associated files.
