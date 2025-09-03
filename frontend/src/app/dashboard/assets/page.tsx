@@ -63,7 +63,7 @@ export default function AssetsPage() {
   const [editingAsset, setEditingAsset] = useState<Partial<Asset> | null>(null);
   const [isDeleteAlertOpen, setIsDeleteAlertOpen] = useState(false);
   const [filterTag, setFilterTag] = useState('');
-  const [filterCampaign, setFilterCampaign] = useState('all');
+  const [filterCategory, setFilterCategory] = useState('all');
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const { toast } = useToast();
 
@@ -96,7 +96,7 @@ export default function AssetsPage() {
     try {
       const updatedGroup: AssetGroup = await assetsAPI.updateAssetGroup(selectedAsset.id, {
         name: editingAsset.name || '',
-        category: editingAsset.campaign || '',
+        category: editingAsset.category || editingAsset.campaign || '',
       });
       const updatedAsset = transformAssetGroupToAsset(updatedGroup);
 
@@ -140,12 +140,12 @@ export default function AssetsPage() {
   };
 
 
-  const allCampaigns = ['all', ...Array.from(new Set(assets.map(a => a.campaign)))];
+  const allCategories = ['all', ...Array.from(new Set(assets.map(a => a.category)))];
 
   const filteredAssets = assets.filter(asset => {
     const tagMatch = filterTag ? asset.tags.some(tag => tag.toLowerCase().includes(filterTag.toLowerCase())) : true;
-    const campaignMatch = filterCampaign !== 'all' ? asset.campaign === filterCampaign : true;
-    return tagMatch && campaignMatch;
+    const categoryMatch = filterCategory !== 'all' ? asset.category === filterCategory : true;
+    return tagMatch && categoryMatch;
   });
 
   const handleScoreAsset = () => {
@@ -187,14 +187,14 @@ export default function AssetsPage() {
                 />
               </div>
               <div className="w-full md:w-[200px]">
-                <Select value={filterCampaign} onValueChange={setFilterCampaign}>
+                <Select value={filterCategory} onValueChange={setFilterCategory}>
                   <SelectTrigger>
-                    <SelectValue placeholder="Filter by campaign..." />
+                    <SelectValue placeholder="Filter by category..." />
                   </SelectTrigger>
                   <SelectContent>
-                    {allCampaigns.map(campaign => (
-                      <SelectItem key={campaign} value={campaign}>
-                        {campaign === 'all' ? 'All Campaigns' : campaign}
+                    {allCategories.map(category => (
+                      <SelectItem key={category} value={category}>
+                        {category === 'all' ? 'All Categories' : category}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -305,10 +305,10 @@ export default function AssetsPage() {
                     />
                   </div>
                   <div>
-                    <h4 className="font-semibold mb-2 flex items-center"><Folder className="mr-2 h-4 w-4 text-muted-foreground" /> Campaign</h4>
+                    <h4 className="font-semibold mb-2 flex items-center"><Folder className="mr-2 h-4 w-4 text-muted-foreground" /> Category</h4>
                     <Input
-                      value={editingAsset.campaign || ''}
-                      onChange={(e) => setEditingAsset({ ...editingAsset, campaign: e.target.value, tags: [e.target.value] })}
+                      value={editingAsset.category || editingAsset.campaign || ''}
+                      onChange={(e) => setEditingAsset({ ...editingAsset, category: e.target.value, campaign: e.target.value, tags: [e.target.value] })}
                     />
                   </div>
                   <div>
@@ -475,7 +475,7 @@ function UploadAssetModal({ isOpen, onClose, onUploadSuccess }: UploadAssetModal
           </div>
           <div className="space-y-2">
             <Label htmlFor="category">Category</Label>
-            <Input id="category" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="e.g., 'Logos'" required />
+            <Input id="category" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="e.g., 'IMAGE', 'VIDEO', 'DOCUMENT'" required />
           </div>
           <div className="space-y-2">
             <Label>Asset File</Label>
