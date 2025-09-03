@@ -14,18 +14,6 @@ router = APIRouter(
 )
 
 
-# --- Request Models ---
-class GenerateAssetRequest(BaseModel):
-  name: str
-  category: str
-  prompt: str
-
-
-class CreateAssetVersionRequest(BaseModel):
-  source_prompt: str
-  source_version_id: str
-
-
 class UpdateAssetGroupRequest(BaseModel):
   name: str
   category: str
@@ -57,35 +45,6 @@ async def upload_asset(
     id=group_id,
     name=name,
     category=category,
-    active_version=first_version,
-    versions=[first_version],
-  )
-
-  # Save the group's metadata
-  await storage.save_asset_group(new_group)
-
-  return new_group
-
-
-@router.post(
-  "/generate", response_model=AssetGroup, status_code=status.HTTP_201_CREATED
-)
-async def generate_asset(request: GenerateAssetRequest):
-  """
-  Creates a new AssetGroup and its first AssetVersion in Google Cloud Storage.
-  """
-  group_id = f"asset_grp_{uuid.uuid4().hex[:10]}"
-
-  # Create the first version in GCS
-  first_version = storage.create_asset_version_in_gcs(
-    asset_group_id=group_id, source_prompt=request.prompt
-  )
-
-  # Create the asset group structure
-  new_group = AssetGroup(
-    id=group_id,
-    name=request.name,
-    category=request.category,
     active_version=first_version,
     versions=[first_version],
   )
@@ -166,14 +125,3 @@ async def delete_asset_group(asset_group_id: str):
   """
   await storage.delete_asset_group(asset_group_id)
   return
-
-
-@router.get("/groups/{asset_group_id}/versions", response_model=list[AssetVersion])
-async def list_asset_versions(asset_group_id: str):
-  """
-  Lists all AssetVersions for a given asset group from Firestore.
-  """
-  asset_group = await storage.get_asset_group(asset_group_id)
-  if not asset_group:
-    raise HTTPException(status_code=404, detail="Asset group not found")
-  return asset_group.versions
