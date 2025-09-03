@@ -207,3 +207,4 @@ export interface ImageGenerationResponse {
   gcs_uris?: string[] | null;
   metadata?: { [key: string]: any };
 }
+
