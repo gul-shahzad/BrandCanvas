@@ -38,5 +38,10 @@ class Settings(BaseSettings):
     default="emea-north-fsa-brand-aligner-assets", validation_alias="GCS_BUCKET_NAME"
   )
 
+  GCS_SIGNER_SERVICE_ACCOUNT_EMAIL: str = Field(
+    default=f"brand-aligner-sa@{PROJECT_ID}.iam.gserviceaccount.com",
+    validation_alias="GCS_SIGNER_SERVICE_ACCOUNT_EMAIL",
+  )
+
 
 settings = Settings()
