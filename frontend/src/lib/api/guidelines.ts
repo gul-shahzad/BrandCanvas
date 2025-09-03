@@ -3,14 +3,11 @@
  */
 
 import { Guideline } from '../types';
+import { AuthenticatedAPIClient } from './client';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
-
-export class GuidelinesAPIClient {
-  private baseUrl: string;
-
+export class GuidelinesAPIClient extends AuthenticatedAPIClient {
   constructor(baseUrl?: string) {
-    this.baseUrl = baseUrl || API_URL;
+    super(baseUrl);
     console.log('GuidelinesAPIClient initialized with baseUrl:', this.baseUrl);
   }
 
@@ -22,11 +19,8 @@ export class GuidelinesAPIClient {
     console.log('Attempting to fetch guidelines from:', url);
     
     try {
-      const response = await fetch(url, {
+      const response = await this.authenticatedFetch(url, {
         method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-        },
       });
 
       console.log('Response status:', response.status);
@@ -50,8 +44,27 @@ export class GuidelinesAPIClient {
    * Create a new guideline
    */
   async createGuideline(formData: FormData): Promise<Guideline> {
+    const authHeaders = await this.getAuthHeaders();
+    const headers: Record<string, string> = {};
+    
+    // Convert HeadersInit to plain object and remove Content-Type
+    if (authHeaders instanceof Headers) {
+      authHeaders.forEach((value, key) => {
+        if (key.toLowerCase() !== 'content-type') {
+          headers[key] = value;
+        }
+      });
+    } else if (typeof authHeaders === 'object') {
+      Object.entries(authHeaders).forEach(([key, value]) => {
+        if (key.toLowerCase() !== 'content-type' && typeof value === 'string') {
+          headers[key] = value;
+        }
+      });
+    }
+    
     const response = await fetch(`${this.baseUrl}/api/v1/guidelines`, {
       method: 'POST',
+      headers,
       body: formData,
     });
 
@@ -67,8 +80,27 @@ export class GuidelinesAPIClient {
    * Update an existing guideline
    */
   async updateGuideline(guidelineId: string, formData: FormData): Promise<Guideline> {
+    const authHeaders = await this.getAuthHeaders();
+    const headers: Record<string, string> = {};
+    
+    // Convert HeadersInit to plain object and remove Content-Type
+    if (authHeaders instanceof Headers) {
+      authHeaders.forEach((value, key) => {
+        if (key.toLowerCase() !== 'content-type') {
+          headers[key] = value;
+        }
+      });
+    } else if (typeof authHeaders === 'object') {
+      Object.entries(authHeaders).forEach(([key, value]) => {
+        if (key.toLowerCase() !== 'content-type' && typeof value === 'string') {
+          headers[key] = value;
+        }
+      });
+    }
+    
     const response = await fetch(`${this.baseUrl}/api/v1/guidelines/${guidelineId}`, {
       method: 'PUT',
+      headers,
       body: formData,
     });
 

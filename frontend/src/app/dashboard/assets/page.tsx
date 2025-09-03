@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import type { Asset, AssetGroup } from '@/lib/types';
+import { assetsAPI } from '@/lib/api/assets';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import {
@@ -38,8 +39,6 @@ import { Separator } from '@/components/ui/separator';
 import { Progress } from '@/components/ui/progress';
 import { useToast } from '@/hooks/use-toast';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
-
 // Helper function to transform backend data into frontend format
 const transformAssetGroupToAsset = (group: AssetGroup): Asset => {
   return {
@@ -72,11 +71,7 @@ export default function AssetsPage() {
     try {
       setIsLoading(true);
       setError(null);
-      const response = await fetch(`${API_URL}/api/v1/assets/groups`);
-      if (!response.ok) {
-        throw new Error('Failed to fetch assets');
-      }
-      const data: AssetGroup[] = await response.json();
+      const data: AssetGroup[] = await assetsAPI.listAssetGroups();
       setAssets(data.map(transformAssetGroupToAsset));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'An unknown error occurred');
@@ -99,20 +94,10 @@ export default function AssetsPage() {
     if (!editingAsset || !selectedAsset) return;
 
     try {
-      const response = await fetch(`${API_URL}/api/v1/assets/groups/${selectedAsset.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: editingAsset.name,
-          category: editingAsset.campaign,
-        }),
+      const updatedGroup: AssetGroup = await assetsAPI.updateAssetGroup(selectedAsset.id, {
+        name: editingAsset.name || '',
+        category: editingAsset.campaign || '',
       });
-
-      if (!response.ok) {
-        throw new Error('Failed to save changes');
-      }
-
-      const updatedGroup: AssetGroup = await response.json();
       const updatedAsset = transformAssetGroupToAsset(updatedGroup);
 
       setAssets(assets.map(a => (a.id === updatedAsset.id ? updatedAsset : a)));
@@ -135,13 +120,7 @@ export default function AssetsPage() {
     if (!selectedAsset) return;
 
     try {
-      const response = await fetch(`${API_URL}/api/v1/assets/groups/${selectedAsset.id}`, {
-        method: 'DELETE',
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to delete asset');
-      }
+      await assetsAPI.deleteAssetGroup(selectedAsset.id);
 
       setAssets(assets.filter(a => a.id !== selectedAsset.id));
       setSelectedAsset(null);
@@ -460,22 +439,8 @@ function UploadAssetModal({ isOpen, onClose, onUploadSuccess }: UploadAssetModal
     setIsUploading(true);
     setError(null);
 
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('name', name);
-    formData.append('category', category);
-
     try {
-      const response = await fetch(`${API_URL}/api/v1/assets/upload`, {
-        method: 'POST',
-        body: formData,
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.detail || 'Failed to upload asset');
-      }
-
+      await assetsAPI.uploadAsset(file, name, category);
       onUploadSuccess();
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'An unknown error occurred';

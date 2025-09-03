@@ -3,10 +3,11 @@
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, status, Depends
 from google.cloud import storage
 from pydantic import BaseModel
 
+from backend.core.auth import get_current_user
 from backend.video.config import (
   VideoServiceConfig,
   ModelConfig,
@@ -82,7 +83,9 @@ class EditVideoRequest(BaseModel):
   response_model=VideoGenerationResponse,
   status_code=status.HTTP_201_CREATED,
 )
-async def generate_video(request: GenerateVideoRequest):
+async def generate_video(
+  request: GenerateVideoRequest, current_user: dict = Depends(get_current_user)
+):
   """
   Generate a new video based on text prompt and optional images.
 
@@ -185,7 +188,9 @@ async def generate_video(request: GenerateVideoRequest):
   response_model=VideoGenerationResponse,
   status_code=status.HTTP_201_CREATED,
 )
-async def edit_video(request: EditVideoRequest):
+async def edit_video(
+  request: EditVideoRequest, current_user: dict = Depends(get_current_user)
+):
   """
   Edit an existing video based on instructions.
   """
@@ -213,7 +218,9 @@ async def edit_video(request: EditVideoRequest):
 
 
 @router.get("/status/{operation_id:path}", response_model=VideoOperationStatus)
-async def check_video_status(operation_id: str):
+async def check_video_status(
+  operation_id: str, current_user: dict = Depends(get_current_user)
+):
   """
   Check the status of a video generation operation.
 
@@ -231,7 +238,7 @@ async def check_video_status(operation_id: str):
 
 
 @router.get("/stream/{video_path:path}")
-async def stream_video(video_path: str):
+async def stream_video(video_path: str, current_user: dict = Depends(get_current_user)):
   """
   Stream a video from GCS.
 
@@ -279,7 +286,7 @@ async def stream_video(video_path: str):
 
 
 @router.get("/health")
-async def video_health_check():
+async def video_health_check(current_user: dict = Depends(get_current_user)):
   """Check if video service is operational."""
   return {
     "status": "healthy",

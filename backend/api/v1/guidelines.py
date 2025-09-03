@@ -1,12 +1,13 @@
 import logging
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, status, Depends
 from google import genai
 from google.cloud import storage
 from google.genai import types
 
 from pydantic import BaseModel
 
+from backend.core.auth import get_current_user
 from backend.core.config import settings
 from backend.core.models import Category, Criterion, Guideline
 from backend.core.storage import firestore_db
@@ -74,7 +75,9 @@ class GuidelineCreateRequest(BaseModel):
   status_code=status.HTTP_200_OK,
   response_model=list[Guideline],
 )
-async def list_guidelines() -> list[Guideline]:
+async def list_guidelines(
+  current_user: dict = Depends(get_current_user),
+) -> list[Guideline]:
   """
   Retrieves all guideline documents from the Firestore database.
 
@@ -99,7 +102,9 @@ async def list_guidelines() -> list[Guideline]:
   status_code=status.HTTP_201_CREATED,
   response_model=Guideline,
 )
-async def create_guideline(request: GuidelineCreateRequest) -> Guideline:
+async def create_guideline(
+  request: GuidelineCreateRequest, current_user: dict = Depends(get_current_user)
+) -> Guideline:
   """
   Parses a guideline document using AI, creates a Guideline object,
   and persists it in the Firestore database.
@@ -190,7 +195,9 @@ async def create_guideline(request: GuidelineCreateRequest) -> Guideline:
   status_code=status.HTTP_200_OK,
   response_model=list[Criterion],
 )
-async def get_guideline_criteria(guideline_id: str) -> list[Criterion]:
+async def get_guideline_criteria(
+  guideline_id: str, current_user: dict = Depends(get_current_user)
+) -> list[Criterion]:
   """
   Retrieves all criteria for a specific guideline.
 
@@ -232,7 +239,9 @@ async def get_guideline_criteria(guideline_id: str) -> list[Criterion]:
   "/{guideline_id}",
   status_code=status.HTTP_200_OK,
 )
-async def delete_guideline(guideline_id: str):
+async def delete_guideline(
+  guideline_id: str, current_user: dict = Depends(get_current_user)
+):
   """
   Deletes a guideline document from the Firestore database.
 

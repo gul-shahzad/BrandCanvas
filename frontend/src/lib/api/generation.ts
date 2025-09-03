@@ -3,14 +3,11 @@
  */
 
 import { ImageGenerationRequest, ImageGenerationResponse } from '../types';
+import { AuthenticatedAPIClient } from './client';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
-
-export class GenerationAPIClient {
-  private baseUrl: string;
-
+export class GenerationAPIClient extends AuthenticatedAPIClient {
   constructor(baseUrl?: string) {
-    this.baseUrl = baseUrl || API_URL;
+    super(baseUrl);
     console.log('GenerationAPIClient initialized with baseUrl:', this.baseUrl);
   }
 
@@ -18,48 +15,70 @@ export class GenerationAPIClient {
    * Generate image(s)
    */
   async generateImage(request: ImageGenerationRequest): Promise<ImageGenerationResponse> {
-    const formData = new FormData();
-
-    // Helper to append values if they exist
-    const appendIfExists = (key: string, value: any) => {
-      if (value !== null && value !== undefined) {
-        formData.append(key, String(value));
-      }
+    // Create the request body for the backend
+    const requestBody: any = {
+      prompt: request.prompt,
+      aspect_ratio: request.aspect_ratio,
+      resolution: request.resolution,
+      number_of_images: request.number_of_images,
+      negative_prompt: request.negative_prompt,
+      output_mime_type: request.output_mime_type,
+      person_generation: request.person_generation,
+      safety_filter_level: request.safety_filter_level,
+      add_watermark: request.add_watermark,
+      guidance_scale: request.guidance_scale,
+      seed: request.seed,
+      language: request.language,
+      output_compression_quality: request.output_compression_quality,
+      enhance_prompt: request.enhance_prompt,
+      output_format: request.output_format,
+      guideline_ids: request.guideline_ids,
     };
-
-    appendIfExists('prompt', request.prompt);
-    appendIfExists('aspect_ratio', request.aspect_ratio);
-    appendIfExists('resolution', request.resolution);
-    appendIfExists('number_of_images', request.number_of_images);
-    appendIfExists('negative_prompt', request.negative_prompt);
-    appendIfExists('output_mime_type', request.output_mime_type);
-    appendIfExists('person_generation', request.person_generation);
-    appendIfExists('safety_filter_level', request.safety_filter_level);
-    appendIfExists('add_watermark', request.add_watermark);
-    appendIfExists('guidance_scale', request.guidance_scale);
-    appendIfExists('seed', request.seed);
-    appendIfExists('language', request.language);
-    appendIfExists('output_compression_quality', request.output_compression_quality);
-    appendIfExists('enhance_prompt', request.enhance_prompt);
-    appendIfExists('output_format', request.output_format);
-
-    if (request.images) {
-      request.images.forEach(image => {
-        formData.append('images', image);
-        formData.append('image_mime_types', image.type);
-      });
+    
+    // Process images to base64 if they are File objects
+    if (request.images && request.images.length > 0) {
+      const base64Images: string[] = [];
+      const mimeTypes: string[] = [];
+      
+      for (const image of request.images) {
+        if (image instanceof File) {
+          // Convert File to base64
+          const reader = new FileReader();
+          const base64 = await new Promise<string>((resolve, reject) => {
+            reader.onload = () => {
+              const result = reader.result as string;
+              // Remove data URL prefix (data:image/jpeg;base64,) to get just base64
+              const base64Data = result.split(',')[1];
+              resolve(base64Data);
+            };
+            reader.onerror = reject;
+            reader.readAsDataURL(image);
+          });
+          base64Images.push(base64);
+          mimeTypes.push(image.type);
+        } else if (typeof image === 'string') {
+          // Already base64
+          base64Images.push(image);
+          mimeTypes.push('image/jpeg'); // Default if not specified
+        }
+      }
+      
+      requestBody.images = base64Images;
+      requestBody.image_mime_types = mimeTypes;
     }
-    if (request.guideline_ids) {
-      request.guideline_ids.forEach(id => formData.append('guideline_ids', id));
-    }
-
-    const response = await fetch(`${this.baseUrl}/api/v1/images/generate`, {
+    
+    // Log the request for debugging
+    console.log('Image generation request:', requestBody);
+    
+    // Send as JSON
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/images`, {
       method: 'POST',
-      body: formData,
+      body: JSON.stringify(requestBody),
     });
 
     if (!response.ok) {
       const error = await response.json();
+      console.error('Image generation error:', error);
       throw new Error(error.detail || 'Failed to generate image');
     }
 

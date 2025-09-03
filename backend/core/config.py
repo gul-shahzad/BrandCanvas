@@ -23,6 +23,7 @@ class Settings(BaseSettings):
       "http://localhost:8000",
       "http://localhost:9002",
       "http://localhost:9003",
+      "https://brand-aligner-2.firebaseapp.com",
     ],
     validation_alias="ALLOWED_ORIGINS",
   )
