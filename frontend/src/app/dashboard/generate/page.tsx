@@ -31,7 +31,15 @@ import {
 } from '@/ai/actions';
 import {useToast} from '@/hooks/use-toast';
 import {usePolling} from '@/hooks/use-polling';
-import type {Guideline, ImageGenerationRequest, AspectRatio, ImageResolution, PersonGeneration, SafetyFilterLevel} from '@/lib/types';
+import type {
+  Guideline,
+  ImageGenerationRequest,
+  AspectRatio,
+  ImageResolution,
+  PersonGeneration,
+  SafetyFilterLevel,
+  VideoFormat
+} from '@/lib/types';
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -40,36 +48,48 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
-import { Switch } from "@/components/ui/switch";
-import { generationAPI } from '@/lib/api/generation';
+import {Accordion, AccordionContent, AccordionItem, AccordionTrigger} from "@/components/ui/accordion";
+import {Switch} from "@/components/ui/switch";
+import {videoAPI, VideoGenerationRequest} from '@/lib/api/video';
+import {generationAPI} from '@/lib/api/generation';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
 const placeholderGuidelines: Guideline[] = [
-  {guideline_id: '1', name: 'Primary Brand Guidelines', applicable_categories: ['core', 'marketing'], description: 'Core color and logo usage rules. Our main colors are #4285F4 (blue) and #E3F2FD (light blue). Logo should always have 24px padding...', file_uri: ''},
-  {guideline_id: '2', name: 'Social Media Kit', applicable_categories: ['social', 'linkedin', 'tiktok'], description: 'Guidelines for social media platforms. For TikTok videos, use upbeat music and fast cuts. For LinkedIn, maintain a professional tone.', file_uri: ''},
+  {
+    guideline_id: '1',
+    name: 'Primary Brand Guidelines',
+    applicable_categories: ['core', 'marketing'],
+    description: 'Core color and logo usage rules. Our main colors are #4285F4 (blue) and #E3F2FD (light blue). Logo should always have 24px padding...',
+    file_uri: ''
+  },
+  {
+    guideline_id: '2',
+    name: 'Social Media Kit',
+    applicable_categories: ['social', 'linkedin', 'tiktok'],
+    description: 'Guidelines for social media platforms. For TikTok videos, use upbeat music and fast cuts. For LinkedIn, maintain a professional tone.',
+    file_uri: ''
+  },
 ];
 
 export default function GeneratePage() {
   const [generationType, setGenerationType] = useState<'image' | 'video'>('image');
-    const [prompt, setPrompt] = useState('');
-    const [aspectRatio, setAspectRatio] = useState('16:9');
-    const [videoDuration, setVideoDuration] = useState(8);
-    const [videoResolution, setVideoResolution] = useState('1080p');
-    const [includeAudio, setIncludeAudio] = useState(false);
-    const [generatedImage, setGeneratedImage] = useState<string | null>(null);
-    const [generatedVideo, setGeneratedVideo] = useState<string | null>(null);
-    const [isLoading, setIsLoading] = useState(false);
-    const [isPolling, setIsPolling] = useState(false);
-    const [refinementPrompt, setRefinementPrompt] = useState('');
-    const [videoRefinementPrompt, setVideoRefinementPrompt] = useState('');
-    const [selectedGuidelines, setSelectedGuidelines] = useState<Set<string>>(new Set());
-    const [inputImages, setInputImages] = useState<File[]>([]);
-    const [isAddToAssetsModalOpen, setIsAddToAssetsModalOpen] = useState(false);
-    const {toast} = useToast();
+  const [prompt, setPrompt] = useState('');
+  const [aspectRatio, setAspectRatio] = useState('16:9');
+  const [videoDuration, setVideoDuration] = useState(8);
+  const [videoResolution, setVideoResolution] = useState('1080p');
+  const [generatedImage, setGeneratedImage] = useState<string | null>(null);
+  const [generatedVideo, setGeneratedVideo] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isPolling, setIsPolling] = useState(false);
+  const [refinementPrompt, setRefinementPrompt] = useState('');
+  const [videoRefinementPrompt, setVideoRefinementPrompt] = useState('');
+  const [selectedGuidelines, setSelectedGuidelines] = useState<Set<string>>(new Set());
+  const [inputImages, setInputImages] = useState<File[]>([]);
+  const [isAddToAssetsModalOpen, setIsAddToAssetsModalOpen] = useState(false);
+  const {toast} = useToast();
 
-    const [resolution, setResolution] = useState('1024');
+  const [resolution, setResolution] = useState('1024');
   const [negativePrompt, setNegativePrompt] = useState('');
   const [numberOfImages, setNumberOfImages] = useState(1);
   const [seed, setSeed] = useState<number | undefined>(undefined);
@@ -79,90 +99,103 @@ export default function GeneratePage() {
   const [safetyFilterLevel, setSafetyFilterLevel] = useState<SafetyFilterLevel>('BLOCK_SOME' as SafetyFilterLevel);
   const [addWatermark, setAddWatermark] = useState(false);
   const [language, setLanguage] = useState('en');
-  const [outputCompressionQuality, setOutputCompressionQuality] = useState<number | undefined>(90);const {startPolling, stopPolling} = usePolling(async (operationName: string) => {
-        try {
-            const status = await checkVideoGenerationStatus({operationName});
-            if (status.done) {
-                stopPolling();
-                setIsLoading(false);
-                setIsPolling(false);
-                if (status.error) {
-                    toast({variant: 'destructive', title: 'Video Generation Failed', description: status.error});
-                } else if (status.videoUri) {
-                    const videoUrl = status.videoUri.startsWith('http')
-                        ? status.videoUri
-                        : `${API_URL}${status.videoUri}`;
-                    setGeneratedVideo(videoUrl);
-                }
-            }
-        } catch (error) {
-            stopPolling();
-            setIsLoading(false);
-            setIsPolling(false);
-            toast({variant: 'destructive', title: 'Error', description: 'Failed to check video status.'});
+  const [outputCompressionQuality, setOutputCompressionQuality] = useState<number | undefined>(90);
+
+  const [includeAudio, setIncludeAudio] = useState(true);
+  const [outputFormat, setOutputFormat] = useState<VideoFormat>('video/mp4' as VideoFormat);
+
+  const {startPolling, stopPolling} = usePolling(async (operationName: string) => {
+    try {
+      const status = await videoAPI.checkVideoStatus(operationName);
+      if (status.done) {
+        stopPolling();
+        setIsLoading(false);
+        setIsPolling(false);
+        if (status.error) {
+          toast({variant: 'destructive', title: 'Video Generation Failed', description: status.error});
+        } else if (status.videoUris && status.videoUris.length > 0) {
+          const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+          const videoUrl = status.videoUris[0].startsWith('http')
+            ? status.videoUris[0]
+            : `${API_URL}${status.videoUris[0]}`;
+          setGeneratedVideo(videoUrl);
         }
+      }
+    } catch (error) {
+      stopPolling();
+      setIsLoading(false);
+      setIsPolling(false);
+      toast({variant: 'destructive', title: 'Error', description: 'Failed to check video status.'});
+    }
+  });
+
+  const handleGuidelineToggle = (guidelineId: string) => {
+    setSelectedGuidelines(prev => {
+      const newSet = new Set(prev);
+      if (newSet.has(guidelineId)) {
+        newSet.delete(guidelineId);
+      } else {
+        newSet.add(guidelineId);
+      }
+      return newSet;
     });
+  };
 
-    const handleGuidelineToggle = (guidelineId: string) => {
-        setSelectedGuidelines(prev => {
-            const newSet = new Set(prev);
-            if (newSet.has(guidelineId)) {
-                newSet.delete(guidelineId);
-            } else {
-                newSet.add(guidelineId);
-            }
-            return newSet;
-        });
-    };
+  const getCombinedPrompt = () => {
+    if (selectedGuidelines.size === 0) {
+      return prompt;
+    }
+    const selected = placeholderGuidelines.filter(g => selectedGuidelines.has(g.guideline_id));
+    const guidelinesText = selected.map(g => `GUIDELINE: ${g.name}\nCONTENT: ${g.description}`).join('\n\n');
+    return `Using the following brand guidelines, please generate a creation based on the user's prompt.\n\n${guidelinesText}\n\nPROMPT: ${prompt}`;
+  };
 
-    const getCombinedPrompt = () => {
-        if (selectedGuidelines.size === 0) {
-            return prompt;
-        }
-        const selected = placeholderGuidelines.filter(g => selectedGuidelines.has(g.guideline_id));
-        const guidelinesText = selected.map(g => `GUIDELINE: ${g.name}\nCONTENT: ${g.description}`).join('\n\n');
-        return `Using the following brand guidelines, please generate a creation based on the user's prompt.\n\n${guidelinesText}\n\nPROMPT: ${prompt}`;
-    };
+  const convertImageToBase64 = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve((reader.result as string).split(',')[1]); // remove base64 prefix
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  };
 
-    const convertImageToBase64 = (file: File): Promise<string> => {
-        return new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result as string);
-            reader.onerror = reject;
-            reader.readAsDataURL(file);
-        });
-    };
-
-    const handleGenerate = async () => {
-        if (!prompt) return;
-        setIsLoading(true);
-        setGeneratedImage(null);
-        setGeneratedVideo(null);
+  const handleGenerate = async () => {
+    if (!prompt) return;
+    setIsLoading(true);
+    setGeneratedImage(null);
+    setGeneratedVideo(null);
 
 
-        try {
-            if (generationType === 'image') {
-                const mapAspectRatio = (ratio: string): AspectRatio | undefined => {
+    try {
+      if (generationType === 'image') {
+        const mapAspectRatio = (ratio: string): AspectRatio | undefined => {
           switch (ratio) {
-            case '1:1': return 'SQUARE' as AspectRatio;
-            case '9:16': return 'VERTICAL' as AspectRatio;
-            case '16:9': return 'HORIZONTAL' as AspectRatio;
-            default: return undefined;
+            case '1:1':
+              return 'SQUARE' as AspectRatio;
+            case '9:16':
+              return 'VERTICAL' as AspectRatio;
+            case '16:9':
+              return 'HORIZONTAL' as AspectRatio;
+            default:
+              return undefined;
           }
-                    };
+        };
 
-                const mapResolution = (res: string): ImageResolution | undefined => {
-            switch(res) {
-                case '1024': return 'RESOLUTION_1K' as ImageResolution;
-                case '2048': return 'RESOLUTION_2K' as ImageResolution;
-                default: return undefined;
-            }
+        const mapResolution = (res: string): ImageResolution | undefined => {
+          switch (res) {
+            case '1024':
+              return 'RESOLUTION_1K' as ImageResolution;
+            case '2048':
+              return 'RESOLUTION_2K' as ImageResolution;
+            default:
+              return undefined;
+          }
         }
 
-        const request: ImageGenerationRequest ={
-                    prompt: prompt,
-                    images: inputImages.length > 0 ? inputImages : undefined,
-                guideline_ids: Array.from(selectedGuidelines),
+        const request: ImageGenerationRequest = {
+          prompt: prompt,
+          images: inputImages.length > 0 ? inputImages : undefined,
+          guideline_ids: Array.from(selectedGuidelines),
           aspect_ratio: mapAspectRatio(aspectRatio),
           resolution: mapResolution(resolution),
           number_of_images: inputImages.length > 0 ? inputImages.length : numberOfImages,
@@ -179,500 +212,534 @@ export default function GeneratePage() {
 
         const result = await generationAPI.generateImage(request);
         if (result.images && result.images.length > 0) {
-                setGeneratedImage(result.images[0]);
+          setGeneratedImage(result.images[0]);
         }
-            } else {
-                setIsPolling(true);const fullPrompt = getCombinedPrompt();
-                const generateParams: any = {
-                    prompt: fullPrompt,
-                    aspectRatio,
-                    durationSeconds: videoDuration,
-                    resolution: videoResolution,
-                    includeAudio
-                };
-
-                if (inputImages.length > 0) {
-                    const [startImageFile, endImageFile] = inputImages;
-                    generateParams.startImage = await convertImageToBase64(startImageFile);
-                    if (endImageFile) {
-                        generateParams.endImage = await convertImageToBase64(endImageFile);
-                    }
-                }
-
-                const result = await generateVideoFromTextPrompt(generateParams);
-                startPolling(result.operationName);
-            }
-        } catch (error: any) {
-            toast({variant: 'destructive', title: 'Generation Failed', description: error.message});
-        } finally {
-            if (generationType === 'image') {
-                setIsLoading(false);
-            }
-        }
-    };
-
-    const handleRefine = async () => {
-        if (!refinementPrompt || !generatedImage) return;
-        setIsLoading(true);
-        try {
-            const result = await refineGeneratedImage({imageUri: generatedImage, prompt: refinementPrompt});
-            setGeneratedImage(result.refinedImageUri);
-            setRefinementPrompt('');
-        } catch (error: any) {
-            toast({variant: 'destructive', title: 'Refinement Failed', description: error.message});
-        } finally {
-            setIsLoading(false);
-        }
-    };
-
-    const handleVideoRefine = async () => {
-        if (!videoRefinementPrompt || !generatedVideo) return;
-        setIsLoading(true);
+      } else {
         setIsPolling(true);
-        try {
-            const fullPrompt = `${prompt}. ${videoRefinementPrompt}`;
-            const generateParams: any = {
-                prompt: fullPrompt,
-                aspectRatio,
-                durationSeconds: videoDuration,
-                resolution: videoResolution,
-                includeAudio
-            };
-            if (inputImages.length > 0) {
-                const [startImageFile, endImageFile] = inputImages;
-                generateParams.startImage = await convertImageToBase64(startImageFile);
-                if (endImageFile) {
-                    generateParams.endImage = await convertImageToBase64(endImageFile);
-                }
-            }
-            const result = await generateVideoFromTextPrompt(generateParams);
-            startPolling(result.operationName);
-            setVideoRefinementPrompt('');
-        } catch (error: any) {
-            toast({variant: 'destructive', title: 'Video Refinement Failed', description: error.message});
-            setIsLoading(false);
-            setIsPolling(false);
-        }
-    };
+        const fullPrompt = getCombinedPrompt();
+        const generateParams: any = {
+          prompt: fullPrompt,
+          aspectRatio,
+          durationSeconds: videoDuration,
+          resolution: videoResolution,
+          includeAudio
+        };
 
-    const handleStartOver = () => {
-        setGeneratedImage(null);
-        setGeneratedVideo(null);
-        setPrompt('');
-        setRefinementPrompt('');
-        setVideoRefinementPrompt('');
-        setInputImages([]);
-        stopPolling();
-    };
-
-    const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const files = Array.from(e.target.files || []);
-        const maxImages = generationType === 'image' ? 4 : 2;
-
-        if (files.length + inputImages.length > maxImages) {
-            toast({
-                variant: 'destructive',
-                title: 'Too many images',
-                description: `You can upload up to ${maxImages} images for ${generationType} generation.`
-            });
-            return;
+        if (inputImages.length > 0) {
+          const [startImageFile, endImageFile] = inputImages;
+          generateParams.startImage = await convertImageToBase64(startImageFile);
+          if (endImageFile) {
+            generateParams.endImage = await convertImageToBase64(endImageFile);
+          }
         }
 
-        const validFiles = files.filter(file => file.type.startsWith('image/'));
-        if (validFiles.length !== files.length) {
-            toast({
-                variant: 'destructive',
-                title: 'Invalid file type',
-                description: 'Please upload only image files.'
-            });
+        const result = await generateVideoFromTextPrompt(generateParams);
+        startPolling(result.operationName);
+      }
+    } catch (error: any) {
+      toast({variant: 'destructive', title: 'Generation Failed', description: error.message});
+    } finally {
+      if (generationType === 'image') {
+        setIsLoading(false);
+      }
+    }
+  };
+
+  const handleRefine = async () => {
+    if (!refinementPrompt || !generatedImage) return;
+    setIsLoading(true);
+    try {
+      const result = await refineGeneratedImage({imageUri: generatedImage, prompt: refinementPrompt});
+      setGeneratedImage(result.refinedImageUri);
+      setRefinementPrompt('');
+    } catch (error: any) {
+      toast({variant: 'destructive', title: 'Refinement Failed', description: error.message});
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleVideoRefine = async () => {
+    if (!videoRefinementPrompt || !generatedVideo) return;
+    setIsLoading(true);
+    setIsPolling(true);
+    try {
+      const fullPrompt = `${prompt}. ${videoRefinementPrompt}`;
+      const generateParams: any = {
+        prompt: fullPrompt,
+        aspectRatio,
+        durationSeconds: videoDuration,
+        resolution: videoResolution,
+        includeAudio
+      };
+      if (inputImages.length > 0) {
+        const [startImageFile, endImageFile] = inputImages;
+        generateParams.startImage = await convertImageToBase64(startImageFile);
+        if (endImageFile) {
+          generateParams.endImage = await convertImageToBase64(endImageFile);
         }
+      }
+      const result = await generateVideoFromTextPrompt(generateParams);
+      startPolling(result.operationName);
+      setVideoRefinementPrompt('');
+    } catch (error: any) {
+      toast({variant: 'destructive', title: 'Video Refinement Failed', description: error.message});
+      setIsLoading(false);
+      setIsPolling(false);
+    }
+  };
 
-        setInputImages(prev => [...prev, ...validFiles]);
-    };
+  const handleStartOver = () => {
+    setGeneratedImage(null);
+    setGeneratedVideo(null);
+    setPrompt('');
+    setRefinementPrompt('');
+    setInputImages([]);
+    stopPolling();
+  };
 
-    const removeImage = (index: number) => {
-        setInputImages(prev => prev.filter((_, i) => i !== index));
-    };
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    const maxImages = generationType === 'image' ? 4 : 2;
 
-    const getImageUploadLabel = () => {
-        if (generationType === 'image') {
-            return 'Reference Images (Optional)';
-        }
-        return 'Frame Images (Optional)';
-    };
+    if (files.length + inputImages.length > maxImages) {
+      toast({
+        variant: 'destructive',
+        title: 'Too many images',
+        description: `You can upload up to ${maxImages} images for ${generationType} generation.`
+      });
+      return;
+    }
 
-    const getImageUploadDescription = () => {
-        if (generationType === 'image') {
-            return 'Upload up to 4 reference images to guide the generation';
-        }
-        return 'Upload 1-2 images: first as start frame, second as end frame';
-    };
+    const validFiles = files.filter(file => file.type.startsWith('image/'));
+    if (validFiles.length !== files.length) {
+      toast({
+        variant: 'destructive',
+        title: 'Invalid file type',
+        description: 'Please upload only image files.'
+      });
+    }
 
-    const currentResult = generationType === 'image' ? generatedImage : generatedVideo;
-    const showRefine = generationType === 'image' && currentResult;
+    setInputImages(prev => [...prev, ...validFiles]);
+  };
 
-    // @ts-ignore
-    // @ts-ignore
-    return (
-        <>
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
-                <div className="space-y-6">
-                    <div>
-                        <h1 className="text-3xl font-bold font-headline tracking-tight">AI Content Generation</h1>
-                        <p className="text-muted-foreground">Create stunning, on-brand visuals from a simple text and
-                            image prompt.</p>
-                    </div>
-                    <Card>
-                        <CardHeader>
-                            <Tabs value={generationType} onValueChange={(value) => setGenerationType(value as 'image' | 'video')} className="w-full">
-                                <TabsList className="grid w-full grid-cols-2">
-                                    <TabsTrigger value="image"><Palette className="mr-2 h-4 w-4"/>Image</TabsTrigger>
-                                    <TabsTrigger value="video"><Video className="mr-2 h-4 w-4"/>Video</TabsTrigger>
-                                </TabsList>
-                            </Tabs>
-                        </CardHeader>
-                        <CardContent className="p-6 pt-2 space-y-4">
-                            <div className="space-y-2">
-                                <Label htmlFor="prompt">Your Prompt</Label>
-                                <Textarea
-                                    id="prompt"
-                                    placeholder="e.g., A minimalist product shot of a blue bottle on a white background, with a single water droplet."
-                                    className="min-h-[120px]"
-                                    value={prompt}
-                                    onChange={e => setPrompt(e.target.value)}
-                                />
-                            </div>
+  const removeImage = (index: number) => {
+    setInputImages(prev => prev.filter((_, i) => i !== index));
+  };
 
-                            <div className="space-y-2">
-                                <Label>Brand Guidelines (Optional)</Label>
-                                <DropdownMenu>
-                                    <DropdownMenuTrigger asChild>
-                                        <Button variant="outline" className="w-full justify-start font-normal">
-                                            <FileText className="mr-2 h-4 w-4"/>
-                                            {selectedGuidelines.size > 0 ? `${selectedGuidelines.size} guidelines selected` : 'Select guidelines...'}
-                                        </Button>
-                                    </DropdownMenuTrigger>
-                                    <DropdownMenuContent className="w-[--radix-dropdown-menu-trigger-width]">
-                                        <DropdownMenuLabel>Apply Guidelines</DropdownMenuLabel>
-                                        <DropdownMenuSeparator/>
-                                        {placeholderGuidelines.map(g => (
-                                            <DropdownMenuCheckboxItem key={g.guideline_id}
-                                                                      checked={selectedGuidelines.has(g.guideline_id)}
-                                                                      onCheckedChange={() => handleGuidelineToggle(g.guideline_id)}>
-                                                {g.name}
-                                            </DropdownMenuCheckboxItem>
-                                        ))}
-                                    </DropdownMenuContent>
-                                </DropdownMenu>
-                            </div>
+  const getImageUploadLabel = () => {
+    if (generationType === 'image') {
+      return 'Reference Images (Optional)';
+    }
+    return 'Frame Images (Optional)';
+  };
 
-                            <div className="space-y-2">
-                                <Label>{getImageUploadLabel()}</Label>
-                                <div className="text-sm text-muted-foreground mb-2">{getImageUploadDescription()}</div>
+  const getImageUploadDescription = () => {
+    if (generationType === 'image') {
+      return 'Upload up to 4 reference images to guide the generation';
+    }
+    return 'Upload 1-2 images: first as start frame, second as end frame';
+  };
 
-                                {inputImages.length < (generationType === 'image' ? 4 : 2) && (
-                                    <div
-                                        className="border-2 border-dashed border-border rounded-lg p-6 text-center hover:border-primary/50 transition-colors">
-                                        <Upload className="mx-auto h-8 w-8 text-muted-foreground mb-2"/>
-                                        <label htmlFor="image-upload" className="cursor-pointer">
+  const currentResult = generationType === 'image' ? generatedImage : generatedVideo;
+  const showRefine = generationType === 'image' && currentResult;
+
+  // @ts-ignore
+  // @ts-ignore
+  return (
+    <>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
+        <div className="space-y-6">
+          <div>
+            <h1 className="text-3xl font-bold font-headline tracking-tight">AI Content Generation</h1>
+            <p className="text-muted-foreground">Create stunning, on-brand visuals from a simple text and
+              image prompt.</p>
+          </div>
+          <Card>
+            <CardHeader>
+              <Tabs value={generationType} onValueChange={(value) => setGenerationType(value as 'image' | 'video')}
+                    className="w-full">
+                <TabsList className="grid w-full grid-cols-2">
+                  <TabsTrigger value="image"><Palette className="mr-2 h-4 w-4"/>Image</TabsTrigger>
+                  <TabsTrigger value="video"><Video className="mr-2 h-4 w-4"/>Video</TabsTrigger>
+                </TabsList>
+              </Tabs>
+            </CardHeader>
+            <CardContent className="p-6 pt-2 space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="prompt">Your Prompt</Label>
+                <Textarea
+                  id="prompt"
+                  placeholder="e.g., A minimalist product shot of a blue bottle on a white background, with a single water droplet."
+                  className="min-h-[120px]"
+                  value={prompt}
+                  onChange={e => setPrompt(e.target.value)}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label>Brand Guidelines (Optional)</Label>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" className="w-full justify-start font-normal">
+                      <FileText className="mr-2 h-4 w-4"/>
+                      {selectedGuidelines.size > 0 ? `${selectedGuidelines.size} guidelines selected` : 'Select guidelines...'}
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent className="w-[--radix-dropdown-menu-trigger-width]">
+                    <DropdownMenuLabel>Apply Guidelines</DropdownMenuLabel>
+                    <DropdownMenuSeparator/>
+                    {placeholderGuidelines.map(g => (
+                      <DropdownMenuCheckboxItem key={g.guideline_id}
+                                                checked={selectedGuidelines.has(g.guideline_id)}
+                                                onCheckedChange={() => handleGuidelineToggle(g.guideline_id)}>
+                        {g.name}
+                      </DropdownMenuCheckboxItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+
+              <div className="space-y-2">
+                <Label>{getImageUploadLabel()}</Label>
+                <div className="text-sm text-muted-foreground mb-2">{getImageUploadDescription()}</div>
+
+                {inputImages.length < (generationType === 'image' ? 4 : 2) && (
+                  <div
+                    className="border-2 border-dashed border-border rounded-lg p-6 text-center hover:border-primary/50 transition-colors">
+                    <Upload className="mx-auto h-8 w-8 text-muted-foreground mb-2"/>
+                    <label htmlFor="image-upload" className="cursor-pointer">
                     <span className="text-sm font-medium text-primary hover:text-primary/80">
                       Click to upload images
                     </span>
-                                            <p className="text-xs text-muted-foreground mt-1">
-                                                PNG, JPG up to 10MB each
-                                            </p>
-                                            <input
-                                                id="image-upload"
-                                                type="file"
-                                                multiple
-                                                accept="image/*"
-                                                className="sr-only"
-                                                onChange={handleImageUpload}
-                                            />
-                                        </label>
-                                    </div>
-                                )}
-
-                                {inputImages.length > 0 && (
-                                    <div className="grid grid-cols-2 gap-2">
-                                        {inputImages.map((file, index) => (
-                                            <div key={index} className="relative group">
-                                                <div className="aspect-square rounded-lg overflow-hidden bg-muted">
-                                                    <img
-                                                        src={URL.createObjectURL(file)}
-                                                        alt={`Input ${index + 1}`}
-                                                        className="w-full h-full object-cover"
-                                                    />
-                                                </div>
-                                                <button
-                                                    onClick={() => removeImage(index)}
-                                                    className="absolute -top-2 -right-2 bg-destructive text-destructive-foreground rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity"
-                                                >
-                                                    <X className="h-3 w-3"/>
-                                                </button>
-                                                {generationType === 'video' && (
-                                                    <div
-                                                        className="absolute bottom-1 left-1 bg-black/70 text-white text-xs px-2 py-1 rounded">
-                                                        {index === 0 ? 'Start' : 'End'} Frame
-                                                    </div>
-                                                )}
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-
-                            {inputImages.length === 0 && (<div className="grid grid-cols-2 gap-4">
-                                <div className="space-y-2">
-                                    <Label>Aspect Ratio</Label>
-                                    <Select value={aspectRatio} onValueChange={setAspectRatio}>
-                                        <SelectTrigger><SelectValue/></SelectTrigger>
-                                        <SelectContent>
-                                            {generationType === 'image' ? (
-                                                <>
-                                                    <SelectItem value="1:1">1:1 (Square)</SelectItem>
-                                                    <SelectItem value="16:9">16:9 (Widescreen)</SelectItem>
-                                                    <SelectItem value="9:16">9:16 (Vertical)</SelectItem>
-                                                    <SelectItem value="4:3">4:3 (Standard)</SelectItem>
-                                                </>
-                                            ) : (
-                                                <>
-                                                    <SelectItem value="16:9">16:9 (Widescreen)</SelectItem>
-                                                    <SelectItem value="9:16">9:16 (Vertical)</SelectItem>
-                                                    <SelectItem value="1:1">1:1 (Square - Converts to 16:9)</SelectItem>
-                                                    <SelectItem value="4:3">4:3 (Standard - Converts to
-                                                        16:9)</SelectItem>
-                                                </>
-                                            )}
-                                        </SelectContent>
-                                    </Select>
-                                </div>
-                                {generationType === 'image' ? (
-                                    <div className="space-y-2">
-                                        <Label>Resolution</Label>
-                                        <Select value={resolution} onValueChange={setResolution}>
-                                            <SelectTrigger><SelectValue/></SelectTrigger>
-                                            <SelectContent>
-                                                <SelectItem value="1024">1024x1024</SelectItem>
-                                                <SelectItem value="2048">2048x2048</SelectItem>
-                                            </SelectContent>
-                                        </Select>
-                                    </div>
-                                ) : (
-                                    <>
-                                        <div className="space-y-2">
-                                            <Label>Resolution</Label>
-                                            <Select value={videoResolution} onValueChange={setVideoResolution}>
-                                                <SelectTrigger><SelectValue/></SelectTrigger>
-                                                <SelectContent>
-                                                    <SelectItem value="720p">720p (HD)</SelectItem>
-                                                    <SelectItem value="1080p">1080p (Full HD)</SelectItem>
-                                                </SelectContent>
-                                            </Select>
-                                        </div>
-                                        <div className="space-y-2">
-                                            <Label>Duration</Label>
-                                            <Select value={videoDuration.toString()}
-                                                    onValueChange={(value) => setVideoDuration(parseInt(value))}>
-                                                <SelectTrigger><SelectValue/></SelectTrigger>
-                                                <SelectContent>
-                                                    <SelectItem value="5" disabled>5 Seconds (Coming Soon)</SelectItem>
-                                                    <SelectItem value="8">8 Seconds</SelectItem>
-                                                </SelectContent>
-                                            </Select>
-                                        </div>
-                                        <div className="flex items-center space-x-2">
-                                            <Switch
-                                                id="include-audio"
-                                                checked={includeAudio}
-                                                onCheckedChange={setIncludeAudio}
-                                            />
-                                            <Label htmlFor="include-audio">Include Audio</Label>
-                                        </div>
-                                    </>
-                                )}
-                            </div>)}
-
-            <Accordion type="single" collapsible>
-              <AccordionItem value="advanced">
-                <AccordionTrigger>Advanced Settings</AccordionTrigger>
-                <AccordionContent className="space-y-4 pt-2">
-                  <div className="space-y-2">
-                    <Label htmlFor="negative-prompt">Negative Prompt</Label>
-                    <Input id="negative-prompt" value={negativePrompt} onChange={e => setNegativePrompt(e.target.value)} placeholder="e.g., blurry, ugly, text" />
+                      <p className="text-xs text-muted-foreground mt-1">
+                        PNG, JPG up to 10MB each
+                      </p>
+                      <input
+                        id="image-upload"
+                        type="file"
+                        multiple
+                        accept="image/*"
+                        className="sr-only"
+                        onChange={handleImageUpload}
+                      />
+                    </label>
                   </div>
+                )}
 
-                  <div className="grid grid-cols-2 gap-4">
-                    {inputImages.length === 0 && (
-                      <div className="space-y-2">
-                        <Label htmlFor="num-images">Number of Images</Label>
-                        <Input id="num-images" type="number" value={numberOfImages} onChange={e => setNumberOfImages(Math.max(1, parseInt(e.target.value)))} min={1} max={4} />
-                      </div>
-                    )}
-                    <div className={inputImages.length === 0 ? "space-y-2" : "space-y-2 col-span-2"}>
-                      <Label htmlFor="seed">Seed</Label>
-                      <Input id="seed" type="number" value={seed ?? ''} onChange={e => setSeed(e.target.value ? parseInt(e.target.value) : undefined)} placeholder="Random" />
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="guidance-scale">Guidance Scale</Label>
-                    <Input id="guidance-scale" type="number" value={guidanceScale} onChange={e => setGuidanceScale(parseFloat(e.target.value))} step={0.5} />
-                  </div>
-
-                  {inputImages.length === 0 && (
-                    <>
-                      <div className="grid grid-cols-2 gap-4">
-                        <div className="space-y-2">
-                            <Label>Person Generation</Label>
-                            <Select value={personGeneration} onValueChange={(value) => setPersonGeneration(value as PersonGeneration)}>
-                                <SelectTrigger><SelectValue /></SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="ALLOW_ALL">Allow All</SelectItem>
-                                    <SelectItem value="BLOCK_ALL">Block All</SelectItem>
-                                    <SelectItem value="BLOCK_NONE">Block None</SelectItem>
-                                </SelectContent>
-                            </Select>
+                {inputImages.length > 0 && (
+                  <div className="grid grid-cols-2 gap-2">
+                    {inputImages.map((file, index) => (
+                      <div key={index} className="relative group">
+                        <div className="aspect-square rounded-lg overflow-hidden bg-muted">
+                          <img
+                            src={URL.createObjectURL(file)}
+                            alt={`Input ${index + 1}`}
+                            className="w-full h-full object-cover"
+                          />
                         </div>
-                        <div className="space-y-2">
-                            <Label>Safety Filter Level</Label>
-                            <Select value={safetyFilterLevel} onValueChange={(value) => setSafetyFilterLevel(value as SafetyFilterLevel)}>
-                                <SelectTrigger><SelectValue /></SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="BLOCK_FEW">Block Few</SelectItem>
-                                    <SelectItem value="BLOCK_SOME">Block Some</SelectItem>
-                                    <SelectItem value="BLOCK_ALL">Block All</SelectItem>
-                                </SelectContent>
-                            </Select>
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-2 gap-4">
-                          <div className="space-y-2">
-                              <Label htmlFor="language">Language</Label>
-                              <Input id="language" value={language} onChange={e => setLanguage(e.target.value)} placeholder="e.g., en" />
+                        <button
+                          onClick={() => removeImage(index)}
+                          className="absolute -top-2 -right-2 bg-destructive text-destructive-foreground rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity"
+                        >
+                          <X className="h-3 w-3"/>
+                        </button>
+                        {generationType === 'video' && (
+                          <div
+                            className="absolute bottom-1 left-1 bg-black/70 text-white text-xs px-2 py-1 rounded">
+                            {index === 0 ? 'Start' : 'End'} Frame
                           </div>
-                          <div className="space-y-2">
-                              <Label htmlFor="compression">Output Compression Quality</Label>
-                              <Input id="compression" type="number" value={outputCompressionQuality ?? ''} onChange={e => setOutputCompressionQuality(e.target.value ? parseInt(e.target.value) : undefined)} placeholder="1-100" />
-                          </div>
-                      </div>
-                    </>
-                  )}
-
-                  <div className="flex items-center justify-between rounded-lg border p-3">
-                      <div className="space-y-0.5">
-                          <Label>Add Watermark</Label>
-                          <p className="text-sm text-muted-foreground">Add a watermark to the generated images.</p>
-                      </div>
-                      <Switch checked={addWatermark} onCheckedChange={setAddWatermark} />
-                  </div>
-                  <div className="flex items-center justify-between rounded-lg border p-3">
-                    <div className="space-y-0.5">
-                      <Label>Enhance Prompt</Label>
-                      <p className="text-sm text-muted-foreground">Let the AI improve your prompt for better results.</p>
-                    </div>
-                    <Switch checked={enhancePrompt} onCheckedChange={setEnhancePrompt} />
-                  </div>
-                </AccordionContent>
-              </AccordionItem>
-            </Accordion>
-                            <Button size="lg" className="w-full" onClick={handleGenerate}
-                                    disabled={isLoading || !prompt}>
-                                <Sparkles className="mr-2 h-5 w-5"/>
-                                {isLoading ? (isPolling ? 'Generating video...' : 'Generating image...') : `Generate ${generationType}`}
-                            </Button>
-                        </CardContent>
-                    </Card>
-                </div>
-
-                <div className="sticky top-24">
-                    <Card className="h-[70vh] flex flex-col">
-                        <CardContent
-                            className="p-6 flex-1 flex flex-col items-center justify-center bg-muted/20 rounded-t-lg">
-                            {isLoading && (
-                                <div className="flex flex-col items-center gap-4 text-muted-foreground">
-                                    <Sparkles className="h-16 w-16 animate-pulse text-primary"/>
-                                    <p className="font-semibold">{isPolling ? 'Processing video, this may take a minute...' : 'Generating your masterpiece...'}</p>
-                                </div>
-                            )}
-                            {!isLoading && generatedImage && (
-                                <div className="relative w-full h-full">
-                                    <Image src={generatedImage} alt={prompt} fill
-                                           className="object-contain rounded-md"/>
-                                </div>
-                            )}
-                            {!isLoading && generatedVideo && (
-                                <div className="relative w-full h-full">
-                                    <video
-                                        src={generatedVideo}
-                                        controls
-                                        autoPlay
-                                        loop
-                                        className="w-full h-full object-contain rounded-md"
-                                    />
-                                </div>
-                            )}
-                            {!isLoading && !currentResult && (
-                                <div className="text-center text-muted-foreground">
-                                    <Palette className="mx-auto h-16 w-16 mb-4"/>
-                                    <p className="font-semibold">Your generated content will appear here.</p>
-                                </div>
-                            )}
-                        </CardContent>
-                        {currentResult && !isLoading && (
-                            <div className="border-t p-4 space-y-3">
-                                {showRefine && (
-                                    <div className="flex gap-2">
-                                        <Input
-                                            placeholder="Refine with another prompt... (e.g., 'make it more vibrant')"
-                                            value={refinementPrompt}
-                                            onChange={e => setRefinementPrompt(e.target.value)}
-                                        />
-                                        <Button onClick={handleRefine} disabled={!refinementPrompt}><Wand2
-                                            className="h-4 w-4"/></Button>
-                                    </div>
-                                )}
-                                {generatedVideo && generationType === 'video' && (
-                                    <div className="flex gap-2">
-                                        <Input
-                                            placeholder="Refine with another prompt... (e.g., 'make it more vibrant')"
-                                            value={videoRefinementPrompt}
-                                            onChange={e => setVideoRefinementPrompt(e.target.value)}
-                                            onKeyDown={e => {
-                                                if (e.key === 'Enter' && videoRefinementPrompt) {
-                                                    handleVideoRefine();
-                                                }
-                                            }}
-                                        />
-                                        <Button onClick={handleVideoRefine} disabled={!videoRefinementPrompt}><Wand2
-                                            className="h-4 w-4"/></Button>
-                                    </div>
-                                )}
-                                <div className="flex gap-2">
-                                    <Button variant="outline" className="w-full"
-                                            onClick={handleStartOver}><CornerDownLeft className="mr-2 h-4 w-4"/> Start
-                                        Over</Button>
-                                    <Button className="w-full" onClick={() => setIsAddToAssetsModalOpen(true)}><Plus
-                                        className="mr-2 h-4 w-4"/> Add to Assets</Button>
-                                </div>
-                            </div>
                         )}
-                    </Card>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {inputImages.length === 0 && (<div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label>Aspect Ratio</Label>
+                  <Select value={aspectRatio} onValueChange={setAspectRatio}>
+                    <SelectTrigger><SelectValue/></SelectTrigger>
+                    <SelectContent>
+                      {generationType === 'image' ? (
+                        <>
+                          <SelectItem value="1:1">1:1 (Square)</SelectItem>
+                          <SelectItem value="16:9">16:9 (Widescreen)</SelectItem>
+                          <SelectItem value="9:16">9:16 (Vertical)</SelectItem>
+                          <SelectItem value="4:3">4:3 (Standard)</SelectItem>
+                        </>
+                      ) : (
+                        <>
+                          <SelectItem value="16:9">16:9 (Widescreen)</SelectItem>
+                          <SelectItem value="9:16">9:16 (Vertical)</SelectItem>
+                          <SelectItem value="1:1">1:1 (Square - Converts to 16:9)</SelectItem>
+                          <SelectItem value="4:3">4:3 (Standard - Converts to
+                            16:9)</SelectItem>
+                        </>
+                      )}
+                    </SelectContent>
+                  </Select>
                 </div>
-            </div>
-            <AddToAssetsModal
-                isOpen={isAddToAssetsModalOpen}
-                onClose={() => setIsAddToAssetsModalOpen(false)}
-                assetUrl={currentResult}
-                assetType={generationType}
-                prompt={prompt}
-                onSuccess={() => {
-                    setIsAddToAssetsModalOpen(false);
-                    toast({title: "Success", description: "Asset saved successfully."});
-                }}
-            />
-        </>
-    );
+                {generationType === 'image' ? (
+                  <div className="space-y-2">
+                    <Label>Resolution</Label>
+                    <Select value={resolution} onValueChange={setResolution}>
+                      <SelectTrigger><SelectValue/></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="1024">1024x1024</SelectItem>
+                        <SelectItem value="2048">2048x2048</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ) : (
+                  <>
+                    <div className="space-y-2">
+                      <Label>Resolution</Label>
+                      <Select value={videoResolution} onValueChange={setVideoResolution}>
+                        <SelectTrigger><SelectValue/></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="720p">720p (HD)</SelectItem>
+                          <SelectItem value="1080p">1080p (Full HD)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Duration</Label>
+                      <Select value={videoDuration.toString()}
+                              onValueChange={(value) => setVideoDuration(parseInt(value))}>
+                        <SelectTrigger><SelectValue/></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="5" disabled>5 Seconds (Coming Soon)</SelectItem>
+                          <SelectItem value="8">8 Seconds</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="flex items-center space-x-2">
+                      <Switch
+                        id="include-audio"
+                        checked={includeAudio}
+                        onCheckedChange={setIncludeAudio}
+                      />
+                      <Label htmlFor="include-audio">Include Audio</Label>
+                    </div>
+                  </>
+                )}
+              </div>)}
+
+              <Accordion type="single" collapsible className="w-full">
+                <AccordionItem value="advanced">
+                  <AccordionTrigger>Advanced Settings</AccordionTrigger>
+                  <AccordionContent className="space-y-4 pt-2">
+                    <div className="space-y-2">
+                      <Label htmlFor="negative-prompt">Negative Prompt</Label>
+                      <Input id="negative-prompt" value={negativePrompt}
+                             onChange={e => setNegativePrompt(e.target.value)} placeholder="e.g., blurry, ugly, text"/>
+                    </div>
+
+                    {generationType === 'image' && (
+                      <>
+                        <div className="grid grid-cols-2 gap-4">
+                          {inputImages.length === 0 && (
+                            <div className="space-y-2">
+                              <Label htmlFor="num-images">Number of Images</Label>
+                              <Input id="num-images" type="number" value={numberOfImages}
+                                     onChange={e => setNumberOfImages(Math.max(1, parseInt(e.target.value)))} min={1}
+                                     max={4}/>
+                            </div>
+                          )}
+                          <div className={inputImages.length === 0 ? "space-y-2" : "space-y-2 col-span-2"}>
+                            <Label htmlFor="seed">Seed</Label>
+                            <Input id="seed" type="number" value={seed ?? ''}
+                                   onChange={e => setSeed(e.target.value ? parseInt(e.target.value) : undefined)}
+                                   placeholder="Random"/>
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <Label htmlFor="guidance-scale">Guidance Scale</Label>
+                          <Input id="guidance-scale" type="number" value={guidanceScale}
+                                 onChange={e => setGuidanceScale(parseFloat(e.target.value))} step={0.5}/>
+                        </div>
+                      </>
+                    )}
+
+                    {generationType === 'image' && inputImages.length === 0 && (
+                      <>
+                        <div className="grid grid-cols-2 gap-4">
+                          <div className="space-y-2">
+                            <Label>Person Generation</Label>
+                            <Select value={personGeneration}
+                                    onValueChange={(value) => setPersonGeneration(value as PersonGeneration)}>
+                              <SelectTrigger><SelectValue/></SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="ALLOW_ALL">Allow All</SelectItem>
+                                <SelectItem value="BLOCK_ALL">Block All</SelectItem>
+                                <SelectItem value="BLOCK_NONE">Block None</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <div className="space-y-2">
+                            <Label>Safety Filter Level</Label>
+                            <Select value={safetyFilterLevel}
+                                    onValueChange={(value) => setSafetyFilterLevel(value as SafetyFilterLevel)}>
+                              <SelectTrigger><SelectValue/></SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="BLOCK_FEW">Block Few</SelectItem>
+                                <SelectItem value="BLOCK_SOME">Block Some</SelectItem>
+                                <SelectItem value="BLOCK_ALL">Block All</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-4">
+                          <div className="space-y-2">
+                            <Label htmlFor="language">Language</Label>
+                            <Input id="language" value={language} onChange={e => setLanguage(e.target.value)}
+                                   placeholder="e.g., en"/>
+                          </div>
+                          <div className="space-y-2">
+                            <Label htmlFor="compression">Output Compression Quality</Label>
+                            <Input id="compression" type="number" value={outputCompressionQuality ?? ''}
+                                   onChange={e => setOutputCompressionQuality(e.target.value ? parseInt(e.target.value) : undefined)}
+                                   placeholder="1-100"/>
+                          </div>
+                        </div>
+                      </>
+                    )}
+
+                    {generationType === 'video' && (
+                      <>
+                        <div className="flex items-center justify-between rounded-lg border p-3">
+                          <div className="space-y-0.5">
+                            <Label>Include Audio</Label>
+                            <p className="text-sm text-muted-foreground">Generate audio for the video.</p>
+                          </div>
+                          <Switch checked={includeAudio} onCheckedChange={setIncludeAudio}/>
+                        </div>
+                        <div className="space-y-2">
+                          <Label>Output Format</Label>
+                          <Select value={outputFormat} onValueChange={(value) => setOutputFormat(value as VideoFormat)}>
+                            <SelectTrigger><SelectValue/></SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="video/mp4">MP4</SelectItem>
+                              <SelectItem value="video/webm">WEBM</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </>
+                    )}
+
+                    {generationType === 'image' && (
+                      <>
+                        <div className="flex items-center justify-between rounded-lg border p-3">
+                          <Label>Add Watermark</Label>
+                          <Switch checked={addWatermark} onCheckedChange={setAddWatermark}/>
+                        </div>
+                        <div className="flex items-center justify-between rounded-lg border p-3">
+                          <div className="space-y-0.5">
+                            <Label>Enhance Prompt</Label>
+                            <p className="text-sm text-muted-foreground">Let the AI improve your prompt for better
+                              results.</p>
+                          </div>
+                          <Switch checked={enhancePrompt} onCheckedChange={setEnhancePrompt}/>
+                        </div>
+                      </>
+                    )}
+                  </AccordionContent>
+                </AccordionItem>
+              </Accordion>
+              <Button size="lg" className="w-full" onClick={handleGenerate}
+                      disabled={isLoading || !prompt}>
+                <Sparkles className="mr-2 h-5 w-5"/>
+                {isLoading ? (isPolling ? 'Generating video...' : 'Generating image...') : `Generate ${generationType}`}
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
+
+        <div className="sticky top-24">
+          <Card className="h-[70vh] flex flex-col">
+            <CardContent className="p-6 flex-1 flex flex-col items-center justify-center bg-muted/20 rounded-t-lg">
+              {isLoading && (
+                <div className="flex flex-col items-center gap-4 text-muted-foreground">
+                  <Sparkles className="h-16 w-16 animate-pulse text-primary"/>
+                  <p
+                    className="font-semibold">{isPolling ? 'Processing video, this may take a minute...' : 'Generating your masterpiece...'}</p>
+                </div>
+              )}
+              {!isLoading && generatedImage && (
+                <div className="relative w-full h-full">
+                  <Image src={generatedImage} alt={prompt} fill className="object-contain rounded-md"/>
+                </div>
+              )}
+              {!isLoading && generatedVideo && (
+                <div className="relative w-full h-full">
+                  <video
+                    src={generatedVideo}
+                    controls
+                    autoPlay
+                    loop
+                    className="w-full h-full object-contain rounded-md"
+                    onError={(e) => {
+                      const video = e.currentTarget as HTMLVideoElement;
+                      console.error('Video playback error:', {
+                        error: video.error,
+                        errorCode: video.error?.code,
+                        errorMessage: video.error?.message,
+                        src: video.src,
+                        readyState: video.readyState,
+                        networkState: video.networkState
+                      });
+                    }}
+                    onLoadedData={() => console.log('Video loaded successfully:', generatedVideo)}
+                    onLoadStart={() => console.log('Video loading started:', generatedVideo)}
+                  />
+                </div>
+              )}
+              {!isLoading && !currentResult && (
+                <div className="text-center text-muted-foreground">
+                  <Palette className="mx-auto h-16 w-16 mb-4"/>
+                  <p className="font-semibold">Your generated content will appear here.</p>
+                </div>
+              )}
+            </CardContent>
+            {currentResult && !isLoading && (
+              <div className="border-t p-4 space-y-3">
+                {showRefine && (
+                  <div className="flex gap-2">
+                    <Input
+                      placeholder="Refine with another prompt... (e.g., 'make it more vibrant')"
+                      value={refinementPrompt}
+                      onChange={e => setRefinementPrompt(e.target.value)}
+                    />
+                    <Button onClick={handleRefine} disabled={!refinementPrompt}><Wand2 className="h-4 w-4"/></Button>
+                  </div>
+                )}
+                <div className="flex gap-2">
+                  <Button variant="outline" className="w-full" onClick={handleStartOver}><CornerDownLeft
+                    className="mr-2 h-4 w-4"/> Start Over</Button>
+                  <Button className="w-full" onClick={() => setIsAddToAssetsModalOpen(true)}><Plus
+                    className="mr-2 h-4 w-4"/> Add to Assets</Button>
+                </div>
+              </div>
+            )}
+          </Card>
+        </div>
+      </div>
+      <AddToAssetsModal
+        isOpen={isAddToAssetsModalOpen}
+        onClose={() => setIsAddToAssetsModalOpen(false)}
+        assetUrl={currentResult}
+        assetType={generationType}
+        prompt={prompt}
+        onSuccess={() => {
+          setIsAddToAssetsModalOpen(false);
+          toast({title: "Success", description: "Asset saved successfully."});
+        }}
+      />
+    </>
+  );
 }
 
 interface AddToAssetsModalProps {
@@ -754,11 +821,13 @@ function AddToAssetsModal({isOpen, onClose, assetUrl, assetType, prompt, onSucce
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="asset-name">Asset Name</Label>
-            <Input id="asset-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g., 'Summer Campaign Video'" required/>
+            <Input id="asset-name" value={name} onChange={(e) => setName(e.target.value)}
+                   placeholder="e.g., 'Summer Campaign Video'" required/>
           </div>
           <div className="space-y-2">
             <Label htmlFor="asset-category">Category</Label>
-            <Input id="asset-category" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="e.g., 'Social Media'" required/>
+            <Input id="asset-category" value={category} onChange={(e) => setCategory(e.target.value)}
+                   placeholder="e.g., 'Social Media'" required/>
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={isSaving}>

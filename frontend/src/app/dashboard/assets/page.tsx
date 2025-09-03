@@ -305,7 +305,7 @@ export default function AssetsPage() {
               <Separator />
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6 flex-1 overflow-y-auto pr-2">
                 <div className="md:col-span-2 relative bg-muted/30 rounded-lg">
-                  {selectedAsset.category === 'video' ? (
+                  {(selectedAsset.gcs_path.endsWith('.mp4') || selectedAsset.gcs_path.endsWith('.webm')) ? (
                     <video
                       src={selectedAsset.url}
                       controls
@@ -314,19 +314,7 @@ export default function AssetsPage() {
                       className="w-full h-full object-contain rounded-md"
                     />
                   ) : (
-                    <div className="md:col-span-2 relative bg-muted/30 rounded-lg">
-                {(selectedAsset.gcs_path.endsWith('.mp4') || selectedAsset.gcs_path.endsWith('.webm')) ? (
-                  <video
-                    src={selectedAsset.url}
-                    controls
-                    autoPlay
-                    loop
-                    className="w-full h-full object-contain rounded-md"
-                  />
-                ) : (
-                  <Image src={selectedAsset.url} alt={selectedAsset.name} fill sizes="(max-width: 768px) 100vw, 66vw" className="object-contain rounded-md" />
-                )}
-              </div>
+                    <Image src={selectedAsset.url} alt={selectedAsset.name} fill sizes="(max-width: 768px) 100vw, 66vw" className="object-contain rounded-md" />
                   )}
                 </div>
                 <div className="space-y-6">
