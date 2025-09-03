@@ -21,14 +21,14 @@ from tenacity import (
 )
 
 from backend.core.config import settings
-from backend.image.config import ImageServiceConfig
-from backend.image.models import (
-  CloudStorageConfig,
+from backend.core.models import (
   ImageEditRequest,
   ImageGenerationRequest,
   ImageGenerationResponse,
   ImageGenerationType,
 )
+from backend.image.config import ImageServiceConfig
+from backend.image.models import CloudStorageConfig
 from backend.image.prompts import (
   BrandAlignmentPrompts,
   ImageEditingPrompts,
@@ -294,16 +294,16 @@ class ImageService:
       full_prompt = f"{ImageGenerationPrompts.TEXT_TO_IMAGE_PREFIX}{prompt}"
 
       # Build GenerateImagesConfig from request parameters
+      # The request now uses strings, not enums
       config = GenerateImagesConfig(
         number_of_images=request.number_of_images,
         output_mime_type=request.output_mime_type,
-        person_generation=request.person_generation.value,
-        aspect_ratio=request.aspect_ratio.value,
-        safety_filter_level=request.safety_filter_level.value,
+        person_generation=request.person_generation,
+        aspect_ratio=request.aspect_ratio,
+        safety_filter_level=request.safety_filter_level,
         add_watermark=request.add_watermark,
         negative_prompt=request.negative_prompt,
         guidance_scale=request.guidance_scale,
-        seed=request.seed,
         language=request.language,
         output_compression_quality=request.output_compression_quality,
         enhance_prompt=request.enhance_prompt,
@@ -325,8 +325,8 @@ class ImageService:
           metadata={
             "model": self.model_config.imagen_model,
             "prompt": prompt,
-            "aspect_ratio": request.aspect_ratio.value,
-            "resolution": request.resolution.value,
+            "aspect_ratio": request.aspect_ratio,
+            "resolution": request.resolution,
             "guideline_ids": request.guideline_ids,
             "status": "no_images_generated",
           },
@@ -350,8 +350,8 @@ class ImageService:
         metadata={
           "model": self.model_config.imagen_model,
           "prompt": prompt,
-          "aspect_ratio": request.aspect_ratio.value,
-          "resolution": request.resolution.value,
+          "aspect_ratio": request.aspect_ratio,
+          "resolution": request.resolution,
           "guideline_ids": request.guideline_ids,
         },
       )
@@ -585,15 +585,22 @@ class ImageService:
             # Process image format if needed
             img = PILImage.open(io.BytesIO(image_data))
             img_bytes = io.BytesIO()
-            format_str = request.output_format.value.split("/")[-1].upper()
-            if format_str == "JPEG":
-              format_str = "JPEG"
+            # Handle output_format as string
+            output_format = request.output_format
+            if output_format.startswith("image/"):
+              format_str = output_format.split("/")[-1].upper()
+            else:
+              # Map format names to PIL format strings
+              format_map = {"PNG": "PNG", "JPEG": "JPEG", "WEBP": "WEBP"}
+              format_str = format_map.get(output_format.upper(), "PNG")
             img.save(img_bytes, format=format_str)
             img_bytes.seek(0)
             # Create Image object with the processed bytes
-            image_obj = Image(
-              image_bytes=img_bytes.read(), mime_type=request.output_format.value
-            )
+            if not output_format.startswith("image/"):
+              mime_type = f"image/{format_str.lower()}"
+            else:
+              mime_type = output_format
+            image_obj = Image(image_bytes=img_bytes.read(), mime_type=mime_type)
             image_data_list.append(image_obj)
 
       if not image_data_list:

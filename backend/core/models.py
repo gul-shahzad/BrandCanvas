@@ -2,7 +2,9 @@ import uuid
 from datetime import UTC, datetime
 from enum import Enum
 
-from pydantic import BaseModel, Field
+from typing import Any
+
+from pydantic import BaseModel, Field, field_validator
 
 
 class Severity(str, Enum):
@@ -147,3 +149,110 @@ class Report(BaseModel):
   status: ReportStatus
   result: CampaignEvaluationResult | None = None
   created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+# Image Generation Models
+class ImageGenerationType(str, Enum):
+  TEXT_TO_IMAGE = "text_to_image"
+  IMAGE_TO_IMAGE = "image_to_image"
+
+
+class ImageGenerationRequest(BaseModel):
+  prompt: str = Field(..., description="Text prompt for image generation")
+  images: list[str] | None = Field(
+    None, description="Base64 encoded images for image-to-image generation"
+  )
+  image_mime_types: list[str] | None = Field(
+    None, description="MIME types for the input images"
+  )
+  aspect_ratio: str = Field(
+    "1:1",
+    description="Aspect ratio for generated image (only for Imagen text-to-image)",
+  )
+  resolution: str = Field(
+    "1024x1024",
+    description="Output resolution (only for Imagen text-to-image)",
+  )
+  number_of_images: int = Field(
+    1, ge=1, le=8, description="Number of images to generate (1-8)"
+  )
+  negative_prompt: str | None = Field(
+    None, description="What to avoid in the generated image"
+  )
+  output_mime_type: str = Field(
+    "image/jpeg", description="MIME type of generated image (for Imagen)"
+  )
+  person_generation: str = Field("allow_all", description="Person generation policy")
+  safety_filter_level: str = Field("block_few", description="Safety filter level")
+  add_watermark: bool = Field(True, description="Add watermark to generated images")
+  guidance_scale: float | None = Field(
+    None,
+    ge=0.0,
+    le=100.0,
+    description="Controls prompt adherence (higher = more adherence)",
+  )
+  language: str | None = Field(
+    None, description="Language of the text prompt (e.g., 'en', 'es')"
+  )
+  output_compression_quality: int | None = Field(
+    None,
+    ge=1,
+    le=100,
+    description="JPEG compression quality (1-100, only for JPEG output)",
+  )
+  enhance_prompt: bool = Field(
+    False, description="Whether to use prompt rewriting logic"
+  )
+  output_format: str = Field(
+    "image/png", description="Output format for generated images (for Gemini edits)"
+  )
+  guideline_ids: list[str] | None = Field(
+    None, description="Guideline identifiers for aligned image generation"
+  )
+
+  @field_validator("images")
+  @classmethod
+  def validate_images(cls, v):
+    if v and len(v) > 4:
+      raise ValueError("Maximum 4 images allowed for image-to-image generation")
+    return v
+
+  @field_validator("image_mime_types")
+  @classmethod
+  def validate_mime_types(cls, v, info):
+    if v and "images" in info.data:
+      images = info.data.get("images")
+      if images and len(v) != len(images):
+        raise ValueError("Number of MIME types must match number of images")
+    return v
+
+
+class ImageGenerationResponse(BaseModel):
+  generation_type: ImageGenerationType
+  images: list[Any] = Field(..., description="List of generated images")
+  gcs_uris: list[str] | None = Field(
+    None, description="Google Cloud Storage URIs if images were saved"
+  )
+  metadata: dict[str, Any] = Field(
+    default_factory=dict, description="Additional metadata about the generation"
+  )
+
+
+class ImageEditRequest(BaseModel):
+  instruction: str = Field(..., description="Editing instruction")
+  source_image: str = Field(..., description="Base64 encoded source image")
+  source_mime_type: str = Field("image/jpeg", description="MIME type of source image")
+  reference_image: str | None = Field(
+    None, description="Base64 encoded reference image for multi-step edits"
+  )
+  reference_mime_type: str | None = Field(
+    None, description="MIME type of reference image"
+  )
+  maintain_content: bool = Field(
+    True,
+    description="Preserve original objects, only modify style/lighting/colors",
+  )
+  output_format: str = Field("image/png", description="Output format for edited image")
+  guideline_ids: list[str] | None = Field(
+    None, description="Guideline identifiers for aligned image editing"
+  )

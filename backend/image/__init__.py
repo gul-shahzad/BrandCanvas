@@ -2,11 +2,7 @@ from backend.image.config import ImageServiceConfig
 from backend.image.models import (
   AspectRatio,
   CloudStorageConfig,
-  ImageEditRequest,
   ImageFormat,
-  ImageGenerationRequest,
-  ImageGenerationResponse,
-  ImageGenerationType,
   ImageResolution,
   PersonGeneration,
   SafetyFilterLevel,
@@ -22,11 +18,7 @@ from backend.image.utils import (
 __all__ = [
   "ImageService",
   "ImageServiceConfig",
-  "ImageGenerationRequest",
-  "ImageGenerationResponse",
-  "ImageEditRequest",
   "CloudStorageConfig",
-  "ImageGenerationType",
   "AspectRatio",
   "ImageResolution",
   "SafetyFilterLevel",
