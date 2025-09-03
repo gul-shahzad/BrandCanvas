@@ -228,11 +228,19 @@ async def get_guideline_criteria(guideline_id: str) -> list[Criterion]:
     ) from e
 
 
-@router.put(
-  "",
+@router.delete(
+  "/{guideline_id}",
   status_code=status.HTTP_200_OK,
-  response_model=Guideline,
 )
-async def update_guideline(guideline: Guideline) -> Guideline:
-  logger.debug("Update guideline accessed")
-  raise NotImplementedError("Not implemented yet")
+async def delete_guideline(guideline_id: str):
+  """
+  Deletes a guideline document from the Firestore database.
+
+  Args:
+      guideline_id: The ID of the guideline to delete.
+  """
+  logger.debug(f"Deleting guideline with id: {guideline_id}")
+  guideline_ref = firestore_db.collection("guidelines").document(guideline_id)
+  await guideline_ref.delete()
+  logger.info(f"Successfully deleted guideline: {guideline_id}")
+  return
