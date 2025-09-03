@@ -31,7 +31,7 @@ import {
 } from '@/ai/actions';
 import {useToast} from '@/hooks/use-toast';
 import {usePolling} from '@/hooks/use-polling';
-import type {Guideline, ImageGenerationRequest, AspectRatio, ImageResolution, PersonGeneration, SafetyFilterLevel} from '@/lib/types';
+import type {Guideline, ImageGenerationRequest, AspectRatio, ImageResolution, PersonGeneration, SafetyFilterLevel, VideoFormat} from '@/lib/types';
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -42,6 +42,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Switch } from "@/components/ui/switch";
+import { videoAPI, VideoGenerationRequest } from '@/lib/api/video';
 import { generationAPI } from '@/lib/api/generation';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
@@ -56,8 +57,7 @@ export default function GeneratePage() {
     const [prompt, setPrompt] = useState('');
     const [aspectRatio, setAspectRatio] = useState('16:9');
     const [videoDuration, setVideoDuration] = useState(8);
-    const [videoResolution, setVideoResolution] = useState('1080p');
-    const [includeAudio, setIncludeAudio] = useState(false);
+    const [videoResolution, setVideoResolution] = useState('1080p');q
     const [generatedImage, setGeneratedImage] = useState<string | null>(null);
     const [generatedVideo, setGeneratedVideo] = useState<string | null>(null);
     const [isLoading, setIsLoading] = useState(false);
@@ -79,59 +79,65 @@ export default function GeneratePage() {
   const [safetyFilterLevel, setSafetyFilterLevel] = useState<SafetyFilterLevel>('BLOCK_SOME' as SafetyFilterLevel);
   const [addWatermark, setAddWatermark] = useState(false);
   const [language, setLanguage] = useState('en');
-  const [outputCompressionQuality, setOutputCompressionQuality] = useState<number | undefined>(90);const {startPolling, stopPolling} = usePolling(async (operationName: string) => {
-        try {
-            const status = await checkVideoGenerationStatus({operationName});
-            if (status.done) {
-                stopPolling();
-                setIsLoading(false);
-                setIsPolling(false);
-                if (status.error) {
-                    toast({variant: 'destructive', title: 'Video Generation Failed', description: status.error});
-                } else if (status.videoUri) {
-                    const videoUrl = status.videoUri.startsWith('http')
-                        ? status.videoUri
-                        : `${API_URL}${status.videoUri}`;
-                    setGeneratedVideo(videoUrl);
-                }
-            }
-        } catch (error) {
-            stopPolling();
-            setIsLoading(false);
-            setIsPolling(false);
-            toast({variant: 'destructive', title: 'Error', description: 'Failed to check video status.'});
+  const [outputCompressionQuality, setOutputCompressionQuality] = useState<number | undefined>(90);
+
+  const [includeAudio, setIncludeAudio] = useState(true);
+  const [outputFormat, setOutputFormat] = useState<VideoFormat>('video/mp4' as VideoFormat);
+
+  const {startPolling, stopPolling} = usePolling(async (operationName: string) => {
+    try {
+      const status = await videoAPI.checkVideoStatus(operationName);
+      if (status.done) {
+        stopPolling();
+        setIsLoading(false);
+        setIsPolling(false);
+        if (status.error) {
+          toast({variant: 'destructive', title: 'Video Generation Failed', description: status.error});
+        } else if (status.videoUris && status.videoUris.length > 0) {
+          const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+          const videoUrl = status.videoUris[0].startsWith('http') 
+            ? status.videoUris[0] 
+            : `${API_URL}${status.videoUris[0]}`;
+          setGeneratedVideo(videoUrl);
         }
+      }
+    } catch (error) {
+      stopPolling();
+      setIsLoading(false);
+      setIsPolling(false);
+      toast({variant: 'destructive', title: 'Error', description: 'Failed to check video status.'});
+    }
+  });
+
+  const handleGuidelineToggle = (guidelineId: string) => {
+    setSelectedGuidelines(prev => {
+      const newSet = new Set(prev);
+      if (newSet.has(guidelineId)) {
+        newSet.delete(guidelineId);
+      } else {
+        newSet.add(guidelineId);
+      }
+      return newSet;
     });
+  };
 
-    const handleGuidelineToggle = (guidelineId: string) => {
-        setSelectedGuidelines(prev => {
-            const newSet = new Set(prev);
-            if (newSet.has(guidelineId)) {
-                newSet.delete(guidelineId);
-            } else {
-                newSet.add(guidelineId);
-            }
-            return newSet;
-        });
-    };
+  const getCombinedPrompt = () => {
+    if (selectedGuidelines.size === 0) {
+      return prompt;
+    }
+    const selected = placeholderGuidelines.filter(g => selectedGuidelines.has(g.guideline_id));
+    const guidelinesText = selected.map(g => `GUIDELINE: ${g.name}\nCONTENT: ${g.description}`).join('\n\n');
+    return `Using the following brand guidelines, please generate a creation based on the user's prompt.\n\n${guidelinesText}\n\nPROMPT: ${prompt}`;
+  };
 
-    const getCombinedPrompt = () => {
-        if (selectedGuidelines.size === 0) {
-            return prompt;
-        }
-        const selected = placeholderGuidelines.filter(g => selectedGuidelines.has(g.guideline_id));
-        const guidelinesText = selected.map(g => `GUIDELINE: ${g.name}\nCONTENT: ${g.description}`).join('\n\n');
-        return `Using the following brand guidelines, please generate a creation based on the user's prompt.\n\n${guidelinesText}\n\nPROMPT: ${prompt}`;
-    };
-
-    const convertImageToBase64 = (file: File): Promise<string> => {
-        return new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result as string);
-            reader.onerror = reject;
-            reader.readAsDataURL(file);
-        });
-    };
+  const convertImageToBase64 = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve((reader.result as string).split(',')[1]); // remove base64 prefix
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  };
 
     const handleGenerate = async () => {
         if (!prompt) return;
@@ -211,19 +217,19 @@ export default function GeneratePage() {
         }
     };
 
-    const handleRefine = async () => {
-        if (!refinementPrompt || !generatedImage) return;
-        setIsLoading(true);
-        try {
-            const result = await refineGeneratedImage({imageUri: generatedImage, prompt: refinementPrompt});
-            setGeneratedImage(result.refinedImageUri);
-            setRefinementPrompt('');
-        } catch (error: any) {
-            toast({variant: 'destructive', title: 'Refinement Failed', description: error.message});
-        } finally {
-            setIsLoading(false);
-        }
-    };
+  const handleRefine = async () => {
+    if (!refinementPrompt || !generatedImage) return;
+    setIsLoading(true);
+    try {
+      const result = await refineGeneratedImage({imageUri: generatedImage, prompt: refinementPrompt});
+      setGeneratedImage(result.refinedImageUri);
+      setRefinementPrompt('');
+    } catch (error: any) {
+      toast({variant: 'destructive', title: 'Refinement Failed', description: error.message});
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
     const handleVideoRefine = async () => {
         if (!videoRefinementPrompt || !generatedVideo) return;
@@ -255,15 +261,14 @@ export default function GeneratePage() {
         }
     };
 
-    const handleStartOver = () => {
-        setGeneratedImage(null);
-        setGeneratedVideo(null);
-        setPrompt('');
-        setRefinementPrompt('');
-        setVideoRefinementPrompt('');
-        setInputImages([]);
-        stopPolling();
-    };
+  const handleStartOver = () => {
+    setGeneratedImage(null);
+    setGeneratedVideo(null);
+    setPrompt('');
+    setRefinementPrompt('');
+    setInputImages([]);
+    stopPolling();
+  };
 
     const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
         const files = Array.from(e.target.files || []);
@@ -493,7 +498,7 @@ export default function GeneratePage() {
                                 )}
                             </div>)}
 
-            <Accordion type="single" collapsible>
+            <Accordion type="single" collapsible className="w-full">
               <AccordionItem value="advanced">
                 <AccordionTrigger>Advanced Settings</AccordionTrigger>
                 <AccordionContent className="space-y-4 pt-2">
@@ -501,26 +506,30 @@ export default function GeneratePage() {
                     <Label htmlFor="negative-prompt">Negative Prompt</Label>
                     <Input id="negative-prompt" value={negativePrompt} onChange={e => setNegativePrompt(e.target.value)} placeholder="e.g., blurry, ugly, text" />
                   </div>
-
-                  <div className="grid grid-cols-2 gap-4">
-                    {inputImages.length === 0 && (
-                      <div className="space-y-2">
-                        <Label htmlFor="num-images">Number of Images</Label>
-                        <Input id="num-images" type="number" value={numberOfImages} onChange={e => setNumberOfImages(Math.max(1, parseInt(e.target.value)))} min={1} max={4} />
+                  
+                  {generationType === 'image' && (
+                    <>
+                      <div className="grid grid-cols-2 gap-4">
+                        {inputImages.length === 0 && (
+                          <div className="space-y-2">
+                            <Label htmlFor="num-images">Number of Images</Label>
+                            <Input id="num-images" type="number" value={numberOfImages} onChange={e => setNumberOfImages(Math.max(1, parseInt(e.target.value)))} min={1} max={4} />
+                          </div>
+                        )}
+                        <div className={inputImages.length === 0 ? "space-y-2" : "space-y-2 col-span-2"}>
+                          <Label htmlFor="seed">Seed</Label>
+                          <Input id="seed" type="number" value={seed ?? ''} onChange={e => setSeed(e.target.value ? parseInt(e.target.value) : undefined)} placeholder="Random" />
+                        </div>
                       </div>
-                    )}
-                    <div className={inputImages.length === 0 ? "space-y-2" : "space-y-2 col-span-2"}>
-                      <Label htmlFor="seed">Seed</Label>
-                      <Input id="seed" type="number" value={seed ?? ''} onChange={e => setSeed(e.target.value ? parseInt(e.target.value) : undefined)} placeholder="Random" />
-                    </div>
-                  </div>
 
-                  <div className="space-y-2">
-                    <Label htmlFor="guidance-scale">Guidance Scale</Label>
-                    <Input id="guidance-scale" type="number" value={guidanceScale} onChange={e => setGuidanceScale(parseFloat(e.target.value))} step={0.5} />
-                  </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="guidance-scale">Guidance Scale</Label>
+                        <Input id="guidance-scale" type="number" value={guidanceScale} onChange={e => setGuidanceScale(parseFloat(e.target.value))} step={0.5} />
+                      </div>
+                    </>
+                  )}
 
-                  {inputImages.length === 0 && (
+                  {generationType === 'image' && inputImages.length === 0 && (
                     <>
                       <div className="grid grid-cols-2 gap-4">
                         <div className="space-y-2">
@@ -559,20 +568,43 @@ export default function GeneratePage() {
                     </>
                   )}
 
-                  <div className="flex items-center justify-between rounded-lg border p-3">
-                      <div className="space-y-0.5">
-                          <Label>Add Watermark</Label>
-                          <p className="text-sm text-muted-foreground">Add a watermark to the generated images.</p>
+                  {generationType === 'video' && (
+                    <>
+                      <div className="flex items-center justify-between rounded-lg border p-3">
+                          <div className="space-y-0.5">
+                              <Label>Include Audio</Label>
+                              <p className="text-sm text-muted-foreground">Generate audio for the video.</p>
+                          </div>
+                          <Switch checked={includeAudio} onCheckedChange={setIncludeAudio} />
                       </div>
-                      <Switch checked={addWatermark} onCheckedChange={setAddWatermark} />
-                  </div>
-                  <div className="flex items-center justify-between rounded-lg border p-3">
-                    <div className="space-y-0.5">
-                      <Label>Enhance Prompt</Label>
-                      <p className="text-sm text-muted-foreground">Let the AI improve your prompt for better results.</p>
-                    </div>
-                    <Switch checked={enhancePrompt} onCheckedChange={setEnhancePrompt} />
-                  </div>
+                      <div className="space-y-2">
+                        <Label>Output Format</Label>
+                        <Select value={outputFormat} onValueChange={(value) => setOutputFormat(value as VideoFormat)}>
+                          <SelectTrigger><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="video/mp4">MP4</SelectItem>
+                            <SelectItem value="video/webm">WEBM</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </>
+                  )}
+
+                  {generationType === 'image' && (
+                    <>
+                      <div className="flex items-center justify-between rounded-lg border p-3">
+                          <Label>Add Watermark</Label>
+                          <Switch checked={addWatermark} onCheckedChange={setAddWatermark} />
+                      </div>
+                      <div className="flex items-center justify-between rounded-lg border p-3">
+                        <div className="space-y-0.5">
+                          <Label>Enhance Prompt</Label>
+                          <p className="text-sm text-muted-foreground">Let the AI improve your prompt for better results.</p>
+                        </div>
+                        <Switch checked={enhancePrompt} onCheckedChange={setEnhancePrompt} />
+                      </div>
+                    </>
+                  )}
                 </AccordionContent>
               </AccordionItem>
             </Accordion>
@@ -585,94 +617,85 @@ export default function GeneratePage() {
                     </Card>
                 </div>
 
-                <div className="sticky top-24">
-                    <Card className="h-[70vh] flex flex-col">
-                        <CardContent
-                            className="p-6 flex-1 flex flex-col items-center justify-center bg-muted/20 rounded-t-lg">
-                            {isLoading && (
-                                <div className="flex flex-col items-center gap-4 text-muted-foreground">
-                                    <Sparkles className="h-16 w-16 animate-pulse text-primary"/>
-                                    <p className="font-semibold">{isPolling ? 'Processing video, this may take a minute...' : 'Generating your masterpiece...'}</p>
-                                </div>
-                            )}
-                            {!isLoading && generatedImage && (
-                                <div className="relative w-full h-full">
-                                    <Image src={generatedImage} alt={prompt} fill
-                                           className="object-contain rounded-md"/>
-                                </div>
-                            )}
-                            {!isLoading && generatedVideo && (
-                                <div className="relative w-full h-full">
-                                    <video
-                                        src={generatedVideo}
-                                        controls
-                                        autoPlay
-                                        loop
-                                        className="w-full h-full object-contain rounded-md"
-                                    />
-                                </div>
-                            )}
-                            {!isLoading && !currentResult && (
-                                <div className="text-center text-muted-foreground">
-                                    <Palette className="mx-auto h-16 w-16 mb-4"/>
-                                    <p className="font-semibold">Your generated content will appear here.</p>
-                                </div>
-                            )}
-                        </CardContent>
-                        {currentResult && !isLoading && (
-                            <div className="border-t p-4 space-y-3">
-                                {showRefine && (
-                                    <div className="flex gap-2">
-                                        <Input
-                                            placeholder="Refine with another prompt... (e.g., 'make it more vibrant')"
-                                            value={refinementPrompt}
-                                            onChange={e => setRefinementPrompt(e.target.value)}
-                                        />
-                                        <Button onClick={handleRefine} disabled={!refinementPrompt}><Wand2
-                                            className="h-4 w-4"/></Button>
-                                    </div>
-                                )}
-                                {generatedVideo && generationType === 'video' && (
-                                    <div className="flex gap-2">
-                                        <Input
-                                            placeholder="Refine with another prompt... (e.g., 'make it more vibrant')"
-                                            value={videoRefinementPrompt}
-                                            onChange={e => setVideoRefinementPrompt(e.target.value)}
-                                            onKeyDown={e => {
-                                                if (e.key === 'Enter' && videoRefinementPrompt) {
-                                                    handleVideoRefine();
-                                                }
-                                            }}
-                                        />
-                                        <Button onClick={handleVideoRefine} disabled={!videoRefinementPrompt}><Wand2
-                                            className="h-4 w-4"/></Button>
-                                    </div>
-                                )}
-                                <div className="flex gap-2">
-                                    <Button variant="outline" className="w-full"
-                                            onClick={handleStartOver}><CornerDownLeft className="mr-2 h-4 w-4"/> Start
-                                        Over</Button>
-                                    <Button className="w-full" onClick={() => setIsAddToAssetsModalOpen(true)}><Plus
-                                        className="mr-2 h-4 w-4"/> Add to Assets</Button>
-                                </div>
-                            </div>
-                        )}
-                    </Card>
+      <div className="sticky top-24">
+        <Card className="h-[70vh] flex flex-col">
+          <CardContent className="p-6 flex-1 flex flex-col items-center justify-center bg-muted/20 rounded-t-lg">
+            {isLoading && (
+              <div className="flex flex-col items-center gap-4 text-muted-foreground">
+                <Sparkles className="h-16 w-16 animate-pulse text-primary" />
+                <p className="font-semibold">{isPolling ? 'Processing video, this may take a minute...' : 'Generating your masterpiece...'}</p>
+              </div>
+            )}
+            {!isLoading && generatedImage && (
+              <div className="relative w-full h-full">
+                <Image src={generatedImage} alt={prompt} fill className="object-contain rounded-md" />
+              </div>
+            )}
+            {!isLoading && generatedVideo && (
+              <div className="relative w-full h-full">
+                <video 
+                  src={generatedVideo} 
+                  controls 
+                  autoPlay 
+                  loop 
+                  className="w-full h-full object-contain rounded-md"
+                  onError={(e) => {
+                    const video = e.currentTarget as HTMLVideoElement;
+                    console.error('Video playback error:', {
+                      error: video.error,
+                      errorCode: video.error?.code,
+                      errorMessage: video.error?.message,
+                      src: video.src,
+                      readyState: video.readyState,
+                      networkState: video.networkState
+                    });
+                  }}
+                  onLoadedData={() => console.log('Video loaded successfully:', generatedVideo)}
+                  onLoadStart={() => console.log('Video loading started:', generatedVideo)}
+                />
+              </div>
+            )}
+            {!isLoading && !currentResult && (
+              <div className="text-center text-muted-foreground">
+                <Palette className="mx-auto h-16 w-16 mb-4" />
+                <p className="font-semibold">Your generated content will appear here.</p>
+              </div>
+            )}
+          </CardContent>
+          {currentResult && !isLoading && (
+            <div className="border-t p-4 space-y-3">
+              {showRefine && (
+                <div className="flex gap-2">
+                  <Input
+                    placeholder="Refine with another prompt... (e.g., 'make it more vibrant')"
+                    value={refinementPrompt}
+                    onChange={e => setRefinementPrompt(e.target.value)}
+                  />
+                  <Button onClick={handleRefine} disabled={!refinementPrompt}><Wand2 className="h-4 w-4" /></Button>
                 </div>
+              )}
+              <div className="flex gap-2">
+                <Button variant="outline" className="w-full" onClick={handleStartOver}><CornerDownLeft className="mr-2 h-4 w-4" /> Start Over</Button>
+                <Button className="w-full" onClick={() => setIsAddToAssetsModalOpen(true)}><Plus className="mr-2 h-4 w-4" /> Add to Assets</Button>
+              </div>
             </div>
-            <AddToAssetsModal
-                isOpen={isAddToAssetsModalOpen}
-                onClose={() => setIsAddToAssetsModalOpen(false)}
-                assetUrl={currentResult}
-                assetType={generationType}
-                prompt={prompt}
-                onSuccess={() => {
-                    setIsAddToAssetsModalOpen(false);
-                    toast({title: "Success", description: "Asset saved successfully."});
-                }}
-            />
-        </>
-    );
+          )}
+        </Card>
+      </div>
+    </div>
+    <AddToAssetsModal
+      isOpen={isAddToAssetsModalOpen}
+      onClose={() => setIsAddToAssetsModalOpen(false)}
+      assetUrl={currentResult}
+      assetType={generationType}
+      prompt={prompt}
+      onSuccess={() => {
+          setIsAddToAssetsModalOpen(false);
+          toast({title: "Success", description: "Asset saved successfully."});
+      }}
+    />
+  </>
+  );
 }
 
 interface AddToAssetsModalProps {
