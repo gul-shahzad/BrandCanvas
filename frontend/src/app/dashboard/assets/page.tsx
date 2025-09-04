@@ -42,6 +42,8 @@ import { useToast } from '@/hooks/use-toast';
 
 // Helper function to transform backend data into frontend format
 const transformAssetGroupToAsset = (group: AssetGroup): Asset => {
+  const evaluation = group.evaluation_score as AssetEvaluation | undefined;
+
   return {
     id: group.id,
     versionId: group.active_version.id,
@@ -52,7 +54,13 @@ const transformAssetGroupToAsset = (group: AssetGroup): Asset => {
     gcs_path: group.active_version.gcs_path,
     tags: [group.category],
     campaign: group.category,
-    alignmentScore: undefined,
+    alignmentScore: evaluation
+      ? {
+          score: evaluation.final_score,
+          justification: `Overall score: ${(evaluation.final_score * 100).toFixed(1)}%`,
+          guidelineId: evaluation.guideline_verdicts?.[0]?.guideline_id ?? '',
+        }
+      : undefined,
   };
 };
 
