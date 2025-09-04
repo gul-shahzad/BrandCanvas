@@ -91,7 +91,8 @@ export type Campaign = {
   name: string;
   description: string;
   additional_guidance: string;
-  assets: AssetGroup[];
+  asset_ids: string[];
+  assets: AssetGroup[]; // Populated by the backend when fetching
   guidelines: Guideline[];
   created_at: string; // ISO 8601 date string
   last_updated: string; // ISO 8601 date string
@@ -101,7 +102,7 @@ export type CampaignCreateRequest = {
   name: string;
   description: string;
   additional_guidance?: string;
-  assets?: AssetGroup[];
+  asset_ids?: string[];
   guidelines?: Guideline[];
 };
 
@@ -109,7 +110,7 @@ export type CampaignUpdateRequest = {
   name?: string;
   description?: string;
   additional_guidance?: string;
-  assets?: AssetGroup[];
+  asset_ids?: string[];
   guidelines?: Guideline[];
 };
 

@@ -43,7 +43,7 @@ _url_cache: dict[str, tuple[str, datetime]] = {}
 _cache_ttl = timedelta(minutes=55)  # Refresh 5 minutes before 1-hour expiry
 
 
-def _get_signed_url(blob_path: str) -> str:
+def get_signed_url(blob_path: str) -> str:
   """Generates a signed URL for a GCS blob with caching."""
   # Create cache key from blob path
   cache_key = hashlib.md5(blob_path.encode()).hexdigest()
@@ -109,11 +109,11 @@ async def get_asset_group(asset_group_id: str) -> AssetGroup | None:
 
     # Dynamically generate signed URLs for all versions
     for version in asset_group.versions:
-      signed_url = _get_signed_url(version.gcs_path)
+      signed_url = get_signed_url(version.gcs_path)
       version.url = signed_url
       # Generate thumbnail URL from thumbnail path if available
       version.thumbnail_url = (
-        _get_signed_url(version.thumbnail_gcs_path)
+        get_signed_url(version.thumbnail_gcs_path)
         if version.thumbnail_gcs_path
         else signed_url
       )
@@ -147,11 +147,11 @@ async def list_asset_groups() -> list[AssetGroup]:
 
       # OPTIMIZATION: Only generate signed URL for the active version
       if asset_group.active_version:
-        signed_url = _get_signed_url(asset_group.active_version.gcs_path)
+        signed_url = get_signed_url(asset_group.active_version.gcs_path)
         asset_group.active_version.url = signed_url
         # Generate thumbnail URL from thumbnail path if available
         asset_group.active_version.thumbnail_url = (
-          _get_signed_url(asset_group.active_version.thumbnail_gcs_path)
+          get_signed_url(asset_group.active_version.thumbnail_gcs_path)
           if asset_group.active_version.thumbnail_gcs_path
           else signed_url
         )
@@ -231,7 +231,7 @@ def create_asset_version_in_gcs(
   blob = bucket.blob(blob_name)
   blob.upload_from_string(image_bytes, content_type="image/png")
 
-  signed_url = _get_signed_url(gcs_path)
+  signed_url = get_signed_url(gcs_path)
 
   new_version = AssetVersion(
     id=version_id,
@@ -267,11 +267,11 @@ def create_asset_version_from_gcs_path(
   version_id = f"asset_ver_{uuid.uuid4().hex[:10]}"
 
   # Generate signed URLs for immediate use
-  signed_url = _get_signed_url(gcs_path)
+  signed_url = get_signed_url(gcs_path)
 
   # Generate thumbnail URL - use thumbnail path if provided, otherwise use main asset URL
   thumbnail_url = (
-    _get_signed_url(thumbnail_gcs_path) if thumbnail_gcs_path else signed_url
+    get_signed_url(thumbnail_gcs_path) if thumbnail_gcs_path else signed_url
   )
 
   # Create the AssetVersion model
@@ -305,7 +305,7 @@ def create_asset_version_from_upload(
   blob = bucket.blob(blob_name)
   blob.upload_from_string(file_content, content_type=file_content_type)
 
-  signed_url = _get_signed_url(gcs_path)
+  signed_url = get_signed_url(gcs_path)
 
   new_version = AssetVersion(
     id=version_id,

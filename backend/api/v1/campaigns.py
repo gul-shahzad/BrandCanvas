@@ -18,7 +18,7 @@ from backend.core.models import (
   Report,
   ReportStatus,
 )
-from backend.core.storage import firestore_db
+from backend.core.storage import firestore_db, get_asset_group
 
 from .evaluator import Evaluator
 
@@ -35,6 +35,19 @@ reports_router = APIRouter(
 )
 
 
+async def _populate_campaign_assets(campaign: Campaign) -> None:
+  """Populate campaign with full asset data from asset_ids."""
+  if campaign.asset_ids:
+    populated_assets = []
+    for asset_id in campaign.asset_ids:
+      asset = await get_asset_group(asset_id)
+      if asset:
+        populated_assets.append(asset)
+    campaign.assets = populated_assets
+  else:
+    campaign.assets = []
+
+
 @router.get(
   "",
   status_code=status.HTTP_200_OK,
@@ -47,7 +60,16 @@ async def list_campaigns(
   logger.info("Listing all campaigns")
   campaigns = []
   async for doc in firestore_db.collection("campaigns").stream():
-    campaigns.append(Campaign(**doc.to_dict()))
+    campaign_data = doc.to_dict()
+    # Ensure asset_ids field exists for backward compatibility
+    if "asset_ids" not in campaign_data:
+      campaign_data["asset_ids"] = []
+    campaign = Campaign(**campaign_data)
+    
+    # Populate assets from asset_ids
+    await _populate_campaign_assets(campaign)
+    
+    campaigns.append(campaign)
   return campaigns
 
 
@@ -68,7 +90,15 @@ async def get_campaign(
       status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
     )
 
-  campaign = Campaign(**doc.to_dict())
+  campaign_data = doc.to_dict()
+  # Ensure asset_ids field exists for backward compatibility
+  if "asset_ids" not in campaign_data:
+    campaign_data["asset_ids"] = []
+  campaign = Campaign(**campaign_data)
+  
+  # Populate assets from asset_ids
+  await _populate_campaign_assets(campaign)
+  
   return campaign
 
 
@@ -91,16 +121,24 @@ async def create_campaign(
     name=campaign_create.name,
     description=campaign_create.description,
     additional_guidance=campaign_create.additional_guidance or "",
-    assets=campaign_create.assets,
+    asset_ids=campaign_create.asset_ids,
     guidelines=campaign_create.guidelines,
     created_at=datetime.now(UTC),
     last_updated=datetime.now(UTC),
   )
+  
+  # Save campaign with only asset_ids (not full asset data)
+  campaign_data = campaign.model_dump(mode="json", exclude={"assets"})
+  
   await (
     firestore_db.collection("campaigns")
     .document(campaign_id)
-    .set(campaign.model_dump(mode="json"))
+    .set(campaign_data)
   )
+  
+  # Populate assets for the response
+  await _populate_campaign_assets(campaign)
+  
   return campaign
 
 
@@ -123,52 +161,60 @@ async def update_campaign(
       status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
     )
 
-  current_campaign = Campaign(**doc.to_dict())
-  update_data = campaign_update.model_dump(exclude_unset=True)
+  campaign_data = doc.to_dict()
+  # Ensure asset_ids field exists for backward compatibility
+  if "asset_ids" not in campaign_data:
+    campaign_data["asset_ids"] = []
+  current_campaign = Campaign(**campaign_data)
+  
+  update_data = campaign_update.model_dump(exclude_unset=True, exclude={"assets"})
 
-  # Handle asset assignment exclusivity
-  if "assets" in update_data:
-    new_assets = update_data["assets"]
-
-    # Check if any of the new assets are already assigned to other campaigns
-    for asset in new_assets:
-      if asset.get("campaign_id") and asset["campaign_id"] != campaign_id:
-        raise HTTPException(
-          status_code=status.HTTP_400_BAD_REQUEST,
-          detail=f"Asset {asset['id']} is already assigned to another campaign",
-        )
-
-    # Mark all assets with this campaign_id
-    for asset in new_assets:
-      asset["campaign_id"] = campaign_id
-
+  # Handle asset_ids updates
+  if "asset_ids" in update_data:
+    new_asset_ids = update_data["asset_ids"]
+    
     # Clear campaign_id from assets that were removed
-    current_asset_ids = (
-      {a.id for a in current_campaign.assets} if current_campaign.assets else set()
-    )
-    new_asset_ids = {a["id"] for a in new_assets}
-    removed_asset_ids = current_asset_ids - new_asset_ids
+    current_asset_ids = set(current_campaign.asset_ids)
+    new_asset_ids_set = set(new_asset_ids)
+    removed_asset_ids = current_asset_ids - new_asset_ids_set
 
     # Update removed assets in the asset collection to clear their campaign_id
     for asset_id in removed_asset_ids:
-      asset_doc_ref = firestore_db.collection("assets").document(asset_id)
+      asset_doc_ref = firestore_db.collection("asset_groups").document(asset_id)
       asset_doc = await asset_doc_ref.get()
       if asset_doc.exists:
         await asset_doc_ref.update({"campaign_id": None})
 
     # Update new/existing assets in the asset collection with campaign_id
-    for asset_data in new_assets:
-      asset_doc_ref = firestore_db.collection("assets").document(asset_data["id"])
+    for asset_id in new_asset_ids:
+      asset_doc_ref = firestore_db.collection("asset_groups").document(asset_id)
       asset_doc = await asset_doc_ref.get()
       if asset_doc.exists:
+        asset_data = asset_doc.to_dict()
+        # Check if asset is already assigned to another campaign
+        if asset_data.get("campaign_id") and asset_data["campaign_id"] != campaign_id:
+          raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Asset {asset_id} is already assigned to another campaign",
+          )
         await asset_doc_ref.update({"campaign_id": campaign_id})
 
   update_data["campaign_version_id"] = str(uuid.uuid4())
   update_data["last_updated"] = datetime.now(UTC)
+  
   await doc_ref.update(update_data)
 
   updated_doc = await doc_ref.get()
-  return Campaign(**updated_doc.to_dict())
+  updated_campaign_data = updated_doc.to_dict()
+  # Ensure asset_ids field exists
+  if "asset_ids" not in updated_campaign_data:
+    updated_campaign_data["asset_ids"] = []
+  campaign = Campaign(**updated_campaign_data)
+  
+  # Populate assets for the response
+  await _populate_campaign_assets(campaign)
+  
+  return campaign
 
 
 @router.post(
@@ -189,7 +235,14 @@ async def evaluate_campaign(
       status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
     )
 
-  campaign = Campaign(**doc.to_dict())
+  campaign_data = doc.to_dict()
+  # Ensure asset_ids field exists
+  if "asset_ids" not in campaign_data:
+    campaign_data["asset_ids"] = []
+  campaign = Campaign(**campaign_data)
+  
+  # Populate assets before validation
+  await _populate_campaign_assets(campaign)
   
   # Validate campaign has assets and guidelines
   if not campaign.assets:
@@ -318,7 +371,16 @@ async def update_campaign_status(
   )
 
   updated_doc = await doc_ref.get()
-  return Campaign(**updated_doc.to_dict())
+  campaign_data = updated_doc.to_dict()
+  # Ensure asset_ids field exists
+  if "asset_ids" not in campaign_data:
+    campaign_data["asset_ids"] = []
+  campaign = Campaign(**campaign_data)
+  
+  # Populate assets for the response
+  await _populate_campaign_assets(campaign)
+  
+  return campaign
 
 
 @router.delete(
@@ -337,16 +399,20 @@ async def delete_campaign(
       status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
     )
 
-  campaign = Campaign(**doc.to_dict())
+  campaign_data = doc.to_dict()
+  # Ensure asset_ids field exists
+  if "asset_ids" not in campaign_data:
+    campaign_data["asset_ids"] = []
+  campaign = Campaign(**campaign_data)
 
   # Clear campaign_id from all associated assets
-  if campaign.assets:
-    for asset in campaign.assets:
-      asset_doc_ref = firestore_db.collection("assets").document(asset.id)
+  if campaign.asset_ids:
+    for asset_id in campaign.asset_ids:
+      asset_doc_ref = firestore_db.collection("asset_groups").document(asset_id)
       asset_doc = await asset_doc_ref.get()
       if asset_doc.exists:
         await asset_doc_ref.update({"campaign_id": None})
-        logger.info(f"Cleared campaign_id from asset {asset.id}")
+        logger.info(f"Cleared campaign_id from asset {asset_id}")
 
   # Delete the campaign document
   await doc_ref.delete()

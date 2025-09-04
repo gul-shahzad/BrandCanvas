@@ -120,7 +120,8 @@ class Campaign(BaseModel):
   additional_guidance: str
   name: str
   description: str
-  assets: list[AssetGroup]
+  asset_ids: list[str] = Field(default=[], description="List of asset group IDs")
+  assets: list[AssetGroup] = Field(default=[], description="Populated asset data (not stored)")
   guidelines: list[Guideline]
   created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
   last_updated: datetime = Field(default_factory=lambda: datetime.now(UTC))
@@ -130,7 +131,7 @@ class CampaignCreateRequest(BaseModel):
   name: str
   description: str
   additional_guidance: str | None = None
-  assets: list[AssetGroup] = []
+  asset_ids: list[str] = []
   guidelines: list[Guideline] = []
 
 
@@ -138,7 +139,7 @@ class CampaignUpdateRequest(BaseModel):
   name: str | None = None
   description: str | None = None
   additional_guidance: str | None = None
-  assets: list[AssetGroup] | None = None
+  asset_ids: list[str] | None = None
   guidelines: list[Guideline] | None = None
 
 

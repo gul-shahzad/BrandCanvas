@@ -231,11 +231,12 @@ export default function CampaignDetailPage() {
     
     setIsAddingAssets(true);
     try {
-      // Combine existing assets with new ones
-      const updatedAssets = [...(campaign.assets || []), ...selectedAssets];
+      // Combine existing asset IDs with new ones
+      const selectedAssetIds = selectedAssets.map(a => a.id);
+      const updatedAssetIds = [...(campaign.asset_ids || []), ...selectedAssetIds];
       
       const updated = await campaignsAPI.updateCampaign(campaign.campaign_id, {
-        assets: updatedAssets,
+        asset_ids: updatedAssetIds,
       });
       
       setCampaign(updated);
@@ -335,9 +336,9 @@ export default function CampaignDetailPage() {
     
     setRemovingAssetId(assetId);
     try {
-      const updatedAssets = campaign.assets?.filter(a => a.id !== assetId) || [];
+      const updatedAssetIds = campaign.asset_ids?.filter(id => id !== assetId) || [];
       const updated = await campaignsAPI.updateCampaign(campaign.campaign_id, {
-        assets: updatedAssets
+        asset_ids: updatedAssetIds
       });
       setCampaign(updated);
       toast({ 
