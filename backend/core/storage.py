@@ -42,7 +42,7 @@ def _get_signed_url(blob_path: str) -> str:
   """Generates a signed URL for a GCS blob with caching."""
   # Create cache key from blob path
   cache_key = hashlib.md5(blob_path.encode()).hexdigest()
-  
+
   # Check cache
   if cache_key in _url_cache:
     url, timestamp = _url_cache[cache_key]
@@ -52,7 +52,7 @@ def _get_signed_url(blob_path: str) -> str:
     else:
       # Remove expired entry
       del _url_cache[cache_key]
-  
+
   try:
     # Create a blob object from the full GCS path
     blob = storage.Blob.from_string(blob_path, client=storage_client)
@@ -63,11 +63,11 @@ def _get_signed_url(blob_path: str) -> str:
       expiration=expiration_time,
       method="GET",
     )
-    
+
     # Cache the URL
     _url_cache[cache_key] = (signed_url, datetime.now(UTC))
     logger.debug(f"Generated and cached new signed URL for {blob_path}")
-    
+
     return signed_url
   except Exception as e:
     logger.error(f"Failed to generate signed URL for {blob_path}: {e}")
@@ -105,7 +105,11 @@ async def get_asset_group(asset_group_id: str) -> AssetGroup | None:
       signed_url = _get_signed_url(version.gcs_path)
       version.url = signed_url
       # Generate thumbnail URL from thumbnail path if available
-      version.thumbnail_url = _get_signed_url(version.thumbnail_gcs_path) if version.thumbnail_gcs_path else signed_url
+      version.thumbnail_url = (
+        _get_signed_url(version.thumbnail_gcs_path)
+        if version.thumbnail_gcs_path
+        else signed_url
+      )
 
     # Ensure the active version also has a fresh URL
     if asset_group.active_version:
@@ -140,8 +144,9 @@ async def list_asset_groups() -> list[AssetGroup]:
         asset_group.active_version.url = signed_url
         # Generate thumbnail URL from thumbnail path if available
         asset_group.active_version.thumbnail_url = (
-          _get_signed_url(asset_group.active_version.thumbnail_gcs_path) 
-          if asset_group.active_version.thumbnail_gcs_path else signed_url
+          _get_signed_url(asset_group.active_version.thumbnail_gcs_path)
+          if asset_group.active_version.thumbnail_gcs_path
+          else signed_url
         )
 
       # Clear URLs for other versions to avoid returning stale/empty data,
@@ -159,10 +164,10 @@ async def list_asset_groups() -> list[AssetGroup]:
       asset_groups.append(asset_group)
     except ValidationError as e:
       logger.error(f"Failed to validate AssetGroup data for doc {doc.id}: {e}")
-  
+
   # Sort by created_at in descending order (newest first)
   asset_groups.sort(key=lambda x: x.created_at, reverse=True)
-  
+
   return asset_groups
 
 
@@ -244,7 +249,10 @@ def create_asset_version_in_gcs(
 
 
 def create_asset_version_from_gcs_path(
-  asset_group_id: str, source_prompt: str, gcs_path: str, thumbnail_gcs_path: str | None = None
+  asset_group_id: str,
+  source_prompt: str,
+  gcs_path: str,
+  thumbnail_gcs_path: str | None = None,
 ) -> AssetVersion:
   """
   Creates a new AssetVersion model from an existing GCS path without uploading.
@@ -253,9 +261,11 @@ def create_asset_version_from_gcs_path(
 
   # Generate signed URLs for immediate use
   signed_url = _get_signed_url(gcs_path)
-  
+
   # Generate thumbnail URL - use thumbnail path if provided, otherwise use main asset URL
-  thumbnail_url = _get_signed_url(thumbnail_gcs_path) if thumbnail_gcs_path else signed_url
+  thumbnail_url = (
+    _get_signed_url(thumbnail_gcs_path) if thumbnail_gcs_path else signed_url
+  )
 
   # Create the AssetVersion model
   new_version = AssetVersion(

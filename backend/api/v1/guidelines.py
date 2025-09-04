@@ -93,10 +93,10 @@ async def list_guidelines(
   async for doc in firestore_db.collection("guidelines").stream():
     guideline = Guideline.model_validate(doc.to_dict())
     guidelines.append(guideline)
-  
+
   # Sort by created_at in descending order (newest first)
   guidelines.sort(key=lambda x: x.created_at, reverse=True)
-  
+
   logger.debug(f"Successfully fetched {len(guidelines)} guidelines")
   return guidelines
 

@@ -11,6 +11,7 @@ from backend.core.models import (
   ImageGenerationRequest,
   ImageGenerationResponse,
 )
+from backend.guideline.service import GuidelineService
 from backend.image.config import ImageServiceConfig
 from backend.image.models import (
   AspectRatio,
@@ -27,9 +28,10 @@ router = APIRouter(
   tags=["images"],
 )
 
-# Initialize the image service with proper configuration
+# Initialize services
+guideline_service = GuidelineService()
 config = ImageServiceConfig()
-image_service = ImageService(config)
+image_service = ImageService(config, guideline_service)
 
 
 # API Endpoints

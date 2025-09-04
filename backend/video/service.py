@@ -15,6 +15,7 @@ from google.genai import types
 from google.genai.types import GenerateVideosConfig
 
 from backend.core.config import settings
+from backend.guideline.service import GuidelineService
 from backend.video.config import VideoServiceConfig
 from backend.video.models import (
   AspectRatio,
@@ -34,7 +35,9 @@ logger = logging.getLogger(__name__)
 
 
 class VideoService:
-  def __init__(self, config: VideoServiceConfig):
+  def __init__(
+    self, config: VideoServiceConfig, guideline_service: GuidelineService | None = None
+  ):
     self.config = config
     self.model_config = config.model_config
     self.safety_config = config.safety_config
@@ -60,61 +63,71 @@ class VideoService:
 
     self.storage_client = storage.Client(project=settings.PROJECT_ID)
 
-  def _extract_video_thumbnail(self, video_bytes: bytes, time_offset: float = 1.0) -> bytes:
+    # Guideline service for brand alignment (with fallback for backward compatibility)
+    self.guideline_service = guideline_service or GuidelineService()
+
+  def _extract_video_thumbnail(
+    self, video_bytes: bytes, time_offset: float = 1.0
+  ) -> bytes:
     """
     Extract a thumbnail from a video at a specified time offset.
-    
+
     Args:
         video_bytes: Video file bytes
         time_offset: Time in seconds to extract the frame (default 1 second)
-    
+
     Returns:
         Thumbnail image bytes in JPEG format
     """
     try:
       # Use ffmpeg to extract a frame from the video
       # Save video to temp file
-      with tempfile.NamedTemporaryFile(suffix='.mp4', delete=False) as temp_video:
+      with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as temp_video:
         temp_video.write(video_bytes)
         temp_video_path = temp_video.name
-      
+
       # Extract frame to temp image file
-      with tempfile.NamedTemporaryFile(suffix='.jpg', delete=False) as temp_thumb:
+      with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as temp_thumb:
         temp_thumb_path = temp_thumb.name
-      
+
       try:
         # Use ffmpeg to extract a frame at the specified time
         cmd = [
-          'ffmpeg',
-          '-i', temp_video_path,
-          '-ss', str(time_offset),  # Seek to time offset
-          '-vframes', '1',  # Extract 1 frame
-          '-vf', 'scale=300:-1',  # Scale to 300px width, maintain aspect ratio
-          '-q:v', '2',  # High quality JPEG
+          "ffmpeg",
+          "-i",
+          temp_video_path,
+          "-ss",
+          str(time_offset),  # Seek to time offset
+          "-vframes",
+          "1",  # Extract 1 frame
+          "-vf",
+          "scale=300:-1",  # Scale to 300px width, maintain aspect ratio
+          "-q:v",
+          "2",  # High quality JPEG
           temp_thumb_path,
-          '-y'  # Overwrite output file
+          "-y",  # Overwrite output file
         ]
-        
+
         result = subprocess.run(cmd, capture_output=True, text=True)
-        
+
         if result.returncode != 0:
           logger.error(f"ffmpeg error: {result.stderr}")
           # Fallback: create a placeholder thumbnail
           return self._create_placeholder_thumbnail()
-        
+
         # Read the extracted thumbnail
-        with open(temp_thumb_path, 'rb') as f:
+        with open(temp_thumb_path, "rb") as f:
           thumbnail_bytes = f.read()
-        
+
         return thumbnail_bytes
-        
+
       finally:
         # Clean up temp files
         if os.path.exists(temp_video_path):
           os.unlink(temp_video_path)
         if os.path.exists(temp_thumb_path):
           os.unlink(temp_thumb_path)
-      
+
     except Exception as e:
       logger.error(f"Error extracting video thumbnail: {e}")
       # Return a placeholder thumbnail on error
@@ -124,30 +137,15 @@ class VideoService:
     """Create a placeholder thumbnail image."""
     try:
       # Create a simple gray placeholder image
-      img = PILImage.new('RGB', (300, 169), color=(128, 128, 128))
+      img = PILImage.new("RGB", (300, 169), color=(128, 128, 128))
       img_io = io.BytesIO()
-      img.save(img_io, format='JPEG', quality=85)
+      img.save(img_io, format="JPEG", quality=85)
       img_io.seek(0)
       return img_io.read()
     except Exception as e:
       logger.error(f"Error creating placeholder thumbnail: {e}")
       # Return empty bytes as last resort
-      return b''
-
-  async def get_guideline_criteria(self, guideline_id: str) -> list[dict]:
-    """
-    Placeholder method for fetching guideline criteria.
-    Will be implemented by an external service.
-
-    Args:
-        guideline_id: Identifier for the brand guideline
-
-    Returns:
-        List of criteria dictionaries with evaluation prompts
-    """
-    # TODO: Invoke actual method here when ready.
-    # For now, return sample criteria for demo purposes
-    return []
+      return b""
 
   async def _build_brand_aligned_prompt(
     self, base_prompt: str, guideline_ids: list[str] | None
@@ -168,7 +166,7 @@ class VideoService:
     # Collect all criteria from all guidelines
     all_criteria = []
     for guideline_id in guideline_ids:
-      criteria = await self.get_guideline_criteria(guideline_id)
+      criteria = await self.guideline_service.get_guideline_criteria(guideline_id)
       all_criteria.extend(criteria)
 
     if not all_criteria:
@@ -447,45 +445,53 @@ class VideoService:
                     # Parse the GCS URI
                     # Format: gs://bucket-name/path/to/file
                     gcs_path = gcs_uri[5:]  # Remove 'gs://'
-                    bucket_name, blob_path = gcs_path.split('/', 1)
-                    
+                    bucket_name, blob_path = gcs_path.split("/", 1)
+
                     # Download the video from GCS
                     from google.cloud import storage
+
                     storage_client = storage.Client(project=settings.PROJECT_ID)
                     bucket = storage_client.bucket(bucket_name)
                     blob = bucket.blob(blob_path)
                     video_content = blob.download_as_bytes()
-                    
+
                     # Extract and save thumbnail
                     try:
                       thumbnail_bytes = self._extract_video_thumbnail(video_content)
-                      
+
                       # Save thumbnail to GCS
-                      thumbnail_blob_path = blob_path.replace('.mp4', f'_thumbnail_{idx}.jpg')
-                      thumbnail_blob_path = thumbnail_blob_path.replace('generated-videos/', 'video-thumbnails/')
+                      thumbnail_blob_path = blob_path.replace(
+                        ".mp4", f"_thumbnail_{idx}.jpg"
+                      )
+                      thumbnail_blob_path = thumbnail_blob_path.replace(
+                        "generated-videos/", "video-thumbnails/"
+                      )
                       thumbnail_blob = bucket.blob(thumbnail_blob_path)
                       thumbnail_blob.upload_from_string(
-                        thumbnail_bytes,
-                        content_type="image/jpeg"
+                        thumbnail_bytes, content_type="image/jpeg"
                       )
-                      
+
                       thumbnail_gcs_uri = f"gs://{bucket_name}/{thumbnail_blob_path}"
                       thumbnail_uris.append(thumbnail_gcs_uri)
                       logger.info(f"Thumbnail saved to GCS: {thumbnail_gcs_uri}")
-                      
+
                       # Also create base64 thumbnail for immediate display
-                      thumbnail_base64 = base64.b64encode(thumbnail_bytes).decode('utf-8')
+                      thumbnail_base64 = base64.b64encode(thumbnail_bytes).decode(
+                        "utf-8"
+                      )
                       thumbnail_data_url = f"data:image/jpeg;base64,{thumbnail_base64}"
                     except Exception as e:
                       logger.error(f"Error extracting/saving thumbnail: {e}")
                       # Use placeholder thumbnail if extraction fails
                       placeholder_bytes = self._create_placeholder_thumbnail()
-                      thumbnail_base64 = base64.b64encode(placeholder_bytes).decode('utf-8')
+                      thumbnail_base64 = base64.b64encode(placeholder_bytes).decode(
+                        "utf-8"
+                      )
                       thumbnail_data_url = f"data:image/jpeg;base64,{thumbnail_base64}"
                       thumbnail_uris.append(None)  # No GCS URI for placeholder
-                    
+
                     # Convert video to base64 data URL
-                    video_base64 = base64.b64encode(video_content).decode('utf-8')
+                    video_base64 = base64.b64encode(video_content).decode("utf-8")
                     data_url = f"data:video/mp4;base64,{video_base64}"
                     video_uris.append(data_url)
                     logger.info(f"Video converted to base64 data URL")
@@ -515,7 +521,7 @@ class VideoService:
               "status": "completed",
               "gcs_uris": gcs_uris,  # Include GCS URIs in metadata for asset creation
               "thumbnail_uris": thumbnail_uris,  # Include thumbnail URIs
-              "thumbnail_data_url": thumbnail_data_url  # Include base64 thumbnail for immediate display
+              "thumbnail_data_url": thumbnail_data_url,  # Include base64 thumbnail for immediate display
             },
           )
         elif operation.error:

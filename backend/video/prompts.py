@@ -1,6 +1,5 @@
 """Natural language prompts for the Video Service."""
 
-
 # Context prompts for video generation
 START_FRAME_CONTEXT = "This is the start frame for the video."
 END_FRAME_CONTEXT = "This is the end frame for the video."

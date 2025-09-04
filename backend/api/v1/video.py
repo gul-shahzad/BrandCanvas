@@ -8,6 +8,7 @@ from google.cloud import storage
 from pydantic import BaseModel
 
 from backend.core.auth import get_current_user
+from backend.guideline.service import GuidelineService
 from backend.video.config import (
   VideoServiceConfig,
   ModelConfig,
@@ -31,7 +32,9 @@ router = APIRouter(
   tags=["videos"],
 )
 
-# Initialize the video service with proper configuration
+# Initialize services
+guideline_service = GuidelineService()
+
 model_config = ModelConfig(
   veo_model="veo-3.0-generate-001",
   gemini_model="gemini-2.5-pro",
@@ -47,7 +50,7 @@ config = VideoServiceConfig(
   safety_config=SafetyConfig(),
   storage_config=storage_config,
 )
-video_service = VideoService(config)
+video_service = VideoService(config, guideline_service)
 
 
 # Request/Response models for the API
@@ -102,7 +105,6 @@ async def generate_video(
       "SD": VideoResolution.RESOLUTION_SD,
     }
     resolution = resolution_map.get(request.resolution, VideoResolution.RESOLUTION_HD)
-
 
     # Process frame images if provided
     start_frame_data = None
@@ -191,7 +193,9 @@ async def check_video_status(
 
 
 @router.get("/{video_path:path}/stream")
-async def get_video_stream(video_path: str, current_user: dict = Depends(get_current_user)):
+async def get_video_stream(
+  video_path: str, current_user: dict = Depends(get_current_user)
+):
   """
   Get a video stream from GCS.
 
