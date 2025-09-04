@@ -140,14 +140,14 @@ export default function CampaignsPage() {
             <Link key={campaign.campaign_id} href={`/dashboard/campaigns/${campaign.campaign_id}`} className="block">
               <Card className="flex flex-col h-full hover:shadow-lg transition-shadow">
                 <CardHeader className="pb-3">
-                  <div className="flex items-start justify-between">
-                    <CardTitle className="flex items-center gap-2">
-                      <Folder className="h-5 w-5 text-primary" />
+                  <div className="flex flex-col gap-2">
+                    <CardTitle className="flex items-center gap-2 pr-2">
+                      <Folder className="h-5 w-5 text-primary flex-shrink-0" />
                       <span className="truncate">{campaign.name}</span>
                     </CardTitle>
-                    <Badge variant={getStatusColor(campaign.campaign_status) as any} className="flex items-center gap-1">
+                    <Badge variant={getStatusColor(campaign.campaign_status) as any} className="flex items-center gap-1 self-start">
                       {getStatusIcon(campaign.campaign_status)}
-                      {campaign.campaign_status.replace('_', ' ')}
+                      <span className="text-xs">{campaign.campaign_status.replace('_', ' ')}</span>
                     </Badge>
                   </div>
                 </CardHeader>
