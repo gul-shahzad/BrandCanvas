@@ -130,8 +130,7 @@ class Evaluator:
       logger.info(f"Processing guideline: {guideline.guideline_id} - {guideline.name}")
       logger.info(
         f"Number of criteria: {len(guideline.criteria) if guideline.criteria else 0}"
-      )
-
+)
       if not guideline.criteria:
         logger.warning(f"Guideline {guideline.guideline_id} has no criteria, skipping")
         continue
@@ -143,8 +142,7 @@ class Evaluator:
         )
         logger.info(
           f"Generated {len(rubrics)} rubrics for criterion {criterion.criterion_id}"
-        )
-
+)
         # Map rubrics to their parent guideline
         for rubric in rubrics:
           rubric_with_ids = CriterionRubric(
@@ -185,6 +183,7 @@ class Evaluator:
 
     # Step 4: Finalize the evaluation for the asset
     asset_final_score = np.mean(guideline_scores) if guideline_scores else 0
+    logger.info(f"Asset {asset_id} final score: {asset_final_score} guidelines_verdicts criterion: {guideline_verdicts}")
     return AssetEvaluation(
       asset_id=asset_id,
       description=description,
