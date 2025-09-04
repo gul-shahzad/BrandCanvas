@@ -1,5 +1,6 @@
 'use client';
 
+import {auth} from '@/lib/firebase';
 import {useState, useEffect} from 'react';
 import {Button} from '@/components/ui/button';
 import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
@@ -319,6 +320,13 @@ export default function GeneratePage() {
           }
         }
 
+        // Get auth token for server action
+        const user = auth.currentUser;
+        if (user) {
+          const token = await user.getIdToken();
+          generateParams.authToken = token;
+        }
+
         const result = await videoAPI.generateVideo(generateParams);
         if (result.operationId) {
           startPolling(result.operationId);
@@ -378,6 +386,13 @@ export default function GeneratePage() {
         if (endImageFile) {
           generateParams.endFrame = await convertImageToBase64(endImageFile);
         }
+      }
+
+      // Get auth token for server action
+      const user = auth.currentUser;
+      if (user) {
+        const token = await user.getIdToken();
+        generateParams.authToken = token;
       }
 
       const result = await videoAPI.generateVideo(generateParams);

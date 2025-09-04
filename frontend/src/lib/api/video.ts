@@ -15,6 +15,7 @@ export interface VideoGenerationRequest {
   startFrame?: string; // Base64 encoded image or data URL
   endFrame?: string; // Base64 encoded image or data URL
   guidelineIds?: string[]; // Brand guideline IDs
+  authToken?: string
 }
 
 export interface VideoEditRequest {
@@ -68,6 +69,11 @@ export class VideoAPIClient extends AuthenticatedAPIClient {
    * Generate a new video from text prompt and optional images
    */
   async generateVideo(request: VideoGenerationRequest): Promise<VideoGenerationResponse> {
+    // Set auth token if provided
+    if (request.authToken) {
+      this.setAuthToken(request.authToken);
+    }
+
     const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/videos`, {
       method: 'POST',
       body: JSON.stringify({
@@ -138,6 +144,7 @@ export class VideoAPIClient extends AuthenticatedAPIClient {
     videoUris?: string[];
     metadata?: Record<string, any>;
   }> {
+
     const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/videos/status/${encodeURIComponent(operationId)}`, {
       method: 'GET',
     });
