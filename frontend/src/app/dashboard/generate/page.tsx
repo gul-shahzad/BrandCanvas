@@ -35,6 +35,7 @@ import type {
   PersonGeneration,
   SafetyFilterLevel,
 } from '@/lib/types';
+import { Category as CategoryEnum } from '@/lib/types';
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -55,15 +56,15 @@ const placeholderGuidelines: Guideline[] = [
   {
     guideline_id: '1',
     name: 'Primary Brand Guidelines',
-    applicable_categories: ['core', 'marketing'],
+    applicable_categories: [CategoryEnum.IMAGE, CategoryEnum.VIDEO],
     description:
-      'Core color and logo usage rules. Our main colors are #4285F4 (blue) and #E3F2FD (light blue). Logo should always have 24px padding...', 
+      'Core color and logo usage rules. Our main colors are #4285F4 (blue) and #E3F2FD (light blue). Logo should always have 24px padding...',
     file_uri: ''
   },
   {
     guideline_id: '2',
     name: 'Social Media Kit',
-    applicable_categories: ['social', 'linkedin', 'tiktok'],
+    applicable_categories: [CategoryEnum.IMAGE, CategoryEnum.VIDEO, CategoryEnum.LINKEDIN_POST],
     description:
       'Guidelines for social media platforms. For TikTok videos, use upbeat music and fast cuts. For LinkedIn, maintain a professional tone.',
     file_uri: ''

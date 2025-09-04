@@ -52,7 +52,7 @@ export type Guideline = {
   name: string;
   description: string;
   file_uri?: string;
-  applicable_categories: string[];
+  applicable_categories: Category[];
   created_at?: string; // ISO 8601 date string
   criteria?: Criteria[];
 };
@@ -74,6 +74,12 @@ export enum ReportStatus {
 export enum Severity {
   BLOCKER = 'BLOCKER',
   WARNING = 'WARNING'
+}
+
+export enum Category {
+  IMAGE = 'IMAGE',
+  VIDEO = 'VIDEO',
+  LINKEDIN_POST = 'LINKEDIN_POST', 
 }
 
 export type Campaign = {

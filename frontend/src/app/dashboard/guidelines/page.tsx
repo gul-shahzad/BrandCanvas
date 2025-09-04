@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import type { Guideline, Criteria } from '@/lib/types';
+import type { Guideline, Criteria, Category } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -11,7 +11,9 @@ import { PlusCircle, Upload, Pencil, X } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
-import { guidelinesAPI } from '@/lib/api/guidelines';
+import { guidelinesAPI, GuidelineCreateRequest, GuidelineUpdateRequest } from '@/lib/api/guidelines';
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Category as CategoryEnum } from '@/lib/types';
 
 export default function GuidelinesPage() {
   const [guidelines, setGuidelines] = useState<Guideline[]>([]);
@@ -32,8 +34,8 @@ export default function GuidelinesPage() {
         { criterion_id: '2', name: 'Color Palette', criterion_value: 'Verify colors against brand palette.', severity: 'High' }
       ];
       const mockGuidelines: Guideline[] = [
-        { guideline_id: '1', guideline_version_id: '1.0', name: 'Primary Brand Guidelines', description: 'Core color and logo usage rules.', file_uri: '', applicable_categories: ['core', 'marketing'], created_at: new Date().toISOString(), criteria: mockCriteria },
-        { guideline_id: '2', guideline_version_id: '1.0', name: 'Social Media Kit', description: 'Guidelines for social media platforms.', file_uri: '', applicable_categories: ['social', 'linkedin', 'tiktok'], created_at: new Date().toISOString(), criteria: mockCriteria }
+        { guideline_id: '1', guideline_version_id: '1.0', name: 'Primary Brand Guidelines', description: 'Core color and logo usage rules.', file_uri: '', applicable_categories: [CategoryEnum.IMAGE, CategoryEnum.VIDEO], created_at: new Date().toISOString(), criteria: mockCriteria },
+        { guideline_id: '2', guideline_version_id: '1.0', name: 'Social Media Kit', description: 'Guidelines for social media platforms.', file_uri: '', applicable_categories: [CategoryEnum.IMAGE, CategoryEnum.VIDEO, CategoryEnum.LINKEDIN_POST], created_at: new Date().toISOString(), criteria: mockCriteria }
       ];
       setGuidelines(mockGuidelines);
       setError(err instanceof Error ? err.message : 'An unknown error occurred');
@@ -142,10 +144,23 @@ interface UploadGuidelineDialogProps {
   onUploadSuccess: () => void;
 }
 
+const readFileAsBase64 = (file: File): Promise<string> => {
+  return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+          const result = reader.result as string;
+          const base64Data = result.split(',')[1];
+          resolve(base64Data);
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+  });
+};
+
 function UploadGuidelineDialog({ isOpen, onClose, onUploadSuccess }: UploadGuidelineDialogProps) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [applicableCategories, setApplicableCategories] = useState('');
+  const [applicableCategories, setApplicableCategories] = useState<Set<Category>>(new Set());
   const [file, setFile] = useState<File | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -155,7 +170,7 @@ function UploadGuidelineDialog({ isOpen, onClose, onUploadSuccess }: UploadGuide
     if (!isOpen) {
       setName('');
       setDescription('');
-      setApplicableCategories('');
+      setApplicableCategories(new Set());
       setFile(null);
       setError(null);
       setIsUploading(false);
@@ -187,6 +202,18 @@ function UploadGuidelineDialog({ isOpen, onClose, onUploadSuccess }: UploadGuide
     }
   }
 
+  const handleCategoryToggle = (category: Category) => {
+    setApplicableCategories(prev => {
+        const newSet = new Set(prev);
+        if (newSet.has(category)) {
+            newSet.delete(category);
+        } else {
+            newSet.add(category);
+        }
+        return newSet;
+    });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!file || !name || !description) {
@@ -197,14 +224,19 @@ function UploadGuidelineDialog({ isOpen, onClose, onUploadSuccess }: UploadGuide
     setIsUploading(true);
     setError(null);
 
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('name', name);
-    formData.append('description', description);
-    formData.append('applicable_categories', applicableCategories);
-
     try {
-      await guidelinesAPI.createGuideline(formData);
+      const fileContent = await readFileAsBase64(file);
+      const request: GuidelineCreateRequest = {
+          name,
+          description,
+          applicable_categories: Array.from(applicableCategories),
+          file: {
+              content: fileContent,
+              mime_type: file.type,
+              filename: file.name,
+          }
+      };
+      await guidelinesAPI.createGuideline(request);
       onUploadSuccess();
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'An unknown error occurred';
@@ -234,8 +266,30 @@ function UploadGuidelineDialog({ isOpen, onClose, onUploadSuccess }: UploadGuide
             <Textarea id="description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="A brief description of the guideline." required />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="categories">Applicable Categories (comma-separated)</Label>
-            <Input id="categories" value={applicableCategories} onChange={(e) => setApplicableCategories(e.target.value)} placeholder="e.g., 'social, events'" />
+            <Label>Applicable Categories</Label>
+            <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                    <Button variant="outline" className="w-full justify-start font-normal">
+                        <PlusCircle className="mr-2 h-4 w-4" />
+                        {applicableCategories.size > 0
+                            ? `${applicableCategories.size} categories selected`
+                            : 'Select categories...'}
+                    </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent className="w-[--radix-dropdown-menu-trigger-width]">
+                    <DropdownMenuLabel>Apply to Categories</DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    {Object.values(CategoryEnum).map(cat => (
+                        <DropdownMenuCheckboxItem
+                            key={cat}
+                            checked={applicableCategories.has(cat)}
+                            onCheckedChange={() => handleCategoryToggle(cat)}
+                        >
+                            {cat}
+                        </DropdownMenuCheckboxItem>
+                    ))}
+                </DropdownMenuContent>
+            </DropdownMenu>
           </div>
           <div className="space-y-2">
             <Label>Guideline File</Label>
@@ -293,7 +347,7 @@ interface EditGuidelineDialogProps {
 function EditGuidelineDialog({ isOpen, onClose, onUpdateSuccess, guideline }: EditGuidelineDialogProps) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [applicableCategories, setApplicableCategories] = useState('');
+  const [applicableCategories, setApplicableCategories] = useState<Set<Category>>(new Set());
   const [file, setFile] = useState<File | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -303,7 +357,7 @@ function EditGuidelineDialog({ isOpen, onClose, onUpdateSuccess, guideline }: Ed
     if (guideline) {
       setName(guideline.name);
       setDescription(guideline.description);
-      setApplicableCategories(guideline.applicable_categories.join(', '));
+      setApplicableCategories(new Set(guideline.applicable_categories));
     }
     if (!isOpen) {
       setFile(null);
@@ -337,6 +391,18 @@ function EditGuidelineDialog({ isOpen, onClose, onUpdateSuccess, guideline }: Ed
     }
   }
 
+  const handleCategoryToggle = (category: Category) => {
+    setApplicableCategories(prev => {
+        const newSet = new Set(prev);
+        if (newSet.has(category)) {
+            newSet.delete(category);
+        } else {
+            newSet.add(category);
+        }
+        return newSet;
+    });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name || !description || !guideline) {
@@ -347,16 +413,21 @@ function EditGuidelineDialog({ isOpen, onClose, onUpdateSuccess, guideline }: Ed
     setIsUpdating(true);
     setError(null);
 
-    const formData = new FormData();
-    formData.append('name', name);
-    formData.append('description', description);
-    formData.append('applicable_categories', applicableCategories);
-    if (file) {
-      formData.append('file', file);
-    }
-
     try {
-      await guidelinesAPI.updateGuideline(guideline.guideline_id, formData);
+      const request: GuidelineUpdateRequest = {
+        name,
+        description,
+        applicable_categories: Array.from(applicableCategories),
+      };
+      if (file) {
+          const fileContent = await readFileAsBase64(file);
+          request.file = {
+              content: fileContent,
+              mime_type: file.type,
+              filename: file.name,
+          };
+      }
+      await guidelinesAPI.updateGuideline(guideline.guideline_id, request);
       onUpdateSuccess();
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'An unknown error occurred';
@@ -386,8 +457,30 @@ function EditGuidelineDialog({ isOpen, onClose, onUpdateSuccess, guideline }: Ed
             <Textarea id="edit-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="A brief description of the guideline." required />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="edit-categories">Applicable Categories (comma-separated)</Label>
-            <Input id="edit-categories" value={applicableCategories} onChange={(e) => setApplicableCategories(e.target.value)} placeholder="e.g., 'social, events'" />
+            <Label>Applicable Categories</Label>
+            <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                    <Button variant="outline" className="w-full justify-start font-normal">
+                        <PlusCircle className="mr-2 h-4 w-4" />
+                        {applicableCategories.size > 0
+                            ? `${applicableCategories.size} categories selected`
+                            : 'Select categories...'}
+                    </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent className="w-[--radix-dropdown-menu-trigger-width]">
+                    <DropdownMenuLabel>Apply to Categories</DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    {Object.values(CategoryEnum).map(cat => (
+                        <DropdownMenuCheckboxItem
+                            key={cat}
+                            checked={applicableCategories.has(cat)}
+                            onCheckedChange={() => handleCategoryToggle(cat)}
+                        >
+                            {cat}
+                        </DropdownMenuCheckboxItem>
+                    ))}
+                </DropdownMenuContent>
+            </DropdownMenu>
           </div>
           <div className="space-y-2">
             <Label>Guideline File (Optional: upload to replace)</Label>
