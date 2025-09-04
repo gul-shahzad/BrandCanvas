@@ -79,6 +79,7 @@ export default function GeneratePage() {
   const [videoDuration, setVideoDuration] = useState(8);
   const [videoResolution, setVideoResolution] = useState('1080p');
   const [generatedImage, setGeneratedImage] = useState<string | null>(null);
+  const [imageGcsUri, setImageGcsUri] = useState<string | null>(null);
   const [generatedVideo, setGeneratedVideo] = useState<string | null>(null);
   const [videoGcsUri, setVideoGcsUri] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -200,7 +201,9 @@ export default function GeneratePage() {
     if (!prompt) return;
     setIsLoading(true);
     setGeneratedImage(null);
+    setImageGcsUri(null);
     setGeneratedVideo(null);
+    setVideoGcsUri(null);
 
     try {
       if (generationType === 'image') {
@@ -247,6 +250,12 @@ export default function GeneratePage() {
 
         const result = await generationAPI.generateImage(request);
         console.log('Image generation result:', result);
+
+        // Store GCS URI if available
+        if (result.gcs_uris && result.gcs_uris.length > 0) {
+          setImageGcsUri(result.gcs_uris[0]);
+          console.log('Image GCS URI:', result.gcs_uris[0]);
+        }
 
         if (result.images && result.images.length > 0) {
           const imageObj = result.images[0];
@@ -425,6 +434,7 @@ export default function GeneratePage() {
 
   const handleStartOver = () => {
     setGeneratedImage(null);
+    setImageGcsUri(null);
     setGeneratedVideo(null);
     setVideoGcsUri(null);
     setPrompt('');
@@ -997,7 +1007,7 @@ export default function GeneratePage() {
         onClose={() => setIsAddToAssetsModalOpen(false)}
         assetUrl={currentResult}
         assetType={generationType}
-        gcsUri={generationType === 'video' ? videoGcsUri : null}
+        gcsUri={generationType === 'video' ? videoGcsUri : generationType === 'image' ? imageGcsUri : null}
         prompt={prompt}
         onSuccess={() => {
           setIsAddToAssetsModalOpen(false);
