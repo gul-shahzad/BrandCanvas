@@ -80,6 +80,7 @@ export default function GeneratePage() {
   const [videoResolution, setVideoResolution] = useState('1080p');
   const [generatedImage, setGeneratedImage] = useState<string | null>(null);
   const [generatedVideo, setGeneratedVideo] = useState<string | null>(null);
+  const [videoGcsUri, setVideoGcsUri] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isPolling, setIsPolling] = useState(false);
   const [refinementPrompt, setRefinementPrompt] = useState('');
@@ -128,6 +129,12 @@ export default function GeneratePage() {
             });
           } else if (status.videoUris && status.videoUris.length > 0) {
             const videoUri = status.videoUris[0];
+            
+            // Store GCS URI if available in metadata
+            if (status.metadata?.gcs_uris && status.metadata.gcs_uris.length > 0) {
+              setVideoGcsUri(status.metadata.gcs_uris[0]);
+            }
+            
             // Handle base64 data URLs or regular URLs
             if (videoUri.startsWith('data:')) {
               // Already a data URL, use as-is
@@ -423,6 +430,7 @@ export default function GeneratePage() {
   const handleStartOver = () => {
     setGeneratedImage(null);
     setGeneratedVideo(null);
+    setVideoGcsUri(null);
     setPrompt('');
     setRefinementPrompt('');
     setInputImages([]);
@@ -1022,6 +1030,7 @@ export default function GeneratePage() {
         onClose={() => setIsAddToAssetsModalOpen(false)}
         assetUrl={currentResult}
         assetType={generationType}
+        gcsUri={generationType === 'video' ? videoGcsUri : null}
         prompt={prompt}
         onSuccess={() => {
           setIsAddToAssetsModalOpen(false);
@@ -1037,6 +1046,7 @@ interface AddToAssetsModalProps {
   onClose: () => void;
   assetUrl: string | null;
   assetType: 'image' | 'video';
+  gcsUri?: string | null;
   prompt: string;
   onSuccess: () => void;
 }
@@ -1046,6 +1056,7 @@ function AddToAssetsModal({
   onClose,
   assetUrl,
   assetType,
+  gcsUri,
   prompt,
   onSuccess,
 }: AddToAssetsModalProps) {
@@ -1075,17 +1086,24 @@ function AddToAssetsModal({
 
     setIsSaving(true);
     try {
-      // New logic: parse URL to get GCS path
-      const url = new URL(assetUrl);
-      const pathParts = url.pathname.split('/');
-      // Find the bucket name in the path
-      const bucketIndex = pathParts.findIndex(part => part.endsWith('-assets'));
-      if (bucketIndex === -1) {
-        throw new Error('Could not determine GCS bucket from URL');
+      let gcsPath: string;
+      
+      // If we have a GCS URI directly (for videos), use it
+      if (gcsUri) {
+        gcsPath = gcsUri;
+      } else {
+        // For images or fallback, try to parse the URL
+        const url = new URL(assetUrl);
+        const pathParts = url.pathname.split('/');
+        // Find the bucket name in the path
+        const bucketIndex = pathParts.findIndex(part => part.endsWith('-assets'));
+        if (bucketIndex === -1) {
+          throw new Error('Could not determine GCS bucket from URL');
+        }
+        const bucketName = pathParts[bucketIndex];
+        const objectPath = pathParts.slice(bucketIndex + 1).join('/');
+        gcsPath = `gs://${bucketName}/${objectPath}`;
       }
-      const bucketName = pathParts[bucketIndex];
-      const objectPath = pathParts.slice(bucketIndex + 1).join('/');
-      const gcsPath = `gs://${bucketName}/${objectPath}`;
 
       await assetsAPI.createAssetFromGCS({
         name,

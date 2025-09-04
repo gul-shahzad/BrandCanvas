@@ -348,6 +348,7 @@ class VideoService:
         if operation.response:
           # Extract video URI from response
           video_uris = []
+          gcs_uris = []  # Track original GCS URIs for asset creation
           if (
             hasattr(operation, "result")
             and operation.result
@@ -360,6 +361,7 @@ class VideoService:
             for video in operation.result.generated_videos:
               if hasattr(video, "video") and hasattr(video.video, "uri"):
                 gcs_uri = video.video.uri
+                gcs_uris.append(gcs_uri)  # Store original GCS URI
 
                 # Download video and return as base64 data URL
                 if gcs_uri.startswith("gs://"):
@@ -401,7 +403,10 @@ class VideoService:
             operation_id=operation_id,
             done=True,
             video_uris=video_uris,
-            metadata={"status": "completed"},
+            metadata={
+              "status": "completed",
+              "gcs_uris": gcs_uris  # Include GCS URIs in metadata for asset creation
+            },
           )
         elif operation.error:
           # Operation failed
