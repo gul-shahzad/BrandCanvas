@@ -253,21 +253,33 @@ export default function GeneratePage() {
 
           // Handle different possible formats from backend
           if (typeof imageObj === 'string') {
-            // Already a string (base64)
+            // Already a string (base64 or data URL)
             imageDataStr = imageObj;
           } else if (imageObj && typeof imageObj === 'object') {
+            // Type assertion for the image object
+            const imgObj = imageObj as any;
+            
+            // Check if it's an empty object (which might happen if image generation failed)
+            if (Object.keys(imgObj).length === 0) {
+              console.warn('Received empty image object, likely generation failed');
+              throw new Error('Image generation failed - no image data received');
+            }
+            
             // It's an object - likely the serialized Image from google.genai.types
             // Check for various possible property names
-            if (imageObj.imageBytes) {
-              imageDataStr = imageObj.imageBytes;
-            } else if (imageObj.image_bytes) {
-              imageDataStr = imageObj.image_bytes;
-            } else if (imageObj.data) {
-              imageDataStr = imageObj.data;
-            } else if (imageObj.base64) {
-              imageDataStr = imageObj.base64;
+            if (imgObj.imageBytes) {
+              imageDataStr = imgObj.imageBytes;
+            } else if (imgObj.image_bytes) {
+              imageDataStr = imgObj.image_bytes;
+            } else if (imgObj.data) {
+              imageDataStr = imgObj.data;
+            } else if (imgObj.base64) {
+              imageDataStr = imgObj.base64;
+            } else if (imgObj.image) {
+              imageDataStr = imgObj.image;
             } else {
-              console.error('Unknown image object structure:', imageObj);
+              console.error('Unknown image object structure:', imgObj);
+              console.error('Available keys:', Object.keys(imgObj));
               throw new Error('Unexpected image format from server');
             }
           } else {
@@ -278,12 +290,9 @@ export default function GeneratePage() {
           // Convert to data URL if needed
           if (imageDataStr && !imageDataStr.startsWith('data:')) {
             // The imageBytes field contains base64-encoded image data
-            const mimeType = 
-              imageObj.mimeType || 
-              imageObj.mime_type || 
-              request.output_format || 
-              'image/png';
-
+            const imgObj = typeof imageObj === 'object' ? imageObj as any : {};
+            const mimeType = imgObj.mimeType || imgObj.mime_type || request.output_format || 'image/png';
+            
             // Clean up the base64 string if needed (remove any whitespace/newlines)
             const cleanBase64 = imageDataStr.replace(/[\s\n\r]/g, '');
 
