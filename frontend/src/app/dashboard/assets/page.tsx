@@ -44,7 +44,7 @@ import { useToast } from '@/hooks/use-toast';
 // Helper function to transform backend data into frontend format
 const transformAssetGroupToAsset = (group: AssetGroup): Asset => {
   const evaluation = group.evaluation_score as AssetEvaluation | undefined;
-  console.log(evaluation);
+
   return {
     id: group.id,
     versionId: group.active_version.id,
