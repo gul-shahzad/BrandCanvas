@@ -83,6 +83,7 @@ export default function GeneratePage() {
   const [imageThumbnailUri, setImageThumbnailUri] = useState<string | null>(null);
   const [generatedVideo, setGeneratedVideo] = useState<string | null>(null);
   const [videoGcsUri, setVideoGcsUri] = useState<string | null>(null);
+  const [videoThumbnailUri, setVideoThumbnailUri] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isPolling, setIsPolling] = useState(false);
   const [refinementPrompt, setRefinementPrompt] = useState('');
@@ -135,6 +136,11 @@ export default function GeneratePage() {
             // Store GCS URI if available in metadata
             if (status.metadata?.gcs_uris && status.metadata.gcs_uris.length > 0) {
               setVideoGcsUri(status.metadata.gcs_uris[0]);
+            }
+            
+            // Store thumbnail URI if available
+            if (status.metadata?.thumbnail_uris && status.metadata.thumbnail_uris.length > 0) {
+              setVideoThumbnailUri(status.metadata.thumbnail_uris[0]);
             }
             
             // Handle base64 data URLs or regular URLs
@@ -208,6 +214,7 @@ export default function GeneratePage() {
     setImageThumbnailUri(null);
     setGeneratedVideo(null);
     setVideoGcsUri(null);
+    setVideoThumbnailUri(null);
 
     try {
       if (generationType === 'image') {
@@ -444,6 +451,7 @@ export default function GeneratePage() {
     setImageThumbnailUri(null);
     setGeneratedVideo(null);
     setVideoGcsUri(null);
+    setVideoThumbnailUri(null);
     setPrompt('');
     setRefinementPrompt('');
     setInputImages([]);
@@ -1115,7 +1123,7 @@ export default function GeneratePage() {
         assetUrl={currentResult}
         assetType={generationType}
         gcsUri={generationType === 'video' ? videoGcsUri : generationType === 'image' ? imageGcsUri : null}
-        thumbnailUri={generationType === 'image' ? imageThumbnailUri : null}
+        thumbnailUri={generationType === 'video' ? videoThumbnailUri : generationType === 'image' ? imageThumbnailUri : null}
         prompt={prompt}
         onSuccess={() => {
           setIsAddToAssetsModalOpen(false);
