@@ -94,7 +94,6 @@ export default function GeneratePage() {
   const [resolution, setResolution] = useState('1024');
   const [negativePrompt, setNegativePrompt] = useState('');
   const [numberOfImages, setNumberOfImages] = useState(1);
-  const [seed, setSeed] = useState<number | undefined>(undefined);
   const [guidanceScale, setGuidanceScale] = useState<number>(7.5);
   const [enhancePrompt, setEnhancePrompt] = useState(true);
   const [personGeneration, setPersonGeneration] = useState<PersonGeneration>(
@@ -103,7 +102,6 @@ export default function GeneratePage() {
   const [safetyFilterLevel, setSafetyFilterLevel] = useState<SafetyFilterLevel>(
     'BLOCK_SOME' as SafetyFilterLevel
   );
-  const [addWatermark, setAddWatermark] = useState(false);
   const [language, setLanguage] = useState('en');
   const [outputCompressionQuality, setOutputCompressionQuality] = useState< 
     number | undefined 
@@ -232,12 +230,10 @@ export default function GeneratePage() {
           number_of_images: 
             inputImages.length > 0 ? inputImages.length : numberOfImages,
           negative_prompt: negativePrompt,
-          seed: seed,
           guidance_scale: guidanceScale,
           enhance_prompt: enhancePrompt,
           person_generation: personGeneration,
           safety_filter_level: safetyFilterLevel,
-          add_watermark: addWatermark,
           language: language,
           output_compression_quality: outputCompressionQuality,
         };
@@ -741,28 +737,6 @@ export default function GeneratePage() {
                               />
                             </div>
                           )}
-                          <div
-                            className={
-                              inputImages.length === 0
-                                ? "space-y-2"
-                                : "space-y-2 col-span-2"
-                            }
-                          >
-                            <Label htmlFor="seed">Seed</Label>
-                            <Input
-                              id="seed"
-                              type="number"
-                              value={seed ?? ''}
-                              onChange={e =>
-                                setSeed(
-                                  e.target.value
-                                    ? parseInt(e.target.value)
-                                    : undefined
-                                )
-                              }
-                              placeholder="Random"
-                            />
-                          </div>
                         </div>
 
                         <div className="space-y-2">
@@ -881,13 +855,6 @@ export default function GeneratePage() {
 
                     {generationType === 'image' && (
                       <>
-                        <div className="flex items-center justify-between rounded-lg border p-3">
-                          <Label>Add Watermark</Label>
-                          <Switch
-                            checked={addWatermark}
-                            onCheckedChange={setAddWatermark}
-                          />
-                        </div>
                         <div className="flex items-center justify-between rounded-lg border p-3">
                           <div className="space-y-0.5">
                             <Label>Enhance Prompt</Label>
