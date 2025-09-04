@@ -18,7 +18,7 @@ from backend.core.models import (
 )
 from backend.core.storage import firestore_db
 
-from .evaluator import CampaignEvaluator
+from .evaluator import Evaluator
 
 logger = logging.getLogger(__name__)
 
@@ -307,9 +307,9 @@ async def delete_campaign(
 
 
 @lru_cache
-def get_campaign_evaluator() -> CampaignEvaluator:
-  """Dependency function that creates a single, cached instance of the CampaignEvaluator."""
-  return CampaignEvaluator(
+def get_campaign_evaluator() -> Evaluator:
+  """Dependency function that creates a single, cached instance of the Evaluator."""
+  return Evaluator(
     project_id=settings.PROJECT_ID,
     location=settings.LOCATION,
     model_name=settings.MODEL,

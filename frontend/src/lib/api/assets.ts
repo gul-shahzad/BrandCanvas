@@ -2,7 +2,7 @@
  * Assets API client for interacting with the backend assets service
  */
 
-import { AssetGroup } from '../types';
+import { AssetGroup, AssetEvaluation, Guideline } from '../types';
 import { AuthenticatedAPIClient } from './client';
 
 export class AssetsAPIClient extends AuthenticatedAPIClient {
@@ -137,6 +137,26 @@ export class AssetsAPIClient extends AuthenticatedAPIClient {
     if (!response.ok) {
       const error = await response.json();
       throw new Error(error.detail || 'Failed to create asset from GCS');
+    }
+
+    return response.json();
+  }
+
+  /**
+   * Evaluate an asset against guidelines
+   */
+  async evaluateAsset(assetGroupId: string, guidelines: Guideline[], additionalGuidance: string = ''): Promise<AssetEvaluation> {
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/assets/${assetGroupId}/evaluate`, {
+      method: 'POST',
+      body: JSON.stringify({
+        guidelines,
+        additional_guidance: additionalGuidance,
+      }),
+    });
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.detail || 'Failed to evaluate asset');
     }
 
     return response.json();

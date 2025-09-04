@@ -1,11 +1,16 @@
 import logging
+import os
 import uuid
+from functools import lru_cache
+
 from fastapi import APIRouter, HTTPException, status, File, UploadFile, Form, Depends
 from pydantic import BaseModel
 
-from backend.core.models import AssetGroup, AssetVersion
+from backend.core.models import AssetGroup, AssetVersion, AssetEvaluation, Guideline
 from backend.core import storage
+from backend.core.config import settings
 from backend.core.auth import get_current_user
+from backend.api.v1.evaluator import Evaluator
 
 logger = logging.getLogger(__name__)
 
@@ -135,3 +140,41 @@ async def delete_asset_group(
   """
   await storage.delete_asset_group(asset_group_id)
   return
+
+
+class EvaluateAssetRequest(BaseModel):
+  guidelines: list[Guideline]
+  additional_guidance: str = ""
+
+
+@router.post("/{asset_group_id}/evaluate", response_model=AssetEvaluation)
+async def evaluate_asset(
+  asset_group_id: str,
+  request: EvaluateAssetRequest,
+):
+  """
+  Evaluates a single asset against provided guidelines.
+  """
+  # Get the asset group
+  asset_group = await storage.get_asset_group(asset_group_id)
+  asset_version = asset_group.active_version
+
+  evaluation = get_campaign_evaluator().evaluate_asset(
+    asset_id=asset_group_id,
+    asset_uri=asset_version.gcs_path,
+    description=asset_version.source_prompt,
+    guidelines=request.guidelines,
+    additional_guidance=request.additional_guidance,
+  )
+
+  return evaluation
+
+
+@lru_cache
+def get_campaign_evaluator() -> Evaluator:
+  """Dependency function that creates a single, cached instance of the Evaluator."""
+  return Evaluator(
+    project_id=settings.PROJECT_ID,
+    location=settings.LOCATION,
+    model_name=settings.MODEL,
+  )

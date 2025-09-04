@@ -151,6 +151,10 @@ async def list_asset_groups() -> list[AssetGroup]:
       asset_groups.append(asset_group)
     except ValidationError as e:
       logger.error(f"Failed to validate AssetGroup data for doc {doc.id}: {e}")
+  
+  # Sort by created_at in descending order (newest first)
+  asset_groups.sort(key=lambda x: x.created_at, reverse=True)
+  
   return asset_groups
 
 
