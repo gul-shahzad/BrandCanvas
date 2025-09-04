@@ -104,7 +104,8 @@ async def get_asset_group(asset_group_id: str) -> AssetGroup | None:
     for version in asset_group.versions:
       signed_url = _get_signed_url(version.gcs_path)
       version.url = signed_url
-      version.thumbnail_url = signed_url  # Using same for simplicity
+      # Generate thumbnail URL from thumbnail path if available
+      version.thumbnail_url = _get_signed_url(version.thumbnail_gcs_path) if version.thumbnail_gcs_path else signed_url
 
     # Ensure the active version also has a fresh URL
     if asset_group.active_version:
@@ -112,6 +113,7 @@ async def get_asset_group(asset_group_id: str) -> AssetGroup | None:
         if v.id == asset_group.active_version.id:
           asset_group.active_version.url = v.url
           asset_group.active_version.thumbnail_url = v.thumbnail_url
+          asset_group.active_version.thumbnail_gcs_path = v.thumbnail_gcs_path
           break
     return asset_group
   except ValidationError as e:
@@ -136,7 +138,11 @@ async def list_asset_groups() -> list[AssetGroup]:
       if asset_group.active_version:
         signed_url = _get_signed_url(asset_group.active_version.gcs_path)
         asset_group.active_version.url = signed_url
-        asset_group.active_version.thumbnail_url = signed_url
+        # Generate thumbnail URL from thumbnail path if available
+        asset_group.active_version.thumbnail_url = (
+          _get_signed_url(asset_group.active_version.thumbnail_gcs_path) 
+          if asset_group.active_version.thumbnail_gcs_path else signed_url
+        )
 
       # Clear URLs for other versions to avoid returning stale/empty data,
       # but preserve active thumbnail
@@ -144,9 +150,11 @@ async def list_asset_groups() -> list[AssetGroup]:
         if asset_group.active_version and version.id == asset_group.active_version.id:
           version.url = asset_group.active_version.url
           version.thumbnail_url = asset_group.active_version.thumbnail_url
+          version.thumbnail_gcs_path = asset_group.active_version.thumbnail_gcs_path
           continue
         version.url = ""
         version.thumbnail_url = ""
+        # Note: thumbnail_gcs_path is preserved even when URL is cleared
 
       asset_groups.append(asset_group)
     except ValidationError as e:
@@ -236,7 +244,7 @@ def create_asset_version_in_gcs(
 
 
 def create_asset_version_from_gcs_path(
-  asset_group_id: str, source_prompt: str, gcs_path: str
+  asset_group_id: str, source_prompt: str, gcs_path: str, thumbnail_gcs_path: str | None = None
 ) -> AssetVersion:
   """
   Creates a new AssetVersion model from an existing GCS path without uploading.
@@ -245,14 +253,18 @@ def create_asset_version_from_gcs_path(
 
   # Generate signed URLs for immediate use
   signed_url = _get_signed_url(gcs_path)
+  
+  # Generate thumbnail URL - use thumbnail path if provided, otherwise use main asset URL
+  thumbnail_url = _get_signed_url(thumbnail_gcs_path) if thumbnail_gcs_path else signed_url
 
   # Create the AssetVersion model
   new_version = AssetVersion(
     id=version_id,
     source_prompt=source_prompt,
     gcs_path=gcs_path,
+    thumbnail_gcs_path=thumbnail_gcs_path,
     url=signed_url,
-    thumbnail_url=signed_url,  # For video, thumbnail can be the same or a generated one
+    thumbnail_url=thumbnail_url,
   )
 
   logger.info(f"Created new asset version from GCS path: {gcs_path}")
