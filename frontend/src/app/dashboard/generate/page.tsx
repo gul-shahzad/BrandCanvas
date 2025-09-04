@@ -384,12 +384,58 @@ export default function GeneratePage() {
     if (!refinementPrompt || !generatedImage) return;
     setIsLoading(true);
     try {
+      // Get selected guidelines
+      const guidelineIds = Array.from(selectedGuidelines);
+      
       const result = await generationAPI.refineImage({
         imageUri: generatedImage,
         prompt: refinementPrompt,
+        aspect_ratio: aspectRatio,
+        guideline_ids: guidelineIds.length > 0 ? guidelineIds : undefined,
       });
-      setGeneratedImage(result.refinedImageUri);
-      setRefinementPrompt('');
+
+      // Handle the response the same way as generateImage
+      console.log('Refine result:', result);
+      
+      // Store GCS URIs and thumbnails if available
+      if (result.gcs_uris && result.gcs_uris.length > 0) {
+        setImageGcsUri(result.gcs_uris[0]);
+        console.log('Refined Image GCS URI:', result.gcs_uris[0]);
+      }
+      if (result.thumbnail_uris && result.thumbnail_uris.length > 0) {
+        setImageThumbnailUri(result.thumbnail_uris[0]);
+        console.log('Refined Image Thumbnail URI:', result.thumbnail_uris[0]);
+      }
+
+      if (result.images && result.images.length > 0) {
+        const firstImage = result.images[0];
+        let imageUrl: string;
+        
+        // Check the structure of the image object
+        console.log('Refined image object structure:', Object.keys(firstImage));
+        
+        if (typeof firstImage === 'string') {
+          // If it's already a base64 string
+          imageUrl = firstImage.startsWith('data:') ? firstImage : `data:image/png;base64,${firstImage}`;
+        } else if ((firstImage as any).image_bytes) {
+          // If it has image_bytes property
+          const mimeType = (firstImage as any).mime_type || 'image/png';
+          imageUrl = `data:${mimeType};base64,${(firstImage as any).image_bytes}`;
+        } else {
+          console.error('Unknown refined image object structure:', firstImage);
+          throw new Error('Invalid image format in response');
+        }
+        
+        setGeneratedImage(imageUrl);
+        setRefinementPrompt('');
+        
+        toast({
+          title: 'Success',
+          description: 'Image refined successfully',
+        });
+      } else {
+        throw new Error('No images in refinement response');
+      }
     } catch (error: any) {
       toast({
         variant: 'destructive',
