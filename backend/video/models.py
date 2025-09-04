@@ -93,15 +93,7 @@ class CloudStorageConfig(BaseModel):
   make_public: bool = Field(False, description="Make the uploaded video public")
 
 
-class VideoEditRequest(BaseModel):
-  instruction: str = Field(..., description="Editing instruction for the video")
-  source_video: str = Field(..., description="Base64 encoded source video")
-  source_mime_type: str = Field(
-    "video/mp4", description="MIME type of source video"
-  )
-  guideline_ids: list[str] | None = Field(
-    None, description="Guideline identifiers for aligned video editing"
-  )
+# VideoEditRequest removed - video editing not implemented
 
 
 class VideoServiceConfig(BaseModel):

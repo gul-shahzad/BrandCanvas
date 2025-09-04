@@ -35,6 +35,24 @@ const nextConfig: NextConfig = {
     ],
   },
   devIndicators: false,
+  async headers() {
+    // Only apply CSP upgrade-insecure-requests in production
+    if (process.env.NODE_ENV !== 'production') {
+      return [];
+    }
+    
+    return [
+      {
+        source: '/(.*)',
+        headers: [
+          {
+            key: 'Content-Security-Policy',
+            value: 'upgrade-insecure-requests',
+          },
+        ],
+      },
+    ];
+  },
 };
 
 export default nextConfig;

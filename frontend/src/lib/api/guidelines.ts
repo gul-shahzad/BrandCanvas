@@ -5,6 +5,28 @@
 import { Guideline, Criteria } from '../types';
 import { AuthenticatedAPIClient } from './client';
 
+export interface GuidelineCreateRequest {
+  name: string;
+  description: string;
+  applicable_categories: string[];
+  file: {
+    content: string; // base64 content
+    mime_type: string;
+    filename: string;
+  };
+}
+
+export interface GuidelineUpdateRequest {
+  name?: string;
+  description?: string;
+  applicable_categories?: string[];
+  file?: {
+    content: string; // base64 content
+    mime_type: string;
+    filename: string;
+  };
+}
+
 export class GuidelinesAPIClient extends AuthenticatedAPIClient {
   constructor(baseUrl?: string) {
     super(baseUrl);
@@ -91,29 +113,10 @@ export class GuidelinesAPIClient extends AuthenticatedAPIClient {
   /**
    * Create a new guideline
    */
-  async createGuideline(formData: FormData): Promise<Guideline> {
-    const authHeaders = await this.getAuthHeaders();
-    const headers: Record<string, string> = {};
-    
-    // Convert HeadersInit to plain object and remove Content-Type
-    if (authHeaders instanceof Headers) {
-      authHeaders.forEach((value, key) => {
-        if (key.toLowerCase() !== 'content-type') {
-          headers[key] = value;
-        }
-      });
-    } else if (typeof authHeaders === 'object') {
-      Object.entries(authHeaders).forEach(([key, value]) => {
-        if (key.toLowerCase() !== 'content-type' && typeof value === 'string') {
-          headers[key] = value;
-        }
-      });
-    }
-    
-    const response = await fetch(`${this.baseUrl}/api/v1/guidelines`, {
+  async createGuideline(request: GuidelineCreateRequest): Promise<Guideline> {
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/guidelines`, {
       method: 'POST',
-      headers,
-      body: formData,
+      body: JSON.stringify(request),
     });
 
     if (!response.ok) {
@@ -127,29 +130,10 @@ export class GuidelinesAPIClient extends AuthenticatedAPIClient {
   /**
    * Update an existing guideline
    */
-  async updateGuideline(guidelineId: string, formData: FormData): Promise<Guideline> {
-    const authHeaders = await this.getAuthHeaders();
-    const headers: Record<string, string> = {};
-    
-    // Convert HeadersInit to plain object and remove Content-Type
-    if (authHeaders instanceof Headers) {
-      authHeaders.forEach((value, key) => {
-        if (key.toLowerCase() !== 'content-type') {
-          headers[key] = value;
-        }
-      });
-    } else if (typeof authHeaders === 'object') {
-      Object.entries(authHeaders).forEach(([key, value]) => {
-        if (key.toLowerCase() !== 'content-type' && typeof value === 'string') {
-          headers[key] = value;
-        }
-      });
-    }
-    
-    const response = await fetch(`${this.baseUrl}/api/v1/guidelines/${guidelineId}`, {
+  async updateGuideline(guidelineId: string, request: GuidelineUpdateRequest): Promise<Guideline> {
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/guidelines/${guidelineId}`, {
       method: 'PUT',
-      headers,
-      body: formData,
+      body: JSON.stringify(request),
     });
 
     if (!response.ok) {

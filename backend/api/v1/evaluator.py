@@ -112,7 +112,9 @@ class Evaluator:
 
     # Check if description is empty
     if not description:
-      logger.warning(f"Asset {asset_id} has no description/source_prompt. Using fallback.")
+      logger.warning(
+        f"Asset {asset_id} has no description/source_prompt. Using fallback."
+      )
       description = "Visual asset without description"
 
     try:
@@ -121,14 +123,14 @@ class Evaluator:
       logger.error(f"Error loading asset from GCS: {e}")
       raise
 
-
     # Step 1: Generate rubrics for every criterion across all guidelines
     rubrics_by_guideline = defaultdict(list)
     all_rubrics_for_asset = []
     for guideline in guidelines:
       logger.info(f"Processing guideline: {guideline.guideline_id} - {guideline.name}")
-      logger.info(f"Number of criteria: {len(guideline.criteria) if guideline.criteria else 0}")
-
+      logger.info(
+        f"Number of criteria: {len(guideline.criteria) if guideline.criteria else 0}"
+)
       if not guideline.criteria:
         logger.warning(f"Guideline {guideline.guideline_id} has no criteria, skipping")
         continue
@@ -138,8 +140,9 @@ class Evaluator:
         rubrics = self._generate_rubrics_for_criterion(
           description, criterion, additional_guidance
         )
-        logger.info(f"Generated {len(rubrics)} rubrics for criterion {criterion.criterion_id}")
-
+        logger.info(
+          f"Generated {len(rubrics)} rubrics for criterion {criterion.criterion_id}"
+)
         # Map rubrics to their parent guideline
         for rubric in rubrics:
           rubric_with_ids = CriterionRubric(
@@ -149,7 +152,9 @@ class Evaluator:
           all_rubrics_for_asset.append(rubric_with_ids)
 
     if not all_rubrics_for_asset:
-      logger.error(f"No rubrics generated for asset {asset_id}. Returning empty evaluation.")
+      logger.error(
+        f"No rubrics generated for asset {asset_id}. Returning empty evaluation."
+      )
       return AssetEvaluation(
         asset_id=asset_id,
         description=description,
@@ -235,10 +240,11 @@ class Evaluator:
     logger.debug(f"Calling Vertex AI model for criterion {criterion.criterion_id}")
     try:
       response = self.model.generate_content(
-        prompt,
-        generation_config={"temperature": 0.4, "max_output_tokens": 2048}
+        prompt, generation_config={"temperature": 0.4, "max_output_tokens": 2048}
       )
-      logger.debug(f"Received response from model for criterion {criterion.criterion_id}")
+      logger.debug(
+        f"Received response from model for criterion {criterion.criterion_id}"
+      )
       return self._parse_json_to_rubrics(response.text, criterion.criterion_id)
     except Exception as e:
       logger.error(f"Error in _generate_rubrics_for_criterion: {e}")
@@ -261,7 +267,7 @@ class Evaluator:
     try:
       response = self.model.generate_content(
         [asset_part, prompt],
-        generation_config={"temperature": 0.4, "max_output_tokens": 2048}
+        generation_config={"temperature": 0.4, "max_output_tokens": 2048},
       )
       logger.debug(f"Received verdict response from model")
       logger.debug(f"Raw verdict response from model:\n{response.text}")

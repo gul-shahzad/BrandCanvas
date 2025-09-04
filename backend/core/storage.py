@@ -5,6 +5,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from google.auth import default, impersonated_credentials
+from google.auth.transport import requests
 from google.cloud import firestore, storage
 from pydantic import ValidationError
 
@@ -22,8 +23,12 @@ impersonated_creds = impersonated_credentials.Credentials(
   source_credentials=source_credentials,
   target_principal=settings.GCS_SIGNER_SERVICE_ACCOUNT_EMAIL,
   target_scopes=["https://www.googleapis.com/auth/cloud-platform"],
-  # The signer is automatically created from source_credentials
 )
+
+# Perform a refresh to get the access token (otherwise it's None)
+impersonated_creds.refresh(requests.Request())
+
+
 storage_client = storage.Client(
   project=settings.PROJECT_ID, credentials=impersonated_creds
 )
@@ -42,7 +47,7 @@ def _get_signed_url(blob_path: str) -> str:
   """Generates a signed URL for a GCS blob with caching."""
   # Create cache key from blob path
   cache_key = hashlib.md5(blob_path.encode()).hexdigest()
-  
+
   # Check cache
   if cache_key in _url_cache:
     url, timestamp = _url_cache[cache_key]
@@ -52,7 +57,7 @@ def _get_signed_url(blob_path: str) -> str:
     else:
       # Remove expired entry
       del _url_cache[cache_key]
-  
+
   try:
     # Create a blob object from the full GCS path
     blob = storage.Blob.from_string(blob_path, client=storage_client)
@@ -62,12 +67,14 @@ def _get_signed_url(blob_path: str) -> str:
       version="v4",
       expiration=expiration_time,
       method="GET",
+      service_account_email=settings.GCS_SIGNER_SERVICE_ACCOUNT_EMAIL,
+      access_token=impersonated_creds.token,
     )
-    
+
     # Cache the URL
     _url_cache[cache_key] = (signed_url, datetime.now(UTC))
     logger.debug(f"Generated and cached new signed URL for {blob_path}")
-    
+
     return signed_url
   except Exception as e:
     logger.error(f"Failed to generate signed URL for {blob_path}: {e}")
@@ -104,7 +111,12 @@ async def get_asset_group(asset_group_id: str) -> AssetGroup | None:
     for version in asset_group.versions:
       signed_url = _get_signed_url(version.gcs_path)
       version.url = signed_url
-      version.thumbnail_url = signed_url  # Using same for simplicity
+      # Generate thumbnail URL from thumbnail path if available
+      version.thumbnail_url = (
+        _get_signed_url(version.thumbnail_gcs_path)
+        if version.thumbnail_gcs_path
+        else signed_url
+      )
 
     # Ensure the active version also has a fresh URL
     if asset_group.active_version:
@@ -112,6 +124,7 @@ async def get_asset_group(asset_group_id: str) -> AssetGroup | None:
         if v.id == asset_group.active_version.id:
           asset_group.active_version.url = v.url
           asset_group.active_version.thumbnail_url = v.thumbnail_url
+          asset_group.active_version.thumbnail_gcs_path = v.thumbnail_gcs_path
           break
     return asset_group
   except ValidationError as e:
@@ -136,7 +149,12 @@ async def list_asset_groups() -> list[AssetGroup]:
       if asset_group.active_version:
         signed_url = _get_signed_url(asset_group.active_version.gcs_path)
         asset_group.active_version.url = signed_url
-        asset_group.active_version.thumbnail_url = signed_url
+        # Generate thumbnail URL from thumbnail path if available
+        asset_group.active_version.thumbnail_url = (
+          _get_signed_url(asset_group.active_version.thumbnail_gcs_path)
+          if asset_group.active_version.thumbnail_gcs_path
+          else signed_url
+        )
 
       # Clear URLs for other versions to avoid returning stale/empty data,
       # but preserve active thumbnail
@@ -144,17 +162,19 @@ async def list_asset_groups() -> list[AssetGroup]:
         if asset_group.active_version and version.id == asset_group.active_version.id:
           version.url = asset_group.active_version.url
           version.thumbnail_url = asset_group.active_version.thumbnail_url
+          version.thumbnail_gcs_path = asset_group.active_version.thumbnail_gcs_path
           continue
         version.url = ""
         version.thumbnail_url = ""
+        # Note: thumbnail_gcs_path is preserved even when URL is cleared
 
       asset_groups.append(asset_group)
     except ValidationError as e:
       logger.error(f"Failed to validate AssetGroup data for doc {doc.id}: {e}")
-  
+
   # Sort by created_at in descending order (newest first)
   asset_groups.sort(key=lambda x: x.created_at, reverse=True)
-  
+
   return asset_groups
 
 
@@ -236,7 +256,10 @@ def create_asset_version_in_gcs(
 
 
 def create_asset_version_from_gcs_path(
-  asset_group_id: str, source_prompt: str, gcs_path: str
+  asset_group_id: str,
+  source_prompt: str,
+  gcs_path: str,
+  thumbnail_gcs_path: str | None = None,
 ) -> AssetVersion:
   """
   Creates a new AssetVersion model from an existing GCS path without uploading.
@@ -246,13 +269,19 @@ def create_asset_version_from_gcs_path(
   # Generate signed URLs for immediate use
   signed_url = _get_signed_url(gcs_path)
 
+  # Generate thumbnail URL - use thumbnail path if provided, otherwise use main asset URL
+  thumbnail_url = (
+    _get_signed_url(thumbnail_gcs_path) if thumbnail_gcs_path else signed_url
+  )
+
   # Create the AssetVersion model
   new_version = AssetVersion(
     id=version_id,
     source_prompt=source_prompt,
     gcs_path=gcs_path,
+    thumbnail_gcs_path=thumbnail_gcs_path,
     url=signed_url,
-    thumbnail_url=signed_url,  # For video, thumbnail can be the same or a generated one
+    thumbnail_url=thumbnail_url,
   )
 
   logger.info(f"Created new asset version from GCS path: {gcs_path}")

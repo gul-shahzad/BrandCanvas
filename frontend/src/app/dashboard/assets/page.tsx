@@ -17,7 +17,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import Image from 'next/image';
-import { PlusCircle, Trash2, Tag, Folder, Sparkles, UploadCloud, X, Pencil, Loader2 } from 'lucide-react';
+import { PlusCircle, Trash2, Tag, Folder, Sparkles, UploadCloud, X, Pencil, Loader2, Play } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -42,6 +42,8 @@ import { useToast } from '@/hooks/use-toast';
 
 // Helper function to transform backend data into frontend format
 const transformAssetGroupToAsset = (group: AssetGroup): Asset => {
+  const evaluation = group.evaluation_score as AssetEvaluation | undefined;
+
   return {
     id: group.id,
     versionId: group.active_version.id,
@@ -52,7 +54,13 @@ const transformAssetGroupToAsset = (group: AssetGroup): Asset => {
     gcs_path: group.active_version.gcs_path,
     tags: [group.category],
     campaign: group.category,
-    alignmentScore: undefined,
+    alignmentScore: evaluation
+      ? {
+          score: evaluation.final_score,
+          justification: `Overall score: ${(evaluation.final_score * 100).toFixed(1)}%`,
+          guidelineId: evaluation.guideline_verdicts?.[0]?.guideline_id ?? '',
+        }
+      : undefined,
   };
 };
 
@@ -277,22 +285,63 @@ export default function AssetsPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
             {filteredAssets.map(asset => {
               const isVideo = asset.gcs_path.endsWith('.mp4') || asset.gcs_path.endsWith('.webm');
+              const thumbnailIsImage = asset.thumbnailUrl && (
+                asset.thumbnailUrl.includes('.jpg') ||
+                asset.thumbnailUrl.includes('.jpeg') ||
+                asset.thumbnailUrl.includes('.png') ||
+                asset.thumbnailUrl.includes('.webp') ||
+                !asset.thumbnailUrl.includes('.mp4')
+              );
               return (
               <Card key={asset.id} className="overflow-hidden cursor-pointer hover:shadow-lg transition-shadow group" onClick={() => handleSelectAsset(asset)}>
                 <div className="relative aspect-video bg-muted">
-                  {isVideo ? (
-                    <video
-                      src={asset.thumbnailUrl}
-                      muted
-                      loop
-                      playsInline
-                      className="w-full h-full object-cover transition-transform group-hover:scale-105"
-                    />
+                  {asset.thumbnailUrl ? (
+                    isVideo && !thumbnailIsImage ? (
+                      // For videos where thumbnail is also a video file, use video element
+                      <>
+                        <video
+                          src={asset.thumbnailUrl}
+                          className="w-full h-full object-cover"
+                          muted
+                          playsInline
+                          onLoadedData={(e) => {
+                            // Capture first frame
+                            const video = e.target as HTMLVideoElement;
+                            video.currentTime = 0;
+                          }}
+                        />
+                        <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 pointer-events-none">
+                          <div className="bg-white/90 backdrop-blur-sm rounded-full p-3 shadow-lg group-hover:scale-110 transition-transform">
+                            <Play className="h-6 w-6 text-gray-900 fill-gray-900 ml-0.5" />
+                          </div>
+                        </div>
+                      </>
+                    ) : (
+                      // For images or video thumbnails that are images
+                      <>
+                        <Image 
+                          src={asset.thumbnailUrl} 
+                          alt={asset.name} 
+                          fill 
+                          sizes="(max-width: 640px) 100vw, (max-width: 768px) 50vw, (max-width: 1024px) 33vw, (max-width: 1280px) 25vw, 20vw" 
+                          className="object-cover transition-transform group-hover:scale-105" 
+                        />
+                        {isVideo && (
+                          <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 pointer-events-none">
+                            <div className="bg-white/90 backdrop-blur-sm rounded-full p-3 shadow-lg group-hover:scale-110 transition-transform">
+                              <Play className="h-6 w-6 text-gray-900 fill-gray-900 ml-0.5" />
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    )
                   ) : (
-                    <Image src={asset.thumbnailUrl} alt={asset.name} fill sizes="(max-width: 640px) 100vw, (max-width: 768px) 50vw, (max-width: 1024px) 33vw, (max-width: 1280px) 25vw, 20vw" className="object-cover transition-transform group-hover:scale-105" />
+                    <div className="flex items-center justify-center h-full bg-gray-200">
+                      <Folder className="h-8 w-8 text-gray-400" />
+                    </div>
                   )}
                   {asset.alignmentScore && (
-                    <div className="absolute top-2 right-2">
+                    <div className="absolute top-2 right-2 z-10">
                       <Badge variant={asset.alignmentScore.score > 0.8 ? 'default' : 'destructive'} className={`${asset.alignmentScore.score > 0.8 ? 'bg-green-500' : 'bg-red-500'} text-white`}>
                         {Math.round(asset.alignmentScore.score * 100)}%
                       </Badge>

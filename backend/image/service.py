@@ -27,6 +27,7 @@ from backend.core.models import (
   ImageGenerationResponse,
   ImageGenerationType,
 )
+from backend.guideline.service import GuidelineService
 from backend.image.config import ImageServiceConfig
 from backend.image.models import CloudStorageConfig
 from backend.image.prompts import (
@@ -111,7 +112,9 @@ def storage_retry(
 class ImageService:
   """Async service for image generation and editing using Google's Gen AI models."""
 
-  def __init__(self, config: ImageServiceConfig):
+  def __init__(
+    self, config: ImageServiceConfig, guideline_service: GuidelineService | None = None
+  ):
     self.config = config
     self.model_config = config.model_config
     self.safety_config = config.safety_config
@@ -132,53 +135,43 @@ class ImageService:
     # Storage client for Cloud Storage operations
     self.storage_client = StorageClient(project=settings.PROJECT_ID)
 
+    # Guideline service for brand alignment (with fallback for backward compatibility)
+    self.guideline_service = guideline_service or GuidelineService()
+
   def _create_thumbnail(self, image_bytes: bytes, max_size: int = 300) -> bytes:
     """
     Create a thumbnail from image bytes.
-    
+
     Args:
         image_bytes: Original image bytes
         max_size: Maximum width/height for thumbnail (default 300px)
-    
+
     Returns:
         Thumbnail image bytes
     """
     try:
       # Open image with PIL
       img = PILImage.open(io.BytesIO(image_bytes))
-      
+
       # Calculate thumbnail size maintaining aspect ratio
       img.thumbnail((max_size, max_size), PILImage.Resampling.LANCZOS)
-      
+
       # Save thumbnail to bytes
       thumb_io = io.BytesIO()
       # Use JPEG for thumbnails to reduce size
-      if img.mode in ('RGBA', 'LA', 'P'):
+      if img.mode in ("RGBA", "LA", "P"):
         # Convert images with transparency to RGB
-        rgb_img = PILImage.new('RGB', img.size, (255, 255, 255))
-        rgb_img.paste(img, mask=img.split()[-1] if img.mode == 'RGBA' else None)
+        rgb_img = PILImage.new("RGB", img.size, (255, 255, 255))
+        rgb_img.paste(img, mask=img.split()[-1] if img.mode == "RGBA" else None)
         img = rgb_img
-      
-      img.save(thumb_io, format='JPEG', quality=85, optimize=True)
+
+      img.save(thumb_io, format="JPEG", quality=85, optimize=True)
       thumb_io.seek(0)
       return thumb_io.read()
     except Exception as e:
       logger.error(f"Error creating thumbnail: {e}")
       # Return original if thumbnail creation fails
       return image_bytes
-
-  async def get_guideline_criteria(self, guideline_id: str) -> list[dict]:
-    """
-    Placeholder method. Will be implemented by an external service.
-
-    Args:
-        guideline_id: Identifier for the brand guideline
-
-    Returns:
-        List of criteria dictionaries with evaluation prompts
-    """
-    # TODO: Invoke actual method here when ready.
-    return []
 
   async def generate(
     self,
@@ -251,7 +244,7 @@ class ImageService:
     # Collect all criteria from all guidelines
     all_criteria = []
     for guideline_id in guideline_ids:
-      criteria = await self.get_guideline_criteria(guideline_id)
+      criteria = await self.guideline_service.get_guideline_criteria(guideline_id)
       all_criteria.extend(criteria)
 
     if not all_criteria:
@@ -326,9 +319,9 @@ class ImageService:
     prompt = await self._build_brand_aligned_prompt(prompt, request.guideline_ids)
 
     try:
-      logger.debug(f"Generating image with prompt: {prompt[:100]}...")
-
       full_prompt = f"{ImageGenerationPrompts.TEXT_TO_IMAGE_PREFIX}{prompt}"
+
+      logger.debug(f"Generating image with prompt: {full_prompt}")
 
       # Build GenerateImagesConfig from request parameters
       # Note: The Python SDK doesn't support direct GCS saving via outputGcsUri
@@ -357,7 +350,7 @@ class ImageService:
       image_data_list = []
       gcs_uris = []
       thumbnail_uris = []
-      
+
       if not response.generated_images:
         logger.error("No images generated.")
         return ImageGenerationResponse(
@@ -381,115 +374,129 @@ class ImageService:
 
       # Process generated images
       logger.info(f"Response has {len(response.generated_images)} images")
-      
+
       # Prepare for GCS saving
       timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
       import uuid
+
       unique_id = str(uuid.uuid4())[:8]
-      
+
       for i, generated_image in enumerate(response.generated_images):
         # Log the type and attributes for debugging
         logger.info(f"Image {i} type: {type(generated_image)}")
-        
+
         # The Google GenAI SDK returns images - check what attributes are available
         image_data = None
-        
+
         # Try to get the image data
-        if hasattr(generated_image, 'image'):
+        if hasattr(generated_image, "image"):
           image_attr = generated_image.image
           logger.info(f"Image {i} has 'image' attribute, type: {type(image_attr)}")
-          
+
           # The Google GenAI SDK Image object has image_bytes attribute
-          if hasattr(image_attr, 'image_bytes'):
+          if hasattr(image_attr, "image_bytes"):
             # This is the primary way to get image bytes from the Image object
             image_bytes = image_attr.image_bytes
-            image_data = base64.b64encode(image_bytes).decode('utf-8')
-            logger.info(f"Successfully extracted image bytes from image_bytes attribute")
+            image_data = base64.b64encode(image_bytes).decode("utf-8")
+            logger.info(
+              f"Successfully extracted image bytes from image_bytes attribute"
+            )
           else:
             # Fallback methods if image_bytes is not available
-            logger.warning(f"Image object doesn't have image_bytes, trying other methods")
-            
+            logger.warning(
+              f"Image object doesn't have image_bytes, trying other methods"
+            )
+
             # Check if it's already a string (base64)
             if isinstance(image_attr, str):
               image_data = image_attr
             # Check if it's bytes
             elif isinstance(image_attr, bytes):
-              image_data = base64.b64encode(image_attr).decode('utf-8')
+              image_data = base64.b64encode(image_attr).decode("utf-8")
             # Try other attributes
-            elif hasattr(image_attr, 'data'):
+            elif hasattr(image_attr, "data"):
               # The data might be base64 string or bytes
               if isinstance(image_attr.data, str):
                 image_data = image_attr.data
               elif isinstance(image_attr.data, bytes):
-                image_data = base64.b64encode(image_attr.data).decode('utf-8')
-            elif hasattr(image_attr, 'bytes'):
+                image_data = base64.b64encode(image_attr.data).decode("utf-8")
+            elif hasattr(image_attr, "bytes"):
               # Try bytes attribute
-              image_data = base64.b64encode(image_attr.bytes).decode('utf-8')
+              image_data = base64.b64encode(image_attr.bytes).decode("utf-8")
             else:
               # Last resort: try to convert to dict and check for image data
               try:
-                if hasattr(image_attr, 'to_json_dict'):
+                if hasattr(image_attr, "to_json_dict"):
                   img_dict = image_attr.to_json_dict()
-                  if 'imageBytes' in img_dict:
-                    image_data = img_dict['imageBytes']
-                  elif 'image_bytes' in img_dict:
-                    image_data = img_dict['image_bytes']
-                  elif 'data' in img_dict:
-                    image_data = img_dict['data']
+                  if "imageBytes" in img_dict:
+                    image_data = img_dict["imageBytes"]
+                  elif "image_bytes" in img_dict:
+                    image_data = img_dict["image_bytes"]
+                  elif "data" in img_dict:
+                    image_data = img_dict["data"]
                   else:
-                    logger.error(f"Could not find image data in Image object dict: {img_dict.keys()}")
+                    logger.error(
+                      f"Could not find image data in Image object dict: {img_dict.keys()}"
+                    )
                 else:
                   logger.error(f"Image object has no known method to extract data")
               except Exception as e:
                 logger.error(f"Could not extract image data from Image object: {e}")
-        
+
         if image_data:
           # Create data URL for frontend
-          if isinstance(image_data, str) and not image_data.startswith('data:'):
+          if isinstance(image_data, str) and not image_data.startswith("data:"):
             mime_type = request.output_mime_type or "image/png"
             data_url = f"data:{mime_type};base64,{image_data}"
           else:
             data_url = image_data
-          
+
           image_data_list.append(data_url)
-          
+
           # Save to GCS manually
           try:
             from google.cloud import storage
+
             storage_client = storage.Client(project=settings.PROJECT_ID)
             bucket = storage_client.bucket(settings.GCS_BUCKET_NAME)
-            
+
             # Create blob path
             ext = "png" if "png" in request.output_mime_type else "jpeg"
-            blob_path = f"generated-images/text-to-image/{timestamp}_{unique_id}/image_{i}.{ext}"
+            blob_path = (
+              f"generated-images/text-to-image/{timestamp}_{unique_id}/image_{i}.{ext}"
+            )
             blob = bucket.blob(blob_path)
-            
+
             # Decode base64 and upload
-            if isinstance(image_data, str) and image_data.startswith('data:'):
+            if isinstance(image_data, str) and image_data.startswith("data:"):
               # Remove data URL prefix
-              base64_data = image_data.split(',')[1]
+              base64_data = image_data.split(",")[1]
             else:
               base64_data = image_data
-            
+
             # Convert to bytes for upload
             if isinstance(base64_data, str):
               image_bytes = base64.b64decode(base64_data)
             else:
               image_bytes = base64_data
-              
-            blob.upload_from_string(image_bytes, content_type=request.output_mime_type or "image/png")
-            
+
+            blob.upload_from_string(
+              image_bytes, content_type=request.output_mime_type or "image/png"
+            )
+
             gcs_uri = f"gs://{settings.GCS_BUCKET_NAME}/{blob_path}"
             gcs_uris.append(gcs_uri)
             logger.info(f"Image {i} saved to GCS: {gcs_uri}")
-            
+
             # Create and save thumbnail
             try:
               thumbnail_bytes = self._create_thumbnail(image_bytes)
-              thumb_blob_path = f"image-thumbnails/text-to-image/{timestamp}_{unique_id}_thumb_{i}.jpeg"
+              thumb_blob_path = (
+                f"image-thumbnails/text-to-image/{timestamp}_{unique_id}_thumb_{i}.jpeg"
+              )
               thumb_blob = bucket.blob(thumb_blob_path)
               thumb_blob.upload_from_string(thumbnail_bytes, content_type="image/jpeg")
-              
+
               thumbnail_uri = f"gs://{settings.GCS_BUCKET_NAME}/{thumb_blob_path}"
               thumbnail_uris.append(thumbnail_uri)
               logger.info(f"Thumbnail {i} saved to GCS: {thumbnail_uri}")
@@ -497,14 +504,16 @@ class ImageService:
               logger.error(f"Error saving thumbnail {i}: {thumb_e}")
               # If thumbnail fails, use original as fallback
               thumbnail_uris.append(gcs_uri)
-            
+
           except Exception as e:
             logger.error(f"Error saving image {i} to GCS: {e}")
             # Continue even if GCS saving fails
         else:
           logger.error(f"Image {i} could not extract image data")
 
-      logger.info(f"Successfully generated {len(image_data_list)} images, {len(gcs_uris)} saved to GCS")
+      logger.info(
+        f"Successfully generated {len(image_data_list)} images, {len(gcs_uris)} saved to GCS"
+      )
 
       return ImageGenerationResponse(
         generation_type=ImageGenerationType.TEXT_TO_IMAGE,
@@ -566,25 +575,34 @@ class ImageService:
       )
 
       # Debug: Log response structure
-      logger.info(f"Response candidates count: {len(response.candidates) if response.candidates else 0}")
+      logger.info(
+        f"Response candidates count: {len(response.candidates) if response.candidates else 0}"
+      )
       if response.candidates:
         for idx, candidate in enumerate(response.candidates):
-          logger.info(f"Candidate {idx} parts count: {len(candidate.content.parts) if candidate.content and candidate.content.parts else 0}")
+          logger.info(
+            f"Candidate {idx} parts count: {len(candidate.content.parts) if candidate.content and candidate.content.parts else 0}"
+          )
           if candidate.content and candidate.content.parts:
             for part_idx, part in enumerate(candidate.content.parts):
-              logger.info(f"  Part {part_idx} type: {type(part)}, has inline_data: {hasattr(part, 'inline_data')}")
-              if hasattr(part, 'text'):
-                logger.info(f"  Part {part_idx} has text: {part.text[:100] if part.text else 'None'}...")
+              logger.info(
+                f"  Part {part_idx} type: {type(part)}, has inline_data: {hasattr(part, 'inline_data')}"
+              )
+              if hasattr(part, "text"):
+                logger.info(
+                  f"  Part {part_idx} has text: {part.text[:100] if part.text else 'None'}..."
+                )
 
       # Prepare for GCS saving
       timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
       import uuid
+
       unique_id = str(uuid.uuid4())[:8]
-      
+
       image_data_list = []
       gcs_uris = []
       thumbnail_uris = []
-      
+
       for i, candidate in enumerate(response.candidates):
         for part in candidate.content.parts:
           if (
@@ -595,38 +613,41 @@ class ImageService:
             # Get image bytes and mime type
             image_bytes = part.inline_data.data
             mime_type = getattr(part.inline_data, "mime_type", "image/png")
-            
+
             # Convert to base64 data URL for frontend
-            image_base64 = base64.b64encode(image_bytes).decode('utf-8')
+            image_base64 = base64.b64encode(image_bytes).decode("utf-8")
             data_url = f"data:{mime_type};base64,{image_base64}"
             image_data_list.append(data_url)
-            
+
             # Save to GCS
             try:
               from google.cloud import storage
+
               storage_client = storage.Client(project=settings.PROJECT_ID)
               bucket = storage_client.bucket(settings.GCS_BUCKET_NAME)
-              
+
               # Create blob path
               ext = "png" if "png" in mime_type else "jpeg"
               blob_path = f"generated-images/image-to-image/{timestamp}_{unique_id}/image_{i}.{ext}"
               blob = bucket.blob(blob_path)
-              
+
               # Upload image bytes
               blob.upload_from_string(image_bytes, content_type=mime_type)
-              
+
               # Get public URL or GCS URI
               gcs_uri = f"gs://{settings.GCS_BUCKET_NAME}/{blob_path}"
               gcs_uris.append(gcs_uri)
               logger.info(f"Image {i} saved to GCS: {gcs_uri}")
-              
+
               # Create and save thumbnail
               try:
                 thumbnail_bytes = self._create_thumbnail(image_bytes)
                 thumb_blob_path = f"image-thumbnails/image-to-image/{timestamp}_{unique_id}_thumb_{i}.jpeg"
                 thumb_blob = bucket.blob(thumb_blob_path)
-                thumb_blob.upload_from_string(thumbnail_bytes, content_type="image/jpeg")
-                
+                thumb_blob.upload_from_string(
+                  thumbnail_bytes, content_type="image/jpeg"
+                )
+
                 thumbnail_uri = f"gs://{settings.GCS_BUCKET_NAME}/{thumb_blob_path}"
                 thumbnail_uris.append(thumbnail_uri)
                 logger.info(f"Thumbnail {i} saved to GCS: {thumbnail_uri}")
@@ -639,7 +660,9 @@ class ImageService:
       if not image_data_list:
         logger.warning("No images returned from Gemini model")
 
-      logger.info(f"Successfully processed {len(image_data_list)} images, {len(gcs_uris)} saved to GCS")
+      logger.info(
+        f"Successfully processed {len(image_data_list)} images, {len(gcs_uris)} saved to GCS"
+      )
 
       return ImageGenerationResponse(
         generation_type=ImageGenerationType.IMAGE_TO_IMAGE,
@@ -795,12 +818,13 @@ class ImageService:
       # Prepare for GCS saving
       timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
       import uuid
+
       unique_id = str(uuid.uuid4())[:8]
-      
+
       image_data_list = []
       gcs_uris = []
       thumbnail_uris = []
-      
+
       for i, candidate in enumerate(response.candidates):
         for part in candidate.content.parts:
           # Check for inline_data structure (same as in _generate_image_to_image)
@@ -823,45 +847,52 @@ class ImageService:
               format_str = format_map.get(output_format.upper(), "PNG")
             img.save(img_bytes, format=format_str)
             img_bytes.seek(0)
-            
+
             # Get the processed bytes and mime type
             processed_bytes = img_bytes.read()
             if not output_format.startswith("image/"):
               mime_type = f"image/{format_str.lower()}"
             else:
               mime_type = output_format
-            
+
             # Convert to base64 data URL for frontend
-            image_base64 = base64.b64encode(processed_bytes).decode('utf-8')
+            image_base64 = base64.b64encode(processed_bytes).decode("utf-8")
             data_url = f"data:{mime_type};base64,{image_base64}"
             image_data_list.append(data_url)
-            
+
             # Save to GCS
             try:
               from google.cloud import storage
+
               storage_client = storage.Client(project=settings.PROJECT_ID)
               bucket = storage_client.bucket(settings.GCS_BUCKET_NAME)
-              
+
               # Create blob path
               ext = format_str.lower()
-              blob_path = f"generated-images/image-edit/{timestamp}_{unique_id}/image_{i}.{ext}"
+              blob_path = (
+                f"generated-images/image-edit/{timestamp}_{unique_id}/image_{i}.{ext}"
+              )
               blob = bucket.blob(blob_path)
-              
+
               # Upload processed image bytes
               blob.upload_from_string(processed_bytes, content_type=mime_type)
-              
+
               # Get public URL or GCS URI
               gcs_uri = f"gs://{settings.GCS_BUCKET_NAME}/{blob_path}"
               gcs_uris.append(gcs_uri)
               logger.info(f"Edited image {i} saved to GCS: {gcs_uri}")
-              
+
               # Create and save thumbnail
               try:
                 thumbnail_bytes = self._create_thumbnail(processed_bytes)
-                thumb_blob_path = f"image-thumbnails/image-edit/{timestamp}_{unique_id}_thumb_{i}.jpeg"
+                thumb_blob_path = (
+                  f"image-thumbnails/image-edit/{timestamp}_{unique_id}_thumb_{i}.jpeg"
+                )
                 thumb_blob = bucket.blob(thumb_blob_path)
-                thumb_blob.upload_from_string(thumbnail_bytes, content_type="image/jpeg")
-                
+                thumb_blob.upload_from_string(
+                  thumbnail_bytes, content_type="image/jpeg"
+                )
+
                 thumbnail_uri = f"gs://{settings.GCS_BUCKET_NAME}/{thumb_blob_path}"
                 thumbnail_uris.append(thumbnail_uri)
                 logger.info(f"Thumbnail {i} saved to GCS: {thumbnail_uri}")
@@ -874,7 +905,9 @@ class ImageService:
       if not image_data_list:
         logger.warning("No images returned from Gemini model in edit_image")
 
-      logger.info(f"Successfully edited {len(image_data_list)} image(s), {len(gcs_uris)} saved to GCS")
+      logger.info(
+        f"Successfully edited {len(image_data_list)} image(s), {len(gcs_uris)} saved to GCS"
+      )
 
       return ImageGenerationResponse(
         generation_type=ImageGenerationType.IMAGE_TO_IMAGE,

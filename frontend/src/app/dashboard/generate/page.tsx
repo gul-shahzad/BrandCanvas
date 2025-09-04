@@ -35,6 +35,7 @@ import type {
   PersonGeneration,
   SafetyFilterLevel,
 } from '@/lib/types';
+import { Category as CategoryEnum } from '@/lib/types';
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -48,27 +49,9 @@ import {Switch} from '@/components/ui/switch';
 import {videoAPI, VideoGenerationRequest} from '@/lib/api/video';
 import {generationAPI} from '@/lib/api/generation';
 import {assetsAPI} from '@/lib/api/assets';
+import { guidelinesAPI } from '@/lib/api/guidelines';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
-
-const placeholderGuidelines: Guideline[] = [
-  {
-    guideline_id: '1',
-    name: 'Primary Brand Guidelines',
-    applicable_categories: ['core', 'marketing'],
-    description:
-      'Core color and logo usage rules. Our main colors are #4285F4 (blue) and #E3F2FD (light blue). Logo should always have 24px padding...', 
-    file_uri: ''
-  },
-  {
-    guideline_id: '2',
-    name: 'Social Media Kit',
-    applicable_categories: ['social', 'linkedin', 'tiktok'],
-    description:
-      'Guidelines for social media platforms. For TikTok videos, use upbeat music and fast cuts. For LinkedIn, maintain a professional tone.',
-    file_uri: ''
-  },
-];
 
 export default function GeneratePage() {
   const [generationType, setGenerationType] = useState<'image' | 'video' >(
@@ -81,13 +64,20 @@ export default function GeneratePage() {
   const [generatedImage, setGeneratedImage] = useState<string | null>(null);
   const [imageGcsUri, setImageGcsUri] = useState<string | null>(null);
   const [imageThumbnailUri, setImageThumbnailUri] = useState<string | null>(null);
+  const [previousImage, setPreviousImage] = useState<{
+    image: string;
+    gcsUri: string | null;
+    thumbnailUri: string | null;
+    prompt: string;
+  } | null>(null);
+  const [selectedImage, setSelectedImage] = useState<'current' | 'previous'>('current');
   const [generatedVideo, setGeneratedVideo] = useState<string | null>(null);
   const [videoGcsUri, setVideoGcsUri] = useState<string | null>(null);
   const [videoThumbnailUri, setVideoThumbnailUri] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isPolling, setIsPolling] = useState(false);
   const [refinementPrompt, setRefinementPrompt] = useState('');
-  const [videoRefinementPrompt, setVideoRefinementPrompt] = useState('');
+  const [allGuidelines, setAllGuidelines] = useState<Guideline[]>([]);
   const [selectedGuidelines, setSelectedGuidelines] = useState<Set<string>>(
     new Set()
   );
@@ -114,6 +104,24 @@ export default function GeneratePage() {
   >(90);
 
   const [includeAudio, setIncludeAudio] = useState(true);
+
+  useEffect(() => {
+    const fetchGuidelines = async () => {
+      try {
+        const guidelines = await guidelinesAPI.listGuidelines();
+        setAllGuidelines(guidelines);
+      } catch (error) {
+        console.error("Failed to fetch guidelines:", error);
+        toast({
+          variant: "destructive",
+          title: "Error",
+          description: "Failed to load brand guidelines.",
+        });
+      }
+    };
+
+    fetchGuidelines();
+  }, []);
 
   const {startPolling, stopPolling} = usePolling(
     async (operationName: string) => {
@@ -187,7 +195,7 @@ export default function GeneratePage() {
     if (selectedGuidelines.size === 0) {
       return prompt;
     }
-    const selected = placeholderGuidelines.filter(g =>
+    const selected = allGuidelines.filter(g =>
       selectedGuidelines.has(g.guideline_id)
     );
     const guidelinesText = selected
@@ -332,8 +340,10 @@ export default function GeneratePage() {
             );
 
             setGeneratedImage(dataUrl);
+            setSelectedImage('current');
           } else {
             setGeneratedImage(imageDataStr);
+            setSelectedImage('current');
           }
         }
       } else {
@@ -381,14 +391,19 @@ export default function GeneratePage() {
   };
 
   const handleRefine = async () => {
-    if (!refinementPrompt || !generatedImage) return;
+    if (!refinementPrompt) return;
+    
+    // Get the image to refine (current or previous based on selection)
+    const imageToRefine = selectedImage === 'current' ? generatedImage : previousImage?.image;
+    if (!imageToRefine) return;
+    
     setIsLoading(true);
     try {
       // Get selected guidelines
       const guidelineIds = Array.from(selectedGuidelines);
       
       const result = await generationAPI.refineImage({
-        imageUri: generatedImage,
+        imageUri: imageToRefine,
         prompt: refinementPrompt,
         aspect_ratio: aspectRatio,
         guideline_ids: guidelineIds.length > 0 ? guidelineIds : undefined,
@@ -426,7 +441,18 @@ export default function GeneratePage() {
           throw new Error('Invalid image format in response');
         }
         
+        // Save current image as previous before setting new refined image
+        if (generatedImage) {
+          setPreviousImage({
+            image: generatedImage,
+            gcsUri: imageGcsUri,
+            thumbnailUri: imageThumbnailUri,
+            prompt: prompt
+          });
+        }
+        
         setGeneratedImage(imageUrl);
+        setSelectedImage('current');
         setRefinementPrompt('');
         
         toast({
@@ -447,54 +473,13 @@ export default function GeneratePage() {
     }
   };
 
-  const handleVideoRefine = async () => {
-    if (!videoRefinementPrompt || !generatedVideo) return;
-    setIsLoading(true);
-    setIsPolling(true);
-    try {
-      const fullPrompt = `${prompt}. ${videoRefinementPrompt}`;
-      const generateParams: VideoGenerationRequest = {
-        prompt: fullPrompt,
-        negativePrompt: negativePrompt || undefined,
-        aspectRatio,
-        durationSeconds: videoDuration,
-        resolution: videoResolution,
-        includeAudio,
-      };
-      if (startFrameFile) {
-        generateParams.startFrame = await convertImageToBase64(startFrameFile);
-      }
-      if (endFrameFile) {
-        generateParams.endFrame = await convertImageToBase64(endFrameFile);
-      }
-
-      // Get auth token for server action
-      const user = auth.currentUser;
-      if (user) {
-        const token = await user.getIdToken();
-        generateParams.authToken = token;
-      }
-
-      const result = await videoAPI.generateVideo(generateParams);
-      if (result.operationId) {
-        startPolling(result.operationId);
-      }
-      setVideoRefinementPrompt('');
-    } catch (error: any) {
-      toast({
-        variant: 'destructive',
-        title: 'Video Refinement Failed',
-        description: error.message,
-      });
-      setIsLoading(false);
-      setIsPolling(false);
-    }
-  };
 
   const handleStartOver = () => {
     setGeneratedImage(null);
     setImageGcsUri(null);
     setImageThumbnailUri(null);
+    setPreviousImage(null);
+    setSelectedImage('current');
     setGeneratedVideo(null);
     setVideoGcsUri(null);
     setVideoThumbnailUri(null);
@@ -635,7 +620,7 @@ export default function GeneratePage() {
                   <DropdownMenuContent className="w-[--radix-dropdown-menu-trigger-width]">
                     <DropdownMenuLabel>Apply Guidelines</DropdownMenuLabel>
                     <DropdownMenuSeparator />
-                    {placeholderGuidelines.map(g => (
+                    {allGuidelines.map(g => (
                       <DropdownMenuCheckboxItem
                         key={g.guideline_id}
                         checked={selectedGuidelines.has(g.guideline_id)}
@@ -1070,8 +1055,8 @@ export default function GeneratePage() {
         </div>
 
         <div className="sticky top-24">
-          <Card className="h-[70vh] flex flex-col">
-            <CardContent className="p-6 flex-1 flex flex-col items-center justify-center bg-muted/20 rounded-t-lg">
+          <Card className="h-[70vh] flex flex-col overflow-hidden">
+            <CardContent className="p-4 flex-1 flex flex-col items-center justify-center bg-muted/20 rounded-t-lg overflow-auto">
               {isLoading && (
                 <div className="flex flex-col items-center gap-4 text-muted-foreground">
                   <Sparkles className="h-16 w-16 animate-pulse text-primary" />
@@ -1083,23 +1068,57 @@ export default function GeneratePage() {
                 </div>
               )}
               {!isLoading && generatedImage && generatedImage !== '' && (
-                <div className="relative w-full h-full">
-                  <Image
-                    src={generatedImage}
-                    alt={prompt}
-                    fill
-                    className="object-contain rounded-md"
-                  />
+                <div className="w-full h-full flex flex-col space-y-4">
+                  {/* Image history selector - only show if we have a previous image */}
+                  {previousImage && (
+                    <div className="flex gap-2 p-2 bg-muted/50 rounded-lg">
+                      <Button
+                        variant={selectedImage === 'previous' ? 'default' : 'outline'}
+                        size="sm"
+                        onClick={() => setSelectedImage('previous')}
+                        className="flex-1"
+                      >
+                        Previous
+                      </Button>
+                      <Button
+                        variant={selectedImage === 'current' ? 'default' : 'outline'}
+                        size="sm"
+                        onClick={() => setSelectedImage('current')}
+                        className="flex-1"
+                      >
+                        Current
+                      </Button>
+                    </div>
+                  )}
+                  
+                  {/* Display selected image */}
+                  <div className="relative flex-1 min-h-[400px] w-full">
+                    <Image
+                      src={selectedImage === 'current' ? generatedImage : (previousImage?.image || generatedImage)}
+                      alt={selectedImage === 'current' ? prompt : (previousImage?.prompt || prompt)}
+                      fill
+                      sizes="(max-width: 768px) 100vw, 50vw"
+                      className="object-contain rounded-md"
+                      priority
+                    />
+                  </div>
+                  
+                  {/* Show which image is selected */}
+                  {previousImage && (
+                    <div className="text-center text-sm text-muted-foreground">
+                      Viewing: {selectedImage === 'current' ? 'Current Generation' : 'Previous Generation'}
+                    </div>
+                  )}
                 </div>
               )}
               {!isLoading && generatedVideo && (
-                <div className="relative w-full h-full">
+                <div className="relative w-full h-full max-h-[50vh] flex items-center justify-center">
                   <video
                     src={generatedVideo}
                     controls
                     autoPlay
                     loop
-                    className="w-full h-full object-contain rounded-md"
+                    className="max-w-full max-h-full object-contain rounded-md"
                     onError={e => {
                       const video = e.currentTarget as HTMLVideoElement;
                       console.error('Video playback error:', {
@@ -1130,7 +1149,7 @@ export default function GeneratePage() {
               )}
             </CardContent>
             {currentResult && !isLoading && (
-              <div className="border-t p-4 space-y-3">
+              <div className="border-t p-4 space-y-3 flex-shrink-0">
                 {showRefine && (
                   <div className="flex gap-2">
                     <Input
@@ -1155,7 +1174,8 @@ export default function GeneratePage() {
                     className="w-full"
                     onClick={() => setIsAddToAssetsModalOpen(true)}
                   >
-                    <Plus className="mr-2 h-4 w-4" /> Add to Assets
+                    <Plus className="mr-2 h-4 w-4" /> 
+                    {previousImage && selectedImage === 'previous' ? 'Add Previous to Assets' : 'Add to Assets'}
                   </Button>
                 </div>
               </div>
@@ -1166,11 +1186,27 @@ export default function GeneratePage() {
       <AddToAssetsModal
         isOpen={isAddToAssetsModalOpen}
         onClose={() => setIsAddToAssetsModalOpen(false)}
-        assetUrl={currentResult}
+        assetUrl={generationType === 'image' && selectedImage === 'previous' && previousImage 
+          ? previousImage.image 
+          : currentResult}
         assetType={generationType}
-        gcsUri={generationType === 'video' ? videoGcsUri : generationType === 'image' ? imageGcsUri : null}
-        thumbnailUri={generationType === 'video' ? videoThumbnailUri : generationType === 'image' ? imageThumbnailUri : null}
-        prompt={prompt}
+        gcsUri={generationType === 'video' 
+          ? videoGcsUri 
+          : (generationType === 'image' 
+            ? (selectedImage === 'previous' && previousImage 
+              ? previousImage.gcsUri 
+              : imageGcsUri) 
+            : null)}
+        thumbnailUri={generationType === 'video' 
+          ? videoThumbnailUri 
+          : (generationType === 'image' 
+            ? (selectedImage === 'previous' && previousImage 
+              ? previousImage.thumbnailUri 
+              : imageThumbnailUri) 
+            : null)}
+        prompt={selectedImage === 'previous' && previousImage 
+          ? previousImage.prompt 
+          : prompt}
         onSuccess={() => {
           setIsAddToAssetsModalOpen(false);
           toast({title: "Success", description: "Asset saved successfully."});
@@ -1227,7 +1263,7 @@ function AddToAssetsModal({
 
     setIsSaving(true);
     try {
-      let gcsPath: string;
+      let gcsPath;
       
       // If we have a GCS URI directly (for videos), use it
       if (gcsUri) {

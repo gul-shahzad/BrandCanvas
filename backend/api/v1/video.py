@@ -8,6 +8,7 @@ from google.cloud import storage
 from pydantic import BaseModel
 
 from backend.core.auth import get_current_user
+from backend.guideline.service import GuidelineService
 from backend.video.config import (
   VideoServiceConfig,
   ModelConfig,
@@ -15,7 +16,6 @@ from backend.video.config import (
   StorageConfig,
 )
 from backend.video.models import (
-  VideoEditRequest,
   VideoGenerationRequest,
   VideoGenerationResponse,
   VideoOperationStatus,
@@ -32,7 +32,9 @@ router = APIRouter(
   tags=["videos"],
 )
 
-# Initialize the video service with proper configuration
+# Initialize services
+guideline_service = GuidelineService()
+
 model_config = ModelConfig(
   veo_model="veo-3.0-generate-001",
   gemini_model="gemini-2.5-pro",
@@ -48,7 +50,7 @@ config = VideoServiceConfig(
   safety_config=SafetyConfig(),
   storage_config=storage_config,
 )
-video_service = VideoService(config)
+video_service = VideoService(config, guideline_service)
 
 
 # Request/Response models for the API
@@ -66,12 +68,7 @@ class GenerateVideoRequest(BaseModel):
   guideline_ids: Optional[list[str]] = None  # Brand guideline IDs
 
 
-class EditVideoRequest(BaseModel):
-  """Request model for video editing."""
-
-  source_video: str  # Base64 encoded video
-  instruction: str
-  guideline_ids: Optional[list[str]] = None  # Brand guideline IDs
+# EditVideoRequest removed - video editing not implemented
 
 
 # API Endpoints
@@ -108,7 +105,6 @@ async def generate_video(
       "SD": VideoResolution.RESOLUTION_SD,
     }
     resolution = resolution_map.get(request.resolution, VideoResolution.RESOLUTION_HD)
-
 
     # Process frame images if provided
     start_frame_data = None
@@ -173,37 +169,7 @@ async def generate_video(
     )
 
 
-@router.post(
-  "/edits",
-  response_model=VideoGenerationResponse,
-  status_code=status.HTTP_201_CREATED,
-)
-async def edit_video(
-  request: EditVideoRequest, current_user: dict = Depends(get_current_user)
-):
-  """
-  Create a new video edit based on instructions.
-  """
-  try:
-    # Convert API request to service request
-    service_request = VideoEditRequest(
-      source_video=request.source_video,
-      instruction=request.instruction,
-      guideline_ids=request.guideline_ids,
-    )
-
-    # Edit video using the service
-    response = await video_service.edit_video(service_request)
-
-    logger.info("Video editing completed")
-    return response
-
-  except Exception as e:
-    logger.error(f"Error editing video: {e}")
-    raise HTTPException(
-      status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-      detail=f"Failed to edit video: {str(e)}",
-    )
+# Video editing endpoint removed - not implemented properly
 
 
 @router.get("/status/{operation_id:path}", response_model=VideoOperationStatus)
@@ -227,7 +193,9 @@ async def check_video_status(
 
 
 @router.get("/{video_path:path}/stream")
-async def get_video_stream(video_path: str, current_user: dict = Depends(get_current_user)):
+async def get_video_stream(
+  video_path: str, current_user: dict = Depends(get_current_user)
+):
   """
   Get a video stream from GCS.
 

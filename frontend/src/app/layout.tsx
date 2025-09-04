@@ -6,6 +6,11 @@ import { AuthProvider } from '@/contexts/AuthContext';
 export const metadata: Metadata = {
   title: 'BrandForge',
   description: 'AI-powered brand asset management',
+  ...(process.env.NODE_ENV === 'production' && {
+    other: {
+      'Content-Security-Policy': 'upgrade-insecure-requests',
+    },
+  }),
 };
 
 export default function RootLayout({
