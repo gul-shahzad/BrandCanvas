@@ -7,8 +7,9 @@ import { Badge } from '@/components/ui/badge';
 import Image from 'next/image';
 import { ArrowRight, Folder, ImageIcon, Sparkles } from 'lucide-react';
 import Link from 'next/link';
-import type { Asset, AssetGroup } from '@/lib/types';
+import type { Asset, AssetGroup, Campaign } from '@/lib/types';
 import { assetsAPI } from '@/lib/api/assets';
+import { campaignsAPI } from '@/lib/api/campaigns';
 
   const transformAssetGroupToAsset = (group: AssetGroup): Asset => {
   return {
@@ -25,35 +26,50 @@ import { assetsAPI } from '@/lib/api/assets';
   };
 };
 
-const placeholderCampaigns = [
-    { id: '1', name: 'Summer 2024', assetCount: 2, status: 'In Progress' },
-    { id: '2', name: 'Q3 Products', assetCount: 1, status: 'Planning' },
-    { id: '3', name: 'Winter 2024', assetCount: 1, status: 'Completed' },
-];
 
 export default function DashboardPage() {
   const [recentAssets, setRecentAssets] = useState<Asset[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [recentCampaigns, setRecentCampaigns] = useState<Campaign[]>([]);
+  const [isLoadingAssets, setIsLoadingAssets] = useState(true);
+  const [isLoadingCampaigns, setIsLoadingCampaigns] = useState(true);
+  const [assetsError, setAssetsError] = useState<string | null>(null);
+  const [campaignsError, setCampaignsError] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchRecentAssets = async () => {
       try {
-        setIsLoading(true);
-        setError(null);
+        setIsLoadingAssets(true);
+        setAssetsError(null);
         const data = await assetsAPI.listAssetGroups();
         // Take the first 4 assets (already sorted by newest first from the API)
         const recentAssets = data.slice(0, 4);
         setRecentAssets(recentAssets.map(transformAssetGroupToAsset));
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'An unknown error occurred');
+        setAssetsError(err instanceof Error ? err.message : 'An unknown error occurred');
         setRecentAssets([]);
       } finally {
-        setIsLoading(false);
+        setIsLoadingAssets(false);
+      }
+    };
+
+    const fetchRecentCampaigns = async () => {
+      try {
+        setIsLoadingCampaigns(true);
+        setCampaignsError(null);
+        const data = await campaignsAPI.listCampaigns();
+        // Take the first 4 campaigns (assuming they come sorted by newest first)
+        const recent = data.slice(0, 4);
+        setRecentCampaigns(recent);
+      } catch (err) {
+        setCampaignsError(err instanceof Error ? err.message : 'An unknown error occurred');
+        setRecentCampaigns([]);
+      } finally {
+        setIsLoadingCampaigns(false);
       }
     };
 
     fetchRecentAssets();
+    fetchRecentCampaigns();
   }, []);
 
   return (
@@ -73,13 +89,13 @@ export default function DashboardPage() {
             </Button>
           </CardHeader>
           <CardContent>
-            {isLoading ? (
+            {isLoadingAssets ? (
               <div className="text-center py-10">
                 <p>Loading recent assets...</p>
               </div>
-            ) : error ? (
+            ) : assetsError ? (
               <div className="text-center py-10 text-red-500">
-                <p>Error: {error}</p>
+                <p>Error: {assetsError}</p>
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-4">
@@ -117,15 +133,31 @@ export default function DashboardPage() {
             </Button>
           </CardHeader>
           <CardContent className="space-y-4">
-            {placeholderCampaigns.map(campaign => (
-                <Link href={`/dashboard/campaigns/${campaign.id}`} key={campaign.id} className="flex items-center justify-between p-2 rounded-md hover:bg-muted">
+            {isLoadingCampaigns ? (
+              <div className="text-center py-10">
+                <p>Loading campaigns...</p>
+              </div>
+            ) : campaignsError ? (
+              <div className="text-center py-10 text-red-500">
+                <p>Error: {campaignsError}</p>
+              </div>
+            ) : recentCampaigns.length === 0 ? (
+              <div className="text-center py-10 text-muted-foreground">
+                <p>No campaigns yet</p>
+              </div>
+            ) : (
+              recentCampaigns.map(campaign => (
+                <Link href={`/dashboard/campaigns/${campaign.campaign_id}`} key={campaign.campaign_id} className="flex items-center justify-between p-2 rounded-md hover:bg-muted">
                     <div>
                         <p className="font-semibold">{campaign.name}</p>
-                        <p className="text-sm text-muted-foreground">{campaign.assetCount} assets</p>
+                        <p className="text-sm text-muted-foreground">{campaign.assets?.length || 0} assets</p>
                     </div>
-                    <Badge variant={campaign.status === 'Completed' ? 'default' : 'secondary'}>{campaign.status}</Badge>
+                    <Badge variant={campaign.campaign_status === 'APPROVED' ? 'default' : 'secondary'}>
+                      {campaign.campaign_status.replace('_', ' ').toLowerCase()}
+                    </Badge>
                 </Link>
-            ))}
+              ))
+            )}
           </CardContent>
         </Card>
       </div>
