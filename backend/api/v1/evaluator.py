@@ -89,80 +89,121 @@ Verdict: a|b|c|d
 """
 
 
-class CampaignEvaluator:
+class Evaluator:
   def __init__(self, project_id: str, location: str, model_name: str):
     self.model_name = model_name
     vertexai.init(project=project_id, location=location)
     self.model = GenerativeModel(self.model_name)
 
+  def evaluate_asset(
+    self,
+    asset_id: str,
+    asset_uri: str,
+    description: str,
+    guidelines: list,
+    additional_guidance: str = "",
+  ) -> AssetEvaluation:
+    """
+    Evaluates a single visual asset against a set of guidelines.
+    """
+    logger.info(f"Processing asset: {asset_id} ({asset_uri})")
+    logger.info(f"Description: {description}")
+    logger.info(f"Number of guidelines: {len(guidelines)}")
+    
+    # Check if description is empty
+    if not description:
+      logger.warning(f"Asset {asset_id} has no description/source_prompt. Using fallback.")
+      description = "Visual asset without description"
+
+    try:
+      asset_part = Part.from_uri(uri=asset_uri, mime_type=get_mime_type(asset_uri))
+    except Exception as e:
+      logger.error(f"Error loading asset from GCS: {e}")
+      raise
+
+
+    # Step 1: Generate rubrics for every criterion across all guidelines
+    rubrics_by_guideline = defaultdict(list)
+    all_rubrics_for_asset = []
+    for guideline in guidelines:
+      logger.info(f"Processing guideline: {guideline.guideline_id} - {guideline.name}")
+      logger.info(f"Number of criteria: {len(guideline.criteria) if guideline.criteria else 0}")
+      
+      if not guideline.criteria:
+        logger.warning(f"Guideline {guideline.guideline_id} has no criteria, skipping")
+        continue
+        
+      for criterion in guideline.criteria:
+        logger.info(f"Generating rubrics for criterion: {criterion.criterion_id}")
+        rubrics = self._generate_rubrics_for_criterion(
+          description, criterion, additional_guidance
+        )
+        logger.info(f"Generated {len(rubrics)} rubrics for criterion {criterion.criterion_id}")
+        
+        # Map rubrics to their parent guideline
+        for rubric in rubrics:
+          rubric_with_ids = CriterionRubric(
+            guideline_id=guideline.guideline_id, **rubric.model_dump()
+          )
+          rubrics_by_guideline[guideline.guideline_id].append(rubric_with_ids)
+          all_rubrics_for_asset.append(rubric_with_ids)
+
+    if not all_rubrics_for_asset:
+      logger.error(f"No rubrics generated for asset {asset_id}. Returning empty evaluation.")
+      return AssetEvaluation(
+        asset_id=asset_id,
+        description=description,
+        guideline_verdicts=[],
+        final_score=0,
+      )
+
+    # Step 2: Get verdicts for all rubrics in a single call
+    verdicts = self._get_verdicts_for_rubrics(asset_part, all_rubrics_for_asset)
+
+    # Step 3: Compute scores per guideline and create GuidelineVerdict objects
+    guideline_verdicts = []
+    guideline_scores = []
+    for guideline_id, rubrics in rubrics_by_guideline.items():
+      mean_score, criterion_verdicts = self._compute_guideline_verdict(
+        rubrics, verdicts
+      )
+      guideline_verdicts.append(
+        GuidelineVerdict(
+          guideline_id=guideline_id,
+          mean_score=mean_score,
+          verdicts=criterion_verdicts,
+        )
+      )
+      guideline_scores.append(mean_score)
+
+    # Step 4: Finalize the evaluation for the asset
+    asset_final_score = np.mean(guideline_scores) if guideline_scores else 0
+    return AssetEvaluation(
+      asset_id=asset_id,
+      description=description,
+      guideline_verdicts=guideline_verdicts,
+      final_score=asset_final_score,
+    )
+
   def evaluate(self, campaign: Campaign) -> CampaignEvaluationResult:
     """
     Evaluates a list of visual assets against a dynamic set of guidelines.
     """
-    logger.info("Starting asset evaluation...")
+    logger.info("Starting campaign evaluation...")
     all_asset_evaluations: list[AssetEvaluation] = []
 
     for asset_group in campaign.assets:
       asset_version = asset_group.active_version
-      asset_id = asset_group.id
-      asset_uri = asset_version.gcs_path
-      logger.info(f"Processing asset: {asset_id} ({asset_uri})")
-
-      asset_part = Part.from_uri(uri=asset_uri, mime_type=get_mime_type(asset_uri))
-
-      # Step 1: Retrieve the source prompt which was used to generate the asset
-      description = asset_version.source_prompt
-
-      # Step 2: Generate rubrics for every criterion across all guidelines
-      rubrics_by_guideline = defaultdict(list)
-      all_rubrics_for_asset = []
-      for guideline in campaign.guidelines:
-        for criterion in guideline.criteria:
-          rubrics = self._generate_rubrics_for_criterion(
-            description, criterion, campaign.additional_guidance
-          )
-          # Map rubrics to their parent guideline
-          for rubric in rubrics:
-            rubric_with_ids = CriterionRubric(
-              guideline_id=guideline.guideline_id, **rubric.model_dump()
-            )
-            rubrics_by_guideline[guideline.guideline_id].append(rubric_with_ids)
-            all_rubrics_for_asset.append(rubric_with_ids)
-
-      if not all_rubrics_for_asset:
-        logger.error(f"No rubrics generated for asset {asset_id}. Skipping.")
-        continue
-
-      # Step 3: Get verdicts for all rubrics in a single call
-      verdicts = self._get_verdicts_for_rubrics(asset_part, all_rubrics_for_asset)
-
-      # Step 4: Compute scores per guideline and create GuidelineVerdict objects
-      guideline_verdicts = []
-      guideline_scores = []
-      for guideline_id, rubrics in rubrics_by_guideline.items():
-        mean_score, criterion_verdicts = self._compute_guideline_verdict(
-          rubrics, verdicts
-        )
-        guideline_verdicts.append(
-          GuidelineVerdict(
-            guideline_id=guideline_id,
-            mean_score=mean_score,
-            verdicts=criterion_verdicts,
-          )
-        )
-        guideline_scores.append(mean_score)
-
-      # Step 5: Finalize the evaluation for the asset
-      asset_final_score = np.mean(guideline_scores) if guideline_scores else 0
-      asset_evaluation = AssetEvaluation(
-        asset_id=asset_id,
-        description=description,
-        guideline_verdicts=guideline_verdicts,
-        final_score=asset_final_score,
+      asset_evaluation = self.evaluate_asset(
+        asset_id=asset_group.id,
+        asset_uri=asset_version.gcs_path,
+        description=asset_version.source_prompt,
+        guidelines=campaign.guidelines,
+        additional_guidance=campaign.additional_guidance,
       )
       all_asset_evaluations.append(asset_evaluation)
 
-    # Final Step: Calculate overall campaign score and return result
+    # Calculate overall campaign score and return result
     campaign_mean_score = (
       np.mean([res.final_score for res in all_asset_evaluations])
       if all_asset_evaluations
@@ -179,6 +220,8 @@ class CampaignEvaluator:
     self, description: str, criterion: Criterion, additional_guidance: str
   ) -> list[CriterionRubric]:
     """Generates question rubrics for a single criterion."""
+    logger.debug(f"Starting rubric generation for criterion {criterion.criterion_id}")
+    
     criterion_str = (
       f"- {criterion.criterion_value} (Severity: {criterion.severity.value})"
     )
@@ -187,11 +230,19 @@ class CampaignEvaluator:
       additional_guidance=additional_guidance or "None",
       prompt=description,
     )
+    
+    logger.debug(f"Calling Vertex AI model for criterion {criterion.criterion_id}")
     try:
-      response = self.model.generate_content(prompt)
+      response = self.model.generate_content(
+        prompt,
+        generation_config={"temperature": 0.4, "max_output_tokens": 2048}
+      )
+      logger.debug(f"Received response from model for criterion {criterion.criterion_id}")
       return self._parse_json_to_rubrics(response.text, criterion.criterion_id)
     except Exception as e:
       logger.error(f"Error in _generate_rubrics_for_criterion: {e}")
+      logger.error(f"Criterion ID: {criterion.criterion_id}")
+      logger.error(f"Description length: {len(description)}")
       return []
 
   def _get_verdicts_for_rubrics(
@@ -205,8 +256,13 @@ class CampaignEvaluator:
       ]
     )
     prompt = RUBRIC_VALIDATOR_PROMPT_TEMPLATE.format(rubrics=rubrics_str)
+    logger.debug(f"Calling Vertex AI model for verdicts with {len(rubrics)} rubrics")
     try:
-      response = self.model.generate_content([asset_part, prompt])
+      response = self.model.generate_content(
+        [asset_part, prompt],
+        generation_config={"temperature": 0.4, "max_output_tokens": 2048}
+      )
+      logger.debug(f"Received verdict response from model")
       logger.debug(f"Raw verdict response from model:\n{response.text}")
       return self._parse_rubric_results(response.text)
     except Exception as e:

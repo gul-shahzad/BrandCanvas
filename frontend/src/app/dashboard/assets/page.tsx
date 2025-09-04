@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import type { Asset, AssetGroup } from '@/lib/types';
+import type { Asset, AssetGroup, Guideline, AssetEvaluation } from '@/lib/types';
 import { assetsAPI } from '@/lib/api/assets';
+import { guidelinesAPI } from '@/lib/api/guidelines';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import {
@@ -16,7 +17,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import Image from 'next/image';
-import { PlusCircle, Trash2, Tag, Folder, Sparkles, UploadCloud, X, Pencil } from 'lucide-react';
+import { PlusCircle, Trash2, Tag, Folder, Sparkles, UploadCloud, X, Pencil, Loader2 } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -65,6 +66,10 @@ export default function AssetsPage() {
   const [filterTag, setFilterTag] = useState('');
   const [filterCategory, setFilterCategory] = useState('all');
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
+  const [guidelines, setGuidelines] = useState<Guideline[]>([]);
+  const [selectedGuidelineId, setSelectedGuidelineId] = useState<string>('');
+  const [isEvaluating, setIsEvaluating] = useState(false);
+  const [evaluationResult, setEvaluationResult] = useState<AssetEvaluation | null>(null);
   const { toast } = useToast();
 
   const fetchAssets = async () => {
@@ -83,7 +88,20 @@ export default function AssetsPage() {
 
   useEffect(() => {
     fetchAssets();
+    fetchGuidelines();
   }, []);
+
+  const fetchGuidelines = async () => {
+    try {
+      const data = await guidelinesAPI.listGuidelines();
+      setGuidelines(data);
+      if (data.length > 0) {
+        setSelectedGuidelineId(data[0].guideline_id);
+      }
+    } catch (err) {
+      console.error('Error fetching guidelines:', err);
+    }
+  };
 
   const handleSelectAsset = (asset: Asset) => {
     setSelectedAsset(asset);
@@ -148,17 +166,60 @@ export default function AssetsPage() {
     return tagMatch && categoryMatch;
   });
 
-  const handleScoreAsset = () => {
-    if (selectedAsset) {
-      const newScore = Math.random();
+  const handleScoreAsset = async () => {
+    if (!selectedAsset || !selectedGuidelineId) {
+      toast({
+        title: "Error",
+        description: "Please select a guideline before running the evaluation.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setIsEvaluating(true);
+    setEvaluationResult(null);
+
+    try {
+      const selectedGuideline = guidelines.find(g => g.guideline_id === selectedGuidelineId);
+      if (!selectedGuideline) {
+        throw new Error('Selected guideline not found');
+      }
+
+      const result = await assetsAPI.evaluateAsset(
+        selectedAsset.id,
+        [selectedGuideline],
+        '' // Additional guidance can be added later if needed
+      );
+
+      setEvaluationResult(result);
+      
+      // Update the selected asset with the evaluation score
+      const newScore = result.final_score;
+      const guidelineVerdict = result.guideline_verdicts.find(v => v.guideline_id === selectedGuidelineId);
+      
       setSelectedAsset({
         ...selectedAsset,
         alignmentScore: {
           score: newScore,
-          justification: `This is a new justification for the score of ${newScore.toFixed(2)}.`,
-          guidelineId: '1',
+          justification: guidelineVerdict ? 
+            `Evaluated against ${selectedGuideline.name}. Mean score: ${(guidelineVerdict.mean_score * 100).toFixed(1)}%` :
+            `Overall score: ${(newScore * 100).toFixed(1)}%`,
+          guidelineId: selectedGuidelineId,
         },
       });
+
+      toast({
+        title: "Evaluation Complete",
+        description: `Asset scored ${(newScore * 100).toFixed(1)}% against the selected guideline.`,
+      });
+    } catch (err) {
+      toast({
+        title: "Evaluation Failed",
+        description: err instanceof Error ? err.message : 'An error occurred during evaluation',
+        variant: "destructive",
+      });
+    } finally {
+      setIsEvaluating(false);
     }
   };
 
@@ -324,19 +385,53 @@ export default function AssetsPage() {
                   <div>
                     <h4 className="font-semibold mb-2">Alignment Score</h4>
                     <div className="space-y-4">
-                      <Select>
+                      <Select value={selectedGuidelineId} onValueChange={setSelectedGuidelineId}>
                         <SelectTrigger>
                           <SelectValue placeholder="Select Guideline..." />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="1">Primary Brand Guidelines</SelectItem>
-                          <SelectItem value="2">Social Media Kit</SelectItem>
+                          {guidelines.length === 0 ? (
+                            <SelectItem value="none" disabled>No guidelines available</SelectItem>
+                          ) : (
+                            guidelines.map(guideline => (
+                              <SelectItem key={guideline.guideline_id} value={guideline.guideline_id}>
+                                {guideline.name}
+                              </SelectItem>
+                            ))
+                          )}
                         </SelectContent>
                       </Select>
-                      <Button onClick={handleScoreAsset} className="w-full">
-                        <Sparkles className="mr-2 h-4 w-4" /> Run Alignment Check
+                      <Button 
+                        onClick={handleScoreAsset} 
+                        className="w-full" 
+                        disabled={isEvaluating || guidelines.length === 0}
+                      >
+                        {isEvaluating ? (
+                          <>
+                            <Loader2 className="mr-2 h-4 w-4 animate-spin" /> 
+                            Evaluating...
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="mr-2 h-4 w-4" /> 
+                            Run Alignment Check
+                          </>
+                        )}
                       </Button>
-                      {selectedAsset.alignmentScore && (
+                      {isEvaluating && (
+                        <Card className="border-blue-200 bg-blue-50/50">
+                          <CardContent className="p-4">
+                            <div className="flex items-center space-x-3">
+                              <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
+                              <div>
+                                <p className="text-sm font-medium text-blue-900">Evaluating asset...</p>
+                                <p className="text-xs text-blue-700">This may take a moment</p>
+                              </div>
+                            </div>
+                          </CardContent>
+                        </Card>
+                      )}
+                      {selectedAsset.alignmentScore && !isEvaluating && (
                         <Card>
                           <CardContent className="p-4 space-y-3">
                             <div className="flex items-center justify-between">
