@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import type { Asset, AssetGroup, Guideline, AssetEvaluation } from '@/lib/types';
 import { assetsAPI } from '@/lib/api/assets';
 import { guidelinesAPI } from '@/lib/api/guidelines';
-import { Card, CardContent } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import {
   Select,
@@ -17,7 +17,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import Image from 'next/image';
-import { PlusCircle, Trash2, Tag, Folder, Sparkles, UploadCloud, X, Pencil, Loader2, Play } from 'lucide-react';
+import { PlusCircle, Trash2, Tag, Folder, Sparkles, UploadCloud, X, Pencil, Loader2, Play, CheckCircle2, XCircle } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -38,12 +38,13 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Separator } from '@/components/ui/separator';
 import { Progress } from '@/components/ui/progress';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { useToast } from '@/hooks/use-toast';
 
 // Helper function to transform backend data into frontend format
 const transformAssetGroupToAsset = (group: AssetGroup): Asset => {
   const evaluation = group.evaluation_score as AssetEvaluation | undefined;
-
+  console.log(evaluation);
   return {
     id: group.id,
     versionId: group.active_version.id,
@@ -61,7 +62,8 @@ const transformAssetGroupToAsset = (group: AssetGroup): Asset => {
           guidelineId: evaluation.guideline_verdicts?.[0]?.guideline_id ?? '',
         }
       : undefined,
-  };
+    evaluation,
+  } as Asset;
 };
 
 export default function AssetsPage() {
@@ -114,6 +116,7 @@ export default function AssetsPage() {
   const handleSelectAsset = (asset: Asset) => {
     setSelectedAsset(asset);
     setEditingAsset({ ...asset });
+    setEvaluationResult((asset as any).evaluation ?? null);
   };
 
   const handleSaveChanges = async () => {
@@ -379,6 +382,7 @@ export default function AssetsPage() {
             if (!open) {
               setSelectedAsset(null);
               setEditingAsset(null);
+              setEvaluationResult(null);
             }
           }}>
             <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
@@ -494,6 +498,52 @@ export default function AssetsPage() {
                     </div>
                   </div>
                 </div>
+                {evaluationResult && evaluationResult.guideline_verdicts && evaluationResult.guideline_verdicts.length > 0 && (
+                  <div className="md:col-span-3">
+                    <Card>
+                      <CardHeader>
+                        <CardTitle>Detailed Evaluation Results</CardTitle>
+                      </CardHeader>
+                      <CardContent>
+                        <Accordion type="single" collapsible className="w-full">
+                          {evaluationResult.guideline_verdicts.map((guidelineVerdict, index) => {
+                            const guideline = guidelines.find(g => g.guideline_id === guidelineVerdict.guideline_id);
+                            return (
+                              <AccordionItem value={`item-${index}`} key={guidelineVerdict.guideline_id}>
+                                <AccordionTrigger>
+                                  <div className="flex justify-between items-center w-full pr-4">
+                                    <span className="font-semibold text-left">{guideline ? guideline.name : 'Unknown Guideline'}</span>
+                                    <div className="flex items-center gap-2">
+                                      <span className="text-sm text-muted-foreground">Mean Score:</span>
+                                      <Badge variant={guidelineVerdict.mean_score > 0.8 ? 'default' : 'destructive'}>
+                                        {Math.round(guidelineVerdict.mean_score * 100)}%
+                                      </Badge>
+                                    </div>
+                                  </div>
+                                </AccordionTrigger>
+                                <AccordionContent>
+                                  <ul className="space-y-3 pt-2">
+                                    {guidelineVerdict.verdicts.map((verdict, vIndex) => (
+                                      <li key={vIndex} className="flex items-start p-4 border rounded-lg bg-muted/50">
+                                        <div className="space-y-2 flex-1">
+                                          <p className="font-semibold leading-snug">{verdict.question}</p>
+                                          <div className="text-sm text-muted-foreground space-y-1">
+                                            <p><strong>Verdit:</strong> {verdict.verdict}</p>
+                                            <p><strong>Justification:</strong> {verdict.justification}</p>
+                                          </div>
+                                        </div>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </AccordionContent>
+                              </AccordionItem>
+                            );
+                          })}
+                        </Accordion>
+                      </CardContent>
+                    </Card>
+                  </div>
+                )}
               </div>
               <DialogFooter className="!justify-between">
                 <div>
