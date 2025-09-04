@@ -714,7 +714,7 @@ export default function GeneratePage() {
                   )}
                 </div>
               )}
-
+            {generationType === 'image' && inputImages.length === 0 && (
               <Accordion type="single" collapsible className="w-full">
                 <AccordionItem value="advanced">
                   <AccordionTrigger>Advanced Settings</AccordionTrigger>
@@ -733,28 +733,25 @@ export default function GeneratePage() {
                       />
                     </div>
 
-                    {generationType === 'image' && (
                       <>
                         <div className="grid grid-cols-2 gap-4">
-                          {inputImages.length === 0 && (
-                            <div className="space-y-2">
-                              <Label htmlFor="num-images">
-                                Number of Images
-                              </Label>
-                              <Input
-                                id="num-images"
-                                type="number"
-                                value={numberOfImages}
-                                onChange={e =>
-                                  setNumberOfImages(
-                                    Math.max(1, parseInt(e.target.value))
-                                  )
-                                }
-                                min={1}
-                                max={4}
-                              />
-                            </div>
-                          )}
+                          <div className="space-y-2">
+                            <Label htmlFor="num-images">
+                              Number of Images
+                            </Label>
+                            <Input
+                              id="num-images"
+                              type="number"
+                              value={numberOfImages}
+                              onChange={e =>
+                                setNumberOfImages(
+                                  Math.max(1, parseInt(e.target.value))
+                                )
+                              }
+                              min={1}
+                              max={4}
+                            />
+                          </div>
                         </div>
 
                         <div className="space-y-2">
@@ -769,11 +766,6 @@ export default function GeneratePage() {
                             step={0.5}
                           />
                         </div>
-                      </>
-                    )}
-
-                    {generationType === 'image' && inputImages.length === 0 && (
-                      <>
                         <div className="grid grid-cols-2 gap-4">
                           <div className="space-y-2">
                             <Label>Person Generation</Label>
@@ -851,8 +843,20 @@ export default function GeneratePage() {
                             />
                           </div>
                         </div>
+                        <div className="flex items-center justify-between rounded-lg border p-3">
+                          <div className="space-y-0.5">
+                            <Label>Enhance Prompt</Label>
+                            <p className="text-sm text-muted-foreground">
+                              Let the AI improve your prompt for better
+                              results.
+                            </p>
+                          </div>
+                          <Switch
+                            checked={enhancePrompt}
+                            onCheckedChange={setEnhancePrompt}
+                          />
+                        </div>
                       </>
-                    )}
 
                     {generationType === 'video' && (
                       <>
@@ -870,27 +874,10 @@ export default function GeneratePage() {
                         </div>
                       </>
                     )}
-
-                    {generationType === 'image' && (
-                      <>
-                        <div className="flex items-center justify-between rounded-lg border p-3">
-                          <div className="space-y-0.5">
-                            <Label>Enhance Prompt</Label>
-                            <p className="text-sm text-muted-foreground">
-                              Let the AI improve your prompt for better
-                              results.
-                            </p>
-                          </div>
-                          <Switch
-                            checked={enhancePrompt}
-                            onCheckedChange={setEnhancePrompt}
-                          />
-                        </div>
-                      </>
-                    )}
                   </AccordionContent>
                 </AccordionItem>
               </Accordion>
+              )}
               <Button
                 size="lg"
                 className="w-full"
