@@ -159,17 +159,24 @@ async def evaluate_asset(
   """
   # Get the asset group
   asset_group = await storage.get_asset_group(asset_group_id)
-  asset_version = asset_group.active_version
 
-  evaluation = get_campaign_evaluator().evaluate_asset(
-    asset_id=asset_group_id,
-    asset_uri=asset_version.gcs_path,
-    description=asset_version.source_prompt,
-    guidelines=request.guidelines,
-    additional_guidance=request.additional_guidance,
-  )
+  if asset_group:
+    asset_version = asset_group.active_version
 
-  return evaluation
+    evaluation = get_campaign_evaluator().evaluate_asset(
+      asset_id=asset_group_id,
+      asset_uri=asset_version.gcs_path,
+      description=asset_version.source_prompt,
+      guidelines=request.guidelines,
+      additional_guidance=request.additional_guidance,
+    )
+
+    asset_group.evaluation_score = evaluation
+    await storage.save_asset_group(asset_group)
+
+    return evaluation
+  else:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
 
 
 @lru_cache
