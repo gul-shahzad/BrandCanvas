@@ -5,6 +5,16 @@
 import { ImageGenerationRequest, ImageGenerationResponse } from '../types';
 import { AuthenticatedAPIClient } from './client';
 
+export interface RefineImageRequest {
+  imageUri: string;
+  prompt: string;
+  aspect_ratio?: string;
+}
+
+export interface RefineImageResponse {
+  refinedImageUri: string;
+}
+
 export class GenerationAPIClient extends AuthenticatedAPIClient {
   constructor(baseUrl?: string) {
     super(baseUrl);
@@ -14,7 +24,9 @@ export class GenerationAPIClient extends AuthenticatedAPIClient {
   /**
    * Generate image(s)
    */
-  async generateImage(request: ImageGenerationRequest): Promise<ImageGenerationResponse> {
+  async generateImage(
+    request: ImageGenerationRequest
+  ): Promise<ImageGenerationResponse> {
     // Create the request body for the backend
     const requestBody: any = {
       prompt: request.prompt,
@@ -34,12 +46,12 @@ export class GenerationAPIClient extends AuthenticatedAPIClient {
       output_format: request.output_format,
       guideline_ids: request.guideline_ids,
     };
-    
+
     // Process images to base64 if they are File objects
     if (request.images && request.images.length > 0) {
       const base64Images: string[] = [];
       const mimeTypes: string[] = [];
-      
+
       for (const image of request.images) {
         if (image instanceof File) {
           // Convert File to base64
@@ -62,19 +74,22 @@ export class GenerationAPIClient extends AuthenticatedAPIClient {
           mimeTypes.push('image/jpeg'); // Default if not specified
         }
       }
-      
+
       requestBody.images = base64Images;
       requestBody.image_mime_types = mimeTypes;
     }
-    
+
     // Log the request for debugging
     console.log('Image generation request:', requestBody);
-    
+
     // Send as JSON
-    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/images`, {
-      method: 'POST',
-      body: JSON.stringify(requestBody),
-    });
+    const response = await this.authenticatedFetch(
+      `${this.baseUrl}/api/v1/images`,
+      {
+        method: 'POST',
+        body: JSON.stringify(requestBody),
+      }
+    );
 
     if (!response.ok) {
       const error = await response.json();
@@ -83,6 +98,45 @@ export class GenerationAPIClient extends AuthenticatedAPIClient {
     }
 
     return response.json();
+  }
+
+  /**
+   * Refine image
+   */
+  async refineImage(
+    request: RefineImageRequest
+  ): Promise<RefineImageResponse> {
+    const requestBody = {
+      prompt: request.prompt,
+      images: [request.imageUri],
+      number_of_images: 1,
+      aspect_ratio: request.aspect_ratio || '1:1',
+    };
+
+    const response = await this.authenticatedFetch(
+      `${this.baseUrl}/api/v1/images`,
+      {
+        method: 'POST',
+        body: JSON.stringify(requestBody),
+      }
+    );
+
+    if (!response.ok) {
+      const error = await response.json();
+      console.error('Image refinement error:', error);
+      throw new Error(error.detail || 'Failed to refine image');
+    }
+
+    const responseData = (await response.json()) as ImageGenerationResponse;
+
+    if (!responseData.images || responseData.images.length === 0) {
+      throw new Error('No image returned from refinement process.');
+    }
+
+    const refinedImage = responseData.images[0] as any;
+    const refinedImageUri = `data:${refinedImage.mime_type};base64,${refinedImage.image_bytes}`;
+
+    return { refinedImageUri };
   }
 }
 

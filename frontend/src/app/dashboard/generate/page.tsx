@@ -26,7 +26,6 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import {
-  refineGeneratedImage,
   checkVideoGenerationStatus,
   generateVideoFromTextPrompt,
 } from '@/ai/actions';
@@ -315,7 +314,7 @@ export default function GeneratePage() {
     if (!refinementPrompt || !generatedImage) return;
     setIsLoading(true);
     try {
-      const result = await refineGeneratedImage({imageUri: generatedImage, prompt: refinementPrompt});
+      const result = await generationAPI.refineImage({imageUri: generatedImage, prompt: refinementPrompt});
       setGeneratedImage(result.refinedImageUri);
       setRefinementPrompt('');
     } catch (error: any) {
