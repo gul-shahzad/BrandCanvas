@@ -19,7 +19,6 @@ from backend.video.config import VideoServiceConfig
 from backend.video.models import (
   AspectRatio,
   CloudStorageConfig,
-  VideoEditRequest,
   VideoGenerationRequest,
   VideoGenerationResponse,
   VideoGenerationType,
@@ -29,7 +28,6 @@ from backend.video.models import (
 from backend.video.prompts import (
   VideoGenerationPrompts,
   BrandAlignmentPrompts,
-  build_edit_prompt,
 )
 
 logger = logging.getLogger(__name__)
@@ -793,67 +791,7 @@ class VideoService:
       logger.warning("Falling back to text-to-video generation without frame images")
       return self._generate_text_to_video(parts, request)
 
-  async def edit_video(self, request: VideoEditRequest) -> VideoGenerationResponse:
-    """Edits a video based on instructions."""
-
-    logger.info(f"Received video edit request with instruction: {request.instruction}")
-
-    # Decode the source video
-    source_video_bytes = b64decode(request.source_video)
-
-    # Enhance instruction with brand guidelines if provided
-    instruction = request.instruction
-    if request.guideline_ids:
-      instruction = await self._build_brand_aligned_prompt(
-        instruction, request.guideline_ids
-      )
-
-    # Build the prompt for the AI model
-    edit_prompt = build_edit_prompt(
-      instruction, is_brand_alignment=bool(request.guideline_ids)
-    )
-
-    # Simulate a call to a Gemini model for editing instructions/plan
-    # In a real scenario, this would interact with a video editing API or
-    # generate detailed instructions for a human editor or another AI model.
-    try:
-      # Use the genai client for Gemini model
-      response = self.genai_client.models.generate_content(
-        model=self.model_config.gemini_model,
-        contents=[
-          types.Part.from_text(text=edit_prompt),
-          types.Part.from_bytes(
-            data=source_video_bytes, mime_type=request.source_mime_type
-          ),
-        ],
-        generation_config=types.GenerationConfig(
-          temperature=self.model_config.gemini_temperature,
-          top_p=self.model_config.gemini_top_p,
-          max_output_tokens=self.model_config.gemini_max_output_tokens,
-        ),
-        safety_settings=self._get_safety_settings(),
-      )
-      # Assuming the model provides some text response for the "edit plan"
-      edit_plan = response.text
-      logger.info(f"Generated edit plan: {edit_plan}")
-    except Exception as e:
-      logger.error(f"Error generating edit plan with Gemini: {e}")
-      edit_plan = "Could not generate a detailed edit plan due to an error."
-
-    # For now, we'll return the original video as the "edited" video,
-    # and indicate that the editing instructions were processed.
-    # A real implementation would involve actual video processing.
-    return VideoGenerationResponse(
-      generation_type=VideoGenerationType.VIDEO_TO_VIDEO,
-      videos=[b64encode(source_video_bytes).decode()],  # Return original video for now
-      video_formats=["mp4"],  # Veo generates MP4 format
-      metadata={
-        "instruction": request.instruction,
-        "edit_plan_generated": edit_plan,
-        "guideline_ids": request.guideline_ids,
-        "message": "Video editing instructions processed.",
-      },
-    )
+  # Video editing method removed - not properly implemented
 
   def save_to_cloud_storage(
     self,

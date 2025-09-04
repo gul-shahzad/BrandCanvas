@@ -70,7 +70,6 @@ export default function GeneratePage() {
   const [isLoading, setIsLoading] = useState(false);
   const [isPolling, setIsPolling] = useState(false);
   const [refinementPrompt, setRefinementPrompt] = useState('');
-  const [videoRefinementPrompt, setVideoRefinementPrompt] = useState('');
   const [allGuidelines, setAllGuidelines] = useState<Guideline[]>([]);
   const [selectedGuidelines, setSelectedGuidelines] = useState<Set<string>>(
     new Set()
@@ -449,49 +448,6 @@ export default function GeneratePage() {
     }
   };
 
-  const handleVideoRefine = async () => {
-    if (!videoRefinementPrompt || !generatedVideo) return;
-    setIsLoading(true);
-    setIsPolling(true);
-    try {
-      const fullPrompt = `${prompt}. ${videoRefinementPrompt}`;
-      const generateParams: VideoGenerationRequest = {
-        prompt: fullPrompt,
-        negativePrompt: negativePrompt || undefined,
-        aspectRatio,
-        durationSeconds: videoDuration,
-        resolution: videoResolution,
-        includeAudio,
-      };
-      if (startFrameFile) {
-        generateParams.startFrame = await convertImageToBase64(startFrameFile);
-      }
-      if (endFrameFile) {
-        generateParams.endFrame = await convertImageToBase64(endFrameFile);
-      }
-
-      // Get auth token for server action
-      const user = auth.currentUser;
-      if (user) {
-        const token = await user.getIdToken();
-        generateParams.authToken = token;
-      }
-
-      const result = await videoAPI.generateVideo(generateParams);
-      if (result.operationId) {
-        startPolling(result.operationId);
-      }
-      setVideoRefinementPrompt('');
-    } catch (error: any) {
-      toast({
-        variant: 'destructive',
-        title: 'Video Refinement Failed',
-        description: error.message,
-      });
-      setIsLoading(false);
-      setIsPolling(false);
-    }
-  };
 
   const handleStartOver = () => {
     setGeneratedImage(null);
@@ -570,7 +526,7 @@ export default function GeneratePage() {
 
   const currentResult =
     generationType === 'image' ? generatedImage : generatedVideo;
-  const showRefine = currentResult && (generationType === 'image' || generationType === 'video');
+  const showRefine = generationType === 'image' && currentResult;
 
   // @ts-ignore
   // @ts-ignore
@@ -1136,18 +1092,11 @@ export default function GeneratePage() {
                 {showRefine && (
                   <div className="flex gap-2">
                     <Input
-                      placeholder={generationType === 'video' 
-                        ? "Refine video... (e.g., 'make it more dynamic')"
-                        : "Refine with another prompt... (e.g., 'make it more vibrant')"}
-                      value={generationType === 'video' ? videoRefinementPrompt : refinementPrompt}
-                      onChange={e => generationType === 'video' 
-                        ? setVideoRefinementPrompt(e.target.value)
-                        : setRefinementPrompt(e.target.value)}
+                      placeholder="Refine with another prompt... (e.g., 'make it more vibrant')"
+                      value={refinementPrompt}
+                      onChange={e => setRefinementPrompt(e.target.value)}
                     />
-                    <Button 
-                      onClick={generationType === 'video' ? handleVideoRefine : handleRefine} 
-                      disabled={generationType === 'video' ? !videoRefinementPrompt : !refinementPrompt}
-                    >
+                    <Button onClick={handleRefine} disabled={!refinementPrompt}>
                       <Wand2 className="h-4 w-4" />
                     </Button>
                   </div>

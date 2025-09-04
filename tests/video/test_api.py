@@ -71,24 +71,8 @@ def create_mock_video_service():
       operation_id=operation_id, done=False, metadata={"status": "processing"}
     )
 
-  # Mock the edit_video method
-  async def mock_edit_video(request, *args, **kwargs):
-    return VideoGenerationResponse(
-      generation_type=VideoGenerationType.VIDEO_TO_VIDEO,
-      videos=["base64_edited_video"],
-      video_formats=["mp4"],
-      metadata={
-        "instruction": request.instruction
-        if hasattr(request, "instruction")
-        else "edit instruction",
-        "edit_plan_generated": "Edit plan generated",
-        "message": "Video editing instructions processed.",
-      },
-    )
-
   mock_service.generate = mock_generate
   mock_service.check_video_operation_status = mock_check_status
-  mock_service.edit_video = mock_edit_video
 
   return mock_service
 
@@ -274,26 +258,6 @@ class TestVideoGenerationEndpoints:
       assert data["done"] is True
       assert data["error"] == "Generation failed due to safety filters"
       assert data["metadata"]["status"] == "failed"
-
-  def test_edit_video(self, test_client, sample_image_base64):
-    """Test video editing endpoint."""
-
-    # Make request
-    response = test_client.post(
-      "/api/v1/videos/edits",
-      json={
-        "source_video": sample_image_base64,
-        "source_mime_type": "video/mp4",
-        "instruction": "Add slow motion effect",
-        "output_format": "video/mp4",  # Use actual enum value
-      },
-    )
-
-    # Verify response - edit endpoint returns 201 Created
-    assert response.status_code == status.HTTP_201_CREATED
-    data = response.json()
-    assert data["generation_type"] == "video_to_video"
-    assert data["metadata"]["instruction"] == "Add slow motion effect"
 
   def test_stream_video_from_gcs(self, test_client):
     """Test video streaming from GCS."""
