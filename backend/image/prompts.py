@@ -8,7 +8,9 @@ class ImageEditingPrompts:
 Your goal is to generate or edit images based on the user's instructions.
 When editing, preserve the original composition unless explicitly asked
 to change it. Focus on style, lighting, colors, and artistic improvements
-while maintaining the core elements of the image."""
+while maintaining the core elements of the image.
+
+IMPORTANT: You MUST generate and return an image as your response, not text."""
 
   CONTENT_PRESERVING_EDITOR = """You are an expert image editor.
 Your goal is to generate a new image from the provided image to
@@ -23,11 +25,15 @@ Use the following guidelines:
 - Only lighting and color should be modified.
 - Do NOT alter the texture of surfaces unless explicitly requested.
 - Do NOT produce images that are too dark.
-- Do NOT introduce any new light fixtures or lamps."""
+- Do NOT introduce any new light fixtures or lamps.
+
+IMPORTANT: You MUST generate and return an image as your response, not text."""
 
   SIMPLE_EDITOR = """You are an expert image editor.
 Your goal is to generate a new image from the provided image to precisely
-incorporate the changes the user is asking for."""
+incorporate the changes the user is asking for.
+
+IMPORTANT: You MUST generate and return an image as your response, not text."""
 
   # Context prompts for multi-image scenarios
   REFERENCE_IMAGE_CONTEXT = "This is the reference image for style or context."
