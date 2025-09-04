@@ -22,7 +22,8 @@ import {
   Edit,
   Play,
   Send,
-  Trash2
+  Trash2,
+  X
 } from 'lucide-react';
 import Link from 'next/link';
 import { useToast } from '@/hooks/use-toast';
@@ -79,6 +80,8 @@ export default function CampaignDetailPage() {
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isUnpublishing, setIsUnpublishing] = useState(false);
+  const [removingAssetId, setRemovingAssetId] = useState<string | null>(null);
+  const [removingGuidelineId, setRemovingGuidelineId] = useState<string | null>(null);
 
   useEffect(() => {
     if (campaignId) {
@@ -252,6 +255,58 @@ export default function CampaignDetailPage() {
       });
     } finally {
       setIsUnpublishing(false);
+    }
+  };
+
+  const handleRemoveAsset = async (assetId: string) => {
+    if (!campaign) return;
+    
+    setRemovingAssetId(assetId);
+    try {
+      const updatedAssets = campaign.assets?.filter(a => a.id !== assetId) || [];
+      const updated = await campaignsAPI.updateCampaign(campaign.campaign_id, {
+        assets: updatedAssets
+      });
+      setCampaign(updated);
+      toast({ 
+        title: 'Success', 
+        description: 'Asset removed from campaign' 
+      });
+    } catch (error) {
+      console.error('Failed to remove asset:', error);
+      toast({ 
+        variant: 'destructive', 
+        title: 'Error', 
+        description: 'Failed to remove asset' 
+      });
+    } finally {
+      setRemovingAssetId(null);
+    }
+  };
+
+  const handleRemoveGuideline = async (guidelineId: string) => {
+    if (!campaign) return;
+    
+    setRemovingGuidelineId(guidelineId);
+    try {
+      const updatedGuidelines = campaign.guidelines?.filter(g => g.guideline_id !== guidelineId) || [];
+      const updated = await campaignsAPI.updateCampaign(campaign.campaign_id, {
+        guidelines: updatedGuidelines
+      });
+      setCampaign(updated);
+      toast({ 
+        title: 'Success', 
+        description: 'Guideline removed from campaign' 
+      });
+    } catch (error) {
+      console.error('Failed to remove guideline:', error);
+      toast({ 
+        variant: 'destructive', 
+        title: 'Error', 
+        description: 'Failed to remove guideline' 
+      });
+    } finally {
+      setRemovingGuidelineId(null);
     }
   };
 
@@ -474,7 +529,23 @@ export default function CampaignDetailPage() {
                 assetGroup.active_version?.gcs_path?.endsWith('.avi');
               
               return (
-                <Card key={assetGroup.id} className="overflow-hidden cursor-pointer hover:shadow-lg transition-shadow group">
+                <Card key={assetGroup.id} className="overflow-hidden hover:shadow-lg transition-shadow group relative">
+                  {campaign.campaign_status === CampaignStatus.DRAFT && (
+                    <Button
+                      className="absolute top-2 right-2 z-10 h-6 w-6 p-0 bg-red-500 hover:bg-red-600"
+                      variant="destructive"
+                      size="icon"
+                      onClick={() => handleRemoveAsset(assetGroup.id)}
+                      disabled={removingAssetId === assetGroup.id}
+                      title="Remove from campaign"
+                    >
+                      {removingAssetId === assetGroup.id ? (
+                        <div className="animate-spin h-3 w-3 border-2 border-white border-t-transparent rounded-full" />
+                      ) : (
+                        <X className="h-3 w-3" />
+                      )}
+                    </Button>
+                  )}
                   <div className="relative aspect-video bg-muted">
                     {hasValidThumbnail ? (
                       isVideo ? (
@@ -550,8 +621,24 @@ export default function CampaignDetailPage() {
         {campaign.guidelines && campaign.guidelines.length > 0 ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
             {campaign.guidelines.map((guideline) => (
-              <Card key={guideline.guideline_id} className="hover:shadow-lg transition-shadow">
-                <CardHeader>
+              <Card key={guideline.guideline_id} className="hover:shadow-lg transition-shadow relative">
+                {campaign.campaign_status === CampaignStatus.DRAFT && (
+                  <Button
+                    className="absolute top-2 right-2 z-10 h-6 w-6 p-0 bg-red-500 hover:bg-red-600"
+                    variant="destructive"
+                    size="icon"
+                    onClick={() => handleRemoveGuideline(guideline.guideline_id)}
+                    disabled={removingGuidelineId === guideline.guideline_id}
+                    title="Remove from campaign"
+                  >
+                    {removingGuidelineId === guideline.guideline_id ? (
+                      <div className="animate-spin h-3 w-3 border-2 border-white border-t-transparent rounded-full" />
+                    ) : (
+                      <X className="h-3 w-3" />
+                    )}
+                  </Button>
+                )}
+                <CardHeader className="pr-10">
                   <CardTitle className="flex items-center gap-2">
                     <ShieldCheck className="h-5 w-5 text-primary" />
                     {guideline.name}
