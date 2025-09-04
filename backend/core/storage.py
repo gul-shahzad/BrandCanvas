@@ -5,6 +5,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from google.auth import default, impersonated_credentials
+from google.auth.transport import requests
 from google.cloud import firestore, storage
 from pydantic import ValidationError
 
@@ -22,8 +23,12 @@ impersonated_creds = impersonated_credentials.Credentials(
   source_credentials=source_credentials,
   target_principal=settings.GCS_SIGNER_SERVICE_ACCOUNT_EMAIL,
   target_scopes=["https://www.googleapis.com/auth/cloud-platform"],
-  # The signer is automatically created from source_credentials
 )
+
+# Perform a refresh to get the access token (otherwise it's None)
+impersonated_creds.refresh(requests.Request())
+
+
 storage_client = storage.Client(
   project=settings.PROJECT_ID, credentials=impersonated_creds
 )
@@ -62,6 +67,8 @@ def _get_signed_url(blob_path: str) -> str:
       version="v4",
       expiration=expiration_time,
       method="GET",
+      service_account_email=settings.GCS_SIGNER_SERVICE_ACCOUNT_EMAIL,
+      access_token=impersonated_creds.token,
     )
 
     # Cache the URL

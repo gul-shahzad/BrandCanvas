@@ -9,7 +9,7 @@ NC='\033[0m' # No Color
 
 # Default values
 PROJECT_ID="brand-aligner-2"
-REGION="us-central1"
+REGION="europe-west1"
 ENVIRONMENT="production"
 SERVICE_NAME="brand-aligner-backend"
 BUILD_SERVICE_ACCOUNT="projects/${PROJECT_ID}/serviceAccounts/brand-aligner-build-sa@${PROJECT_ID}.iam.gserviceaccount.com"
