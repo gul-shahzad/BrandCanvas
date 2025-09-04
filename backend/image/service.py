@@ -486,7 +486,7 @@ class ImageService:
             # Create and save thumbnail
             try:
               thumbnail_bytes = self._create_thumbnail(image_bytes)
-              thumb_blob_path = f"generated-images/text-to-image/{timestamp}_{unique_id}/thumb_{i}.jpeg"
+              thumb_blob_path = f"image-thumbnails/text-to-image/{timestamp}_{unique_id}_thumb_{i}.jpeg"
               thumb_blob = bucket.blob(thumb_blob_path)
               thumb_blob.upload_from_string(thumbnail_bytes, content_type="image/jpeg")
               
@@ -623,7 +623,7 @@ class ImageService:
               # Create and save thumbnail
               try:
                 thumbnail_bytes = self._create_thumbnail(image_bytes)
-                thumb_blob_path = f"generated-images/image-to-image/{timestamp}_{unique_id}/thumb_{i}.jpeg"
+                thumb_blob_path = f"image-thumbnails/image-to-image/{timestamp}_{unique_id}_thumb_{i}.jpeg"
                 thumb_blob = bucket.blob(thumb_blob_path)
                 thumb_blob.upload_from_string(thumbnail_bytes, content_type="image/jpeg")
                 
@@ -858,7 +858,7 @@ class ImageService:
               # Create and save thumbnail
               try:
                 thumbnail_bytes = self._create_thumbnail(processed_bytes)
-                thumb_blob_path = f"generated-images/image-edit/{timestamp}_{unique_id}/thumb_{i}.jpeg"
+                thumb_blob_path = f"image-thumbnails/image-edit/{timestamp}_{unique_id}_thumb_{i}.jpeg"
                 thumb_blob = bucket.blob(thumb_blob_path)
                 thumb_blob.upload_from_string(thumbnail_bytes, content_type="image/jpeg")
                 
