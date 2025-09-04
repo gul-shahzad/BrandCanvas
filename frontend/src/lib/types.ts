@@ -218,6 +218,7 @@ export interface ImageGenerationResponse {
   generation_type: ImageGenerationType;
   images: Image[];
   gcs_uris?: string[] | null;
+  thumbnail_uris?: string[] | null;
   metadata?: { [key: string]: any };
 }
 

@@ -240,6 +240,9 @@ class ImageGenerationResponse(BaseModel):
   gcs_uris: list[str] | None = Field(
     None, description="Google Cloud Storage URIs if images were saved"
   )
+  thumbnail_uris: list[str] | None = Field(
+    None, description="Google Cloud Storage URIs for thumbnails"
+  )
   metadata: dict[str, Any] = Field(
     default_factory=dict, description="Additional metadata about the generation"
   )

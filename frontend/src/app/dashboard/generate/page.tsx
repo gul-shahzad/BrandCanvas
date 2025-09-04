@@ -80,6 +80,7 @@ export default function GeneratePage() {
   const [videoResolution, setVideoResolution] = useState('1080p');
   const [generatedImage, setGeneratedImage] = useState<string | null>(null);
   const [imageGcsUri, setImageGcsUri] = useState<string | null>(null);
+  const [imageThumbnailUri, setImageThumbnailUri] = useState<string | null>(null);
   const [generatedVideo, setGeneratedVideo] = useState<string | null>(null);
   const [videoGcsUri, setVideoGcsUri] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -202,6 +203,7 @@ export default function GeneratePage() {
     setIsLoading(true);
     setGeneratedImage(null);
     setImageGcsUri(null);
+    setImageThumbnailUri(null);
     setGeneratedVideo(null);
     setVideoGcsUri(null);
 
@@ -251,10 +253,14 @@ export default function GeneratePage() {
         const result = await generationAPI.generateImage(request);
         console.log('Image generation result:', result);
 
-        // Store GCS URI if available
+        // Store GCS URI and thumbnail URI if available
         if (result.gcs_uris && result.gcs_uris.length > 0) {
           setImageGcsUri(result.gcs_uris[0]);
           console.log('Image GCS URI:', result.gcs_uris[0]);
+        }
+        if (result.thumbnail_uris && result.thumbnail_uris.length > 0) {
+          setImageThumbnailUri(result.thumbnail_uris[0]);
+          console.log('Image Thumbnail URI:', result.thumbnail_uris[0]);
         }
 
         if (result.images && result.images.length > 0) {
@@ -435,6 +441,7 @@ export default function GeneratePage() {
   const handleStartOver = () => {
     setGeneratedImage(null);
     setImageGcsUri(null);
+    setImageThumbnailUri(null);
     setGeneratedVideo(null);
     setVideoGcsUri(null);
     setPrompt('');
@@ -998,6 +1005,7 @@ export default function GeneratePage() {
         assetUrl={currentResult}
         assetType={generationType}
         gcsUri={generationType === 'video' ? videoGcsUri : generationType === 'image' ? imageGcsUri : null}
+        thumbnailUri={generationType === 'image' ? imageThumbnailUri : null}
         prompt={prompt}
         onSuccess={() => {
           setIsAddToAssetsModalOpen(false);
@@ -1014,6 +1022,7 @@ interface AddToAssetsModalProps {
   assetUrl: string | null;
   assetType: 'image' | 'video';
   gcsUri?: string | null;
+  thumbnailUri?: string | null;
   prompt: string;
   onSuccess: () => void;
 }
@@ -1024,6 +1033,7 @@ function AddToAssetsModal({
   assetUrl,
   assetType,
   gcsUri,
+  thumbnailUri,
   prompt,
   onSuccess,
 }: AddToAssetsModalProps) {
@@ -1077,6 +1087,7 @@ function AddToAssetsModal({
         category,
         prompt,
         gcs_path: gcsPath,
+        thumbnail_gcs_path: thumbnailUri || undefined,
       });
 
       onSuccess();
