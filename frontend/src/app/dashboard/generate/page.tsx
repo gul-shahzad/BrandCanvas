@@ -714,8 +714,9 @@ export default function GeneratePage() {
                   )}
                 </div>
               )}
-            {generationType === 'image' && inputImages.length === 0 && (
-              <Accordion type="single" collapsible className="w-full">
+
+            {(inputImages.length === 0 || generationType === 'video') && (
+            <Accordion type="single" collapsible className="w-full">
                 <AccordionItem value="advanced">
                   <AccordionTrigger>Advanced Settings</AccordionTrigger>
                   <AccordionContent className="space-y-4 pt-2">
@@ -732,7 +733,8 @@ export default function GeneratePage() {
                         }
                       />
                     </div>
-
+                    
+                    {generationType === 'image' && (
                       <>
                         <div className="grid grid-cols-2 gap-4">
                           <div className="space-y-2">
@@ -857,6 +859,7 @@ export default function GeneratePage() {
                           />
                         </div>
                       </>
+                    )}
 
                     {generationType === 'video' && (
                       <>
