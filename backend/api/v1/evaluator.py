@@ -110,11 +110,8 @@ class CampaignEvaluator:
 
       asset_part = Part.from_uri(uri=asset_uri, mime_type=get_mime_type(asset_uri))
 
-      # Step 1: Generate a description of the asset (once per asset)
-      description = self._generate_asset_description(asset_part)
-      if "Error" in description:
-        logger.error(f"Could not generate description for {asset_uri}")
-        continue
+      # Step 1: Retrieve the source prompt which was used to generate the asset
+      description = asset_version.source_prompt
 
       # Step 2: Generate rubrics for every criterion across all guidelines
       rubrics_by_guideline = defaultdict(list)
@@ -177,16 +174,6 @@ class CampaignEvaluator:
       mean_score=campaign_mean_score,
       results=all_asset_evaluations,
     )
-
-  def _generate_asset_description(self, asset_part: Part) -> str:
-    """Generates a text description for a visual asset."""
-    prompt = "Provide a detailed, single-paragraph description of this asset, focusing on key visual details."
-    try:
-      response = self.model.generate_content([asset_part, prompt])
-      return response.text.strip()
-    except Exception as e:
-      logger.error(f"Error in _generate_asset_description: {e}")
-      return "Error generating description."
 
   def _generate_rubrics_for_criterion(
     self, description: str, criterion: Criterion, additional_guidance: str
