@@ -2,7 +2,6 @@ from backend.video.config import VideoServiceConfig
 from backend.video.models import (
   AspectRatio,
   CloudStorageConfig,
-  VideoEditRequest,
   VideoGenerationRequest,
   VideoGenerationResponse,
   VideoGenerationType,
@@ -21,7 +20,6 @@ __all__ = [
   "VideoServiceConfig",
   "VideoGenerationRequest",
   "VideoGenerationResponse",
-  "VideoEditRequest",
   "CloudStorageConfig",
   "VideoGenerationType",
   "AspectRatio",

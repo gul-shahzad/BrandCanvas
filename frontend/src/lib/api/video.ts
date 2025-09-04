@@ -18,12 +18,6 @@ export interface VideoGenerationRequest {
   authToken?: string
 }
 
-export interface VideoEditRequest {
-  sourceVideo: string; // Base64 encoded video
-  instruction: string;
-  outputFormat?: string;
-}
-
 export interface VideoGenerationResponse {
   generationType: 'TEXT_TO_VIDEO' | 'IMAGE_TO_VIDEO' | 'VIDEO_TO_VIDEO';
   operationId?: string; // Operation ID for polling status
@@ -93,35 +87,6 @@ export class VideoAPIClient extends AuthenticatedAPIClient {
     if (!response.ok) {
       const error = await response.json();
       throw new Error(error.detail || 'Failed to generate video');
-    }
-
-    const data = await response.json();
-    return {
-      generationType: data.generation_type,
-      operationId: data.operation_id,
-      videos: data.videos,
-      videoFormats: data.video_formats,
-      metadata: data.metadata,
-      gcsUris: data.gcs_uris,
-    };
-  }
-
-  /**
-   * Edit an existing video based on instructions
-   */
-  async editVideo(request: VideoEditRequest): Promise<VideoGenerationResponse> {
-    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/videos/edits`, {
-      method: 'POST',
-      body: JSON.stringify({
-        source_video: request.sourceVideo,
-        instruction: request.instruction,
-        output_format: request.outputFormat || 'MP4',
-      }),
-    });
-
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.detail || 'Failed to edit video');
     }
 
     const data = await response.json();

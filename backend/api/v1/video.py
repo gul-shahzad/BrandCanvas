@@ -15,7 +15,6 @@ from backend.video.config import (
   StorageConfig,
 )
 from backend.video.models import (
-  VideoEditRequest,
   VideoGenerationRequest,
   VideoGenerationResponse,
   VideoOperationStatus,
@@ -66,12 +65,7 @@ class GenerateVideoRequest(BaseModel):
   guideline_ids: Optional[list[str]] = None  # Brand guideline IDs
 
 
-class EditVideoRequest(BaseModel):
-  """Request model for video editing."""
-
-  source_video: str  # Base64 encoded video
-  instruction: str
-  guideline_ids: Optional[list[str]] = None  # Brand guideline IDs
+# EditVideoRequest removed - video editing not implemented
 
 
 # API Endpoints
@@ -173,37 +167,7 @@ async def generate_video(
     )
 
 
-@router.post(
-  "/edits",
-  response_model=VideoGenerationResponse,
-  status_code=status.HTTP_201_CREATED,
-)
-async def edit_video(
-  request: EditVideoRequest, current_user: dict = Depends(get_current_user)
-):
-  """
-  Create a new video edit based on instructions.
-  """
-  try:
-    # Convert API request to service request
-    service_request = VideoEditRequest(
-      source_video=request.source_video,
-      instruction=request.instruction,
-      guideline_ids=request.guideline_ids,
-    )
-
-    # Edit video using the service
-    response = await video_service.edit_video(service_request)
-
-    logger.info("Video editing completed")
-    return response
-
-  except Exception as e:
-    logger.error(f"Error editing video: {e}")
-    raise HTTPException(
-      status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-      detail=f"Failed to edit video: {str(e)}",
-    )
+# Video editing endpoint removed - not implemented properly
 
 
 @router.get("/status/{operation_id:path}", response_model=VideoOperationStatus)
