@@ -91,6 +91,8 @@ export default function GeneratePage() {
     new Set()
   );
   const [inputImages, setInputImages] = useState<File[]>([]);
+  const [startFrameFile, setStartFrameFile] = useState<File | null>(null);
+  const [endFrameFile, setEndFrameFile] = useState<File | null>(null);
   const [isAddToAssetsModalOpen, setIsAddToAssetsModalOpen] = useState(false);
   const {toast} = useToast();
 
@@ -339,12 +341,11 @@ export default function GeneratePage() {
           includeAudio,
         };
 
-        if (inputImages.length > 0) {
-          const [startImageFile, endImageFile] = inputImages;
-          generateParams.startFrame = await convertImageToBase64(startImageFile);
-          if (endImageFile) {
-            generateParams.endFrame = await convertImageToBase64(endImageFile);
-          }
+        if (startFrameFile) {
+          generateParams.startFrame = await convertImageToBase64(startFrameFile);
+        }
+        if (endFrameFile) {
+          generateParams.endFrame = await convertImageToBase64(endFrameFile);
         }
 
         // Get auth token for server action
@@ -407,12 +408,11 @@ export default function GeneratePage() {
         resolution: videoResolution,
         includeAudio,
       };
-      if (inputImages.length > 0) {
-        const [startImageFile, endImageFile] = inputImages;
-        generateParams.startFrame = await convertImageToBase64(startImageFile);
-        if (endImageFile) {
-          generateParams.endFrame = await convertImageToBase64(endImageFile);
-        }
+      if (startFrameFile) {
+        generateParams.startFrame = await convertImageToBase64(startFrameFile);
+      }
+      if (endFrameFile) {
+        generateParams.endFrame = await convertImageToBase64(endFrameFile);
       }
 
       // Get auth token for server action
@@ -447,18 +447,20 @@ export default function GeneratePage() {
     setPrompt('');
     setRefinementPrompt('');
     setInputImages([]);
+    setStartFrameFile(null);
+    setEndFrameFile(null);
     stopPolling();
   };
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
-    const maxImages = generationType === 'image' ? 4 : 2;
+    const maxImages = 4;
 
     if (files.length + inputImages.length > maxImages) {
       toast({
         variant: 'destructive',
         title: 'Too many images',
-        description: `You can upload up to ${maxImages} images for ${generationType} generation.`, 
+        description: `You can upload up to ${maxImages} images for image generation.`,
       });
       return;
     }
@@ -479,18 +481,35 @@ export default function GeneratePage() {
     setInputImages(prev => prev.filter((_, i) => i !== index));
   };
 
-  const getImageUploadLabel = () => {
-    if (generationType === 'image') {
-      return 'Reference Images (Optional)';
+  const handleFrameUpload = (
+    e: React.ChangeEvent<HTMLInputElement>,
+    frameType: 'start' | 'end'
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      toast({
+        variant: 'destructive',
+        title: 'Invalid file type',
+        description: 'Please upload only image files.',
+      });
+      return;
     }
-    return 'Frame Images (Optional)';
+
+    if (frameType === 'start') {
+      setStartFrameFile(file);
+    } else {
+      setEndFrameFile(file);
+    }
   };
 
-  const getImageUploadDescription = () => {
-    if (generationType === 'image') {
-      return 'Upload up to 4 reference images to guide the generation';
+  const removeFrame = (frameType: 'start' | 'end') => {
+    if (frameType === 'start') {
+      setStartFrameFile(null);
+    } else {
+      setEndFrameFile(null);
     }
-    return 'Upload 1-2 images: first as start frame, second as end frame';
   };
 
   const currentResult =
@@ -577,61 +596,152 @@ export default function GeneratePage() {
                 </DropdownMenu>
               </div>
 
-              <div className="space-y-2">
-                <Label>{getImageUploadLabel()}</Label>
-                <div className="text-sm text-muted-foreground mb-2">
-                  {getImageUploadDescription()}
-                </div>
-
-                {inputImages.length < (generationType === 'image' ? 4 : 2) && (
-                  <div className="border-2 border-dashed border-border rounded-lg p-6 text-center hover:border-primary/50 transition-colors">
-                    <Upload className="mx-auto h-8 w-8 text-muted-foreground mb-2" />
-                    <label htmlFor="image-upload" className="cursor-pointer">
-                      <span className="text-sm font-medium text-primary hover:text-primary/80">
-                        Click to upload images
-                      </span>
-                      <p className="text-xs text-muted-foreground mt-1">
-                        PNG, JPG up to 10MB each
-                      </p>
-                      <input
-                        id="image-upload"
-                        type="file"
-                        multiple
-                        accept="image/*"
-                        className="sr-only"
-                        onChange={handleImageUpload}
-                      />
-                    </label>
+              {generationType === 'image' && (
+                <div className="space-y-2">
+                  <Label>Reference Images (Optional)</Label>
+                  <div className="text-sm text-muted-foreground mb-2">
+                    Upload up to 4 reference images to guide the generation
                   </div>
-                )}
 
-                {inputImages.length > 0 && (
-                  <div className="grid grid-cols-2 gap-2">
-                    {inputImages.map((file, index) => (
-                      <div key={index} className="relative group">
-                        <div className="aspect-square rounded-lg overflow-hidden bg-muted">
-                          <img
-                            src={URL.createObjectURL(file)}
-                            alt={`Input ${index + 1}`}
-                            className="w-full h-full object-cover"
-                          />
-                        </div>
-                        <button
-                          onClick={() => removeImage(index)}
-                          className="absolute -top-2 -right-2 bg-destructive text-destructive-foreground rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity"
-                        >
-                          <X className="h-3 w-3" />
-                        </button>
-                        {generationType === 'video' && (
-                          <div className="absolute bottom-1 left-1 bg-black/70 text-white text-xs px-2 py-1 rounded">
-                            {index === 0 ? 'Start' : 'End'} Frame
+                  {inputImages.length < 4 && (
+                    <div className="border-2 border-dashed border-border rounded-lg p-6 text-center hover:border-primary/50 transition-colors">
+                      <Upload className="mx-auto h-8 w-8 text-muted-foreground mb-2" />
+                      <label
+                        htmlFor="image-upload"
+                        className="cursor-pointer"
+                      >
+                        <span className="text-sm font-medium text-primary hover:text-primary/80">
+                          Click to upload images
+                        </span>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          PNG, JPG up to 10MB each
+                        </p>
+                        <input
+                          id="image-upload"
+                          type="file"
+                          multiple
+                          accept="image/*"
+                          className="sr-only"
+                          onChange={handleImageUpload}
+                        />
+                      </label>
+                    </div>
+                  )}
+
+                  {inputImages.length > 0 && (
+                    <div className="grid grid-cols-2 gap-2">
+                      {inputImages.map((file, index) => (
+                        <div key={index} className="relative group">
+                          <div className="aspect-square rounded-lg overflow-hidden bg-muted">
+                            <img
+                              src={URL.createObjectURL(file)}
+                              alt={`Input ${index + 1}`}
+                              className="w-full h-full object-cover"
+                            />
                           </div>
-                        )}
-                      </div>
-                    ))}
+                          <button
+                            onClick={() => removeImage(index)}
+                            className="absolute -top-2 -right-2 bg-destructive text-destructive-foreground rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {generationType === 'video' && (
+                <div className="space-y-4">
+                  <div>
+                    <Label>Frame Images (Optional)</Label>
+                    <p className="text-sm text-muted-foreground">
+                      Upload a start and/or end frame for the video.
+                    </p>
                   </div>
-                )}
-              </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="start-frame-upload">Start Frame</Label>
+                      {startFrameFile ? (
+                        <div className="relative group">
+                          <div className="aspect-square rounded-lg overflow-hidden bg-muted">
+                            <img
+                              src={URL.createObjectURL(startFrameFile)}
+                              alt="Start frame"
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                          <button
+                            onClick={() => removeFrame('start')}
+                            className="absolute -top-2 -right-2 bg-destructive text-destructive-foreground rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="border-2 border-dashed border-border rounded-lg p-6 text-center hover:border-primary/50 transition-colors">
+                          <Upload className="mx-auto h-8 w-8 text-muted-foreground mb-2" />
+                          <label
+                            htmlFor="start-frame-upload"
+                            className="cursor-pointer"
+                          >
+                            <span className="text-sm font-medium text-primary hover:text-primary/80">
+                              Upload Image
+                            </span>
+                            <input
+                              id="start-frame-upload"
+                              type="file"
+                              accept="image/*"
+                              className="sr-only"
+                              onChange={e => handleFrameUpload(e, 'start')}
+                            />
+                          </label>
+                        </div>
+                      )}
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="end-frame-upload">End Frame</Label>
+                      {endFrameFile ? (
+                        <div className="relative group">
+                          <div className="aspect-square rounded-lg overflow-hidden bg-muted">
+                            <img
+                              src={URL.createObjectURL(endFrameFile)}
+                              alt="End frame"
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                          <button
+                            onClick={() => removeFrame('end')}
+                            className="absolute -top-2 -right-2 bg-destructive text-destructive-foreground rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="border-2 border-dashed border-border rounded-lg p-6 text-center hover:border-primary/50 transition-colors">
+                          <Upload className="mx-auto h-8 w-8 text-muted-foreground mb-2" />
+                          <label
+                            htmlFor="end-frame-upload"
+                            className="cursor-pointer"
+                          >
+                            <span className="text-sm font-medium text-primary hover:text-primary/80">
+                              Upload Image
+                            </span>
+                            <input
+                              id="end-frame-upload"
+                              type="file"
+                              accept="image/*"
+                              className="sr-only"
+                              onChange={e => handleFrameUpload(e, 'end')}
+                            />
+                          </label>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {inputImages.length === 0 && (
                 <div className="grid grid-cols-2 gap-4">
