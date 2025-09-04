@@ -132,6 +132,41 @@ class ImageService:
     # Storage client for Cloud Storage operations
     self.storage_client = StorageClient(project=settings.PROJECT_ID)
 
+  def _create_thumbnail(self, image_bytes: bytes, max_size: int = 300) -> bytes:
+    """
+    Create a thumbnail from image bytes.
+    
+    Args:
+        image_bytes: Original image bytes
+        max_size: Maximum width/height for thumbnail (default 300px)
+    
+    Returns:
+        Thumbnail image bytes
+    """
+    try:
+      # Open image with PIL
+      img = PILImage.open(io.BytesIO(image_bytes))
+      
+      # Calculate thumbnail size maintaining aspect ratio
+      img.thumbnail((max_size, max_size), PILImage.Resampling.LANCZOS)
+      
+      # Save thumbnail to bytes
+      thumb_io = io.BytesIO()
+      # Use JPEG for thumbnails to reduce size
+      if img.mode in ('RGBA', 'LA', 'P'):
+        # Convert images with transparency to RGB
+        rgb_img = PILImage.new('RGB', img.size, (255, 255, 255))
+        rgb_img.paste(img, mask=img.split()[-1] if img.mode == 'RGBA' else None)
+        img = rgb_img
+      
+      img.save(thumb_io, format='JPEG', quality=85, optimize=True)
+      thumb_io.seek(0)
+      return thumb_io.read()
+    except Exception as e:
+      logger.error(f"Error creating thumbnail: {e}")
+      # Return original if thumbnail creation fails
+      return image_bytes
+
   async def get_guideline_criteria(self, guideline_id: str) -> list[dict]:
     """
     Placeholder method. Will be implemented by an external service.
@@ -321,6 +356,7 @@ class ImageService:
 
       image_data_list = []
       gcs_uris = []
+      thumbnail_uris = []
       
       if not response.generated_images:
         logger.error("No images generated.")
@@ -447,6 +483,21 @@ class ImageService:
             gcs_uris.append(gcs_uri)
             logger.info(f"Image {i} saved to GCS: {gcs_uri}")
             
+            # Create and save thumbnail
+            try:
+              thumbnail_bytes = self._create_thumbnail(image_bytes)
+              thumb_blob_path = f"generated-images/text-to-image/{timestamp}_{unique_id}/thumb_{i}.jpeg"
+              thumb_blob = bucket.blob(thumb_blob_path)
+              thumb_blob.upload_from_string(thumbnail_bytes, content_type="image/jpeg")
+              
+              thumbnail_uri = f"gs://{settings.GCS_BUCKET_NAME}/{thumb_blob_path}"
+              thumbnail_uris.append(thumbnail_uri)
+              logger.info(f"Thumbnail {i} saved to GCS: {thumbnail_uri}")
+            except Exception as thumb_e:
+              logger.error(f"Error saving thumbnail {i}: {thumb_e}")
+              # If thumbnail fails, use original as fallback
+              thumbnail_uris.append(gcs_uri)
+            
           except Exception as e:
             logger.error(f"Error saving image {i} to GCS: {e}")
             # Continue even if GCS saving fails
@@ -459,6 +510,7 @@ class ImageService:
         generation_type=ImageGenerationType.TEXT_TO_IMAGE,
         images=image_data_list,
         gcs_uris=gcs_uris,  # Include GCS URIs in response
+        thumbnail_uris=thumbnail_uris,  # Include thumbnail URIs
         metadata={
           "model": self.model_config.imagen_model,
           "prompt": prompt,
@@ -531,6 +583,7 @@ class ImageService:
       
       image_data_list = []
       gcs_uris = []
+      thumbnail_uris = []
       
       for i, candidate in enumerate(response.candidates):
         for part in candidate.content.parts:
@@ -566,6 +619,20 @@ class ImageService:
               gcs_uri = f"gs://{settings.GCS_BUCKET_NAME}/{blob_path}"
               gcs_uris.append(gcs_uri)
               logger.info(f"Image {i} saved to GCS: {gcs_uri}")
+              
+              # Create and save thumbnail
+              try:
+                thumbnail_bytes = self._create_thumbnail(image_bytes)
+                thumb_blob_path = f"generated-images/image-to-image/{timestamp}_{unique_id}/thumb_{i}.jpeg"
+                thumb_blob = bucket.blob(thumb_blob_path)
+                thumb_blob.upload_from_string(thumbnail_bytes, content_type="image/jpeg")
+                
+                thumbnail_uri = f"gs://{settings.GCS_BUCKET_NAME}/{thumb_blob_path}"
+                thumbnail_uris.append(thumbnail_uri)
+                logger.info(f"Thumbnail {i} saved to GCS: {thumbnail_uri}")
+              except Exception as thumb_e:
+                logger.error(f"Error saving thumbnail {i}: {thumb_e}")
+                thumbnail_uris.append(gcs_uri)
             except Exception as e:
               logger.error(f"Error saving image {i} to GCS: {e}")
 
@@ -578,6 +645,7 @@ class ImageService:
         generation_type=ImageGenerationType.IMAGE_TO_IMAGE,
         images=image_data_list,
         gcs_uris=gcs_uris,
+        thumbnail_uris=thumbnail_uris,
         metadata={
           "model": self.model_config.gemini_model,
           "prompt": text_prompt,
@@ -731,6 +799,7 @@ class ImageService:
       
       image_data_list = []
       gcs_uris = []
+      thumbnail_uris = []
       
       for i, candidate in enumerate(response.candidates):
         for part in candidate.content.parts:
@@ -785,6 +854,20 @@ class ImageService:
               gcs_uri = f"gs://{settings.GCS_BUCKET_NAME}/{blob_path}"
               gcs_uris.append(gcs_uri)
               logger.info(f"Edited image {i} saved to GCS: {gcs_uri}")
+              
+              # Create and save thumbnail
+              try:
+                thumbnail_bytes = self._create_thumbnail(processed_bytes)
+                thumb_blob_path = f"generated-images/image-edit/{timestamp}_{unique_id}/thumb_{i}.jpeg"
+                thumb_blob = bucket.blob(thumb_blob_path)
+                thumb_blob.upload_from_string(thumbnail_bytes, content_type="image/jpeg")
+                
+                thumbnail_uri = f"gs://{settings.GCS_BUCKET_NAME}/{thumb_blob_path}"
+                thumbnail_uris.append(thumbnail_uri)
+                logger.info(f"Thumbnail {i} saved to GCS: {thumbnail_uri}")
+              except Exception as thumb_e:
+                logger.error(f"Error saving thumbnail {i}: {thumb_e}")
+                thumbnail_uris.append(gcs_uri)
             except Exception as e:
               logger.error(f"Error saving edited image {i} to GCS: {e}")
 
@@ -797,6 +880,7 @@ class ImageService:
         generation_type=ImageGenerationType.IMAGE_TO_IMAGE,
         images=image_data_list,
         gcs_uris=gcs_uris,
+        thumbnail_uris=thumbnail_uris,
         metadata={
           "model": self.model_config.gemini_model,
           "instruction": request.instruction,
