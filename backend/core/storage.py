@@ -1,3 +1,4 @@
+import hashlib
 import io
 import logging
 import uuid
@@ -32,9 +33,26 @@ bucket = storage_client.bucket(settings.GCS_BUCKET_NAME)
 firestore_db = firestore.AsyncClient(project=settings.PROJECT_ID)
 ASSET_GROUPS_COLLECTION = "asset_groups"
 
+# --- URL Cache ---
+_url_cache: dict[str, tuple[str, datetime]] = {}
+_cache_ttl = timedelta(minutes=55)  # Refresh 5 minutes before 1-hour expiry
+
 
 def _get_signed_url(blob_path: str) -> str:
-  """Generates a signed URL for a GCS blob."""
+  """Generates a signed URL for a GCS blob with caching."""
+  # Create cache key from blob path
+  cache_key = hashlib.md5(blob_path.encode()).hexdigest()
+  
+  # Check cache
+  if cache_key in _url_cache:
+    url, timestamp = _url_cache[cache_key]
+    if datetime.now(UTC) - timestamp < _cache_ttl:
+      logger.debug(f"Using cached signed URL for {blob_path}")
+      return url
+    else:
+      # Remove expired entry
+      del _url_cache[cache_key]
+  
   try:
     # Create a blob object from the full GCS path
     blob = storage.Blob.from_string(blob_path, client=storage_client)
@@ -45,6 +63,11 @@ def _get_signed_url(blob_path: str) -> str:
       expiration=expiration_time,
       method="GET",
     )
+    
+    # Cache the URL
+    _url_cache[cache_key] = (signed_url, datetime.now(UTC))
+    logger.debug(f"Generated and cached new signed URL for {blob_path}")
+    
     return signed_url
   except Exception as e:
     logger.error(f"Failed to generate signed URL for {blob_path}: {e}")
