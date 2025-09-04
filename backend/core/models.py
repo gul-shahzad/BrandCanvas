@@ -27,6 +27,7 @@ class CampaignStatus(str, Enum):
 
 class ReportStatus(str, Enum):
   PENDING = "PENDING"
+  IN_PROGRESS = "IN_PROGRESS"
   COMPLETED = "COMPLETED"
   FAILED = "FAILED"
 
@@ -153,9 +154,16 @@ class CampaignEvaluationResult(BaseModel):
 
 class Report(BaseModel):
   report_id: str = Field(..., description="Unique identifier for the report")
+  campaign_id: str = Field(..., description="ID of the campaign being evaluated")
   status: ReportStatus
+  progress: int = Field(default=0, description="Progress percentage (0-100)")
+  current_step: str = Field(default="", description="Description of current evaluation step")
+  total_assets: int = Field(default=0, description="Total number of assets to evaluate")
+  completed_assets: int = Field(default=0, description="Number of assets evaluated")
   result: CampaignEvaluationResult | None = None
+  error_message: str | None = Field(default=None, description="Error message if evaluation failed")
   created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+  updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
 # Image Generation Models

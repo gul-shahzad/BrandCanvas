@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import uuid
 from datetime import UTC, datetime
@@ -13,6 +14,7 @@ from backend.core.models import (
   CampaignStatus,
   CampaignUpdateRequest,
   CampaignStatusUpdateRequest,
+  CampaignEvaluationResult,
   Report,
   ReportStatus,
 )
@@ -175,9 +177,10 @@ async def update_campaign(
   response_model=Report,
 )
 async def evaluate_campaign(
-  campaign_id: str, current_user: dict = Depends(get_current_user)
+  campaign_id: str,
+  current_user: dict = Depends(get_current_user)
 ) -> Report:
-  """Runs a brand alignment evaluation on a set of assets against a set of guidelines."""
+  """Starts an asynchronous brand alignment evaluation on a set of assets against guidelines."""
   logger.info(f"Triggering evaluation for campaign {campaign_id}")
   doc_ref = firestore_db.collection("campaigns").document(campaign_id)
   doc = await doc_ref.get()
@@ -187,13 +190,34 @@ async def evaluate_campaign(
     )
 
   campaign = Campaign(**doc.to_dict())
-  campaign_eval_result = get_campaign_evaluator().evaluate(campaign=campaign)
+  
+  # Validate campaign has assets and guidelines
+  if not campaign.assets:
+    raise HTTPException(
+      status_code=status.HTTP_400_BAD_REQUEST,
+      detail="Campaign has no assets to evaluate"
+    )
+  if not campaign.guidelines:
+    raise HTTPException(
+      status_code=status.HTTP_400_BAD_REQUEST,
+      detail="Campaign has no guidelines to evaluate against"
+    )
+  
+  # Create initial report with pending status
   report_id = str(uuid.uuid4())
   report = Report(
-    report_id=report_id, status=ReportStatus.PENDING, result=campaign_eval_result
+    report_id=report_id,
+    campaign_id=campaign_id,
+    status=ReportStatus.PENDING,
+    total_assets=len(campaign.assets),
+    current_step="Initializing evaluation..."
   )
-  await firestore_db.collection("reports").document(report_id).set(report.model_dump())
-
+  await firestore_db.collection("reports").document(report_id).set(report.model_dump(mode="json"))
+  
+  # Start evaluation task in the background using asyncio.create_task
+  # This runs truly asynchronously without blocking the server
+  asyncio.create_task(run_evaluation_async(report_id, campaign))
+  
   return report
 
 
@@ -216,6 +240,30 @@ async def get_report(
 
   report = Report(**doc.to_dict())
   return report
+
+
+@router.get(
+  "/{campaign_id}/reports",
+  status_code=status.HTTP_200_OK,
+  response_model=list[Report],
+)
+async def list_campaign_reports(
+  campaign_id: str, 
+  current_user: dict = Depends(get_current_user)
+) -> list[Report]:
+  """Lists all evaluation reports for a campaign."""
+  logger.info(f"Listing reports for campaign {campaign_id}")
+  reports = []
+  # Query reports for this campaign, ordered by creation date (newest first)
+  query = firestore_db.collection("reports").where("campaign_id", "==", campaign_id)
+  async for doc in query.stream():
+    report_data = doc.to_dict()
+    if report_data:  # Ensure we have data
+      reports.append(Report(**report_data))
+  
+  # Sort by created_at in descending order (newest first)
+  reports.sort(key=lambda r: r.created_at, reverse=True)
+  return reports
 
 
 @router.patch(
@@ -304,6 +352,97 @@ async def delete_campaign(
   await doc_ref.delete()
   logger.info(f"Campaign {campaign_id} deleted successfully")
   return
+
+
+async def run_evaluation_async(report_id: str, campaign: Campaign) -> None:
+  """Run campaign evaluation asynchronously and update report status."""
+  logger.info(f"Starting async evaluation for report {report_id}")
+  
+  try:
+    # Update status to IN_PROGRESS
+    await firestore_db.collection("reports").document(report_id).update({
+      "status": ReportStatus.IN_PROGRESS.value,
+      "current_step": "Starting evaluation...",
+      "updated_at": datetime.now(UTC)
+    })
+    
+    # Get evaluator instance and event loop
+    evaluator = get_campaign_evaluator()
+    loop = asyncio.get_event_loop()
+    
+    # Custom evaluate method with progress updates
+    all_asset_evaluations = []
+    total_assets = len(campaign.assets)
+    
+    for idx, asset_group in enumerate(campaign.assets):
+      asset_version = asset_group.active_version
+      
+      # Update progress for each asset
+      current_progress = int((idx / total_assets) * 100)
+      await firestore_db.collection("reports").document(report_id).update({
+        "progress": current_progress,
+        "current_step": f"Evaluating asset {idx + 1} of {total_assets}: {asset_group.name}",
+        "completed_assets": idx,
+        "updated_at": datetime.now(UTC)
+      })
+      
+      # Run the synchronous evaluate_asset method in a thread pool to avoid blocking
+      try:
+        asset_evaluation = await loop.run_in_executor(
+          None,  # Use default ThreadPoolExecutor
+          evaluator.evaluate_asset,
+          asset_group.id,
+          asset_version.gcs_path,
+          asset_version.source_prompt,
+          campaign.guidelines,
+          campaign.additional_guidance
+        )
+        all_asset_evaluations.append(asset_evaluation)
+      except Exception as e:
+        logger.error(f"Error evaluating asset {asset_group.id}: {e}")
+        # Continue with other assets even if one fails
+        continue
+    
+    # Calculate final scores
+    if all_asset_evaluations:
+      all_scores = [ae.final_score for ae in all_asset_evaluations]
+      mean_score = sum(all_scores) / len(all_scores) if all_scores else 0
+      
+      campaign_eval_result = CampaignEvaluationResult(
+        campaign_id=campaign.campaign_id,
+        mean_score=mean_score,
+        results=all_asset_evaluations
+      )
+      
+      # Update report with completed status and results
+      await firestore_db.collection("reports").document(report_id).update({
+        "status": ReportStatus.COMPLETED.value,
+        "progress": 100,
+        "current_step": "Evaluation completed",
+        "completed_assets": total_assets,
+        "result": campaign_eval_result.model_dump(mode="json"),
+        "updated_at": datetime.now(UTC)
+      })
+      
+      logger.info(f"Evaluation completed for report {report_id}")
+    else:
+      # No successful evaluations
+      await firestore_db.collection("reports").document(report_id).update({
+        "status": ReportStatus.FAILED.value,
+        "error_message": "No assets could be evaluated successfully",
+        "updated_at": datetime.now(UTC)
+      })
+      
+  except Exception as e:
+    logger.error(f"Error during async evaluation for report {report_id}: {e}", exc_info=True)
+    try:
+      await firestore_db.collection("reports").document(report_id).update({
+        "status": ReportStatus.FAILED.value,
+        "error_message": str(e),
+        "updated_at": datetime.now(UTC)
+      })
+    except Exception as update_error:
+      logger.error(f"Failed to update report status to FAILED: {update_error}")
 
 
 @lru_cache

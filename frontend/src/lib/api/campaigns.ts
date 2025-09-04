@@ -179,6 +179,22 @@ export class CampaignsAPIClient extends AuthenticatedAPIClient {
   async unpublishCampaign(campaignId: string): Promise<Campaign> {
     return this.updateCampaignStatus(campaignId, CampaignStatus.DRAFT);
   }
+
+  /**
+   * List all evaluation reports for a campaign
+   */
+  async listCampaignReports(campaignId: string): Promise<Report[]> {
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/campaigns/${campaignId}/reports`, {
+      method: 'GET',
+    });
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.detail || 'Failed to list campaign reports');
+    }
+
+    return response.json();
+  }
 }
 
 // Export a default instance

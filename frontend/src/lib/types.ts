@@ -67,6 +67,7 @@ export enum CampaignStatus {
 
 export enum ReportStatus {
   PENDING = 'PENDING',
+  IN_PROGRESS = 'IN_PROGRESS',
   COMPLETED = 'COMPLETED',
   FAILED = 'FAILED'
 }
@@ -142,9 +143,16 @@ export type CampaignEvaluationResult = {
 
 export type Report = {
   report_id: string;
+  campaign_id: string;
   status: ReportStatus;
+  progress: number; // 0-100
+  current_step: string;
+  total_assets: number;
+  completed_assets: number;
   result?: CampaignEvaluationResult;
+  error_message?: string;
   created_at: string; // ISO 8601 date string
+  updated_at: string; // ISO 8601 date string
 };
 
 

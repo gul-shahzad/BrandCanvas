@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import { Campaign, CampaignStatus, AssetGroup, Guideline } from '@/lib/types';
 import { campaignsAPI } from '@/lib/api/campaigns';
@@ -30,6 +30,7 @@ import { useToast } from '@/hooks/use-toast';
 import { AssetSelectorModal } from '@/components/AssetSelectorModal';
 import { GuidelineSelectorModal } from '@/components/GuidelineSelectorModal';
 import { DeleteCampaignDialog } from '@/components/DeleteCampaignDialog';
+import { EvaluationProgressModal } from '@/components/EvaluationProgressModal';
 import { useRouter } from 'next/navigation';
 
 const getStatusIcon = (status: CampaignStatus) => {
@@ -82,10 +83,14 @@ export default function CampaignDetailPage() {
   const [isUnpublishing, setIsUnpublishing] = useState(false);
   const [removingAssetId, setRemovingAssetId] = useState<string | null>(null);
   const [removingGuidelineId, setRemovingGuidelineId] = useState<string | null>(null);
+  const [evaluationReportId, setEvaluationReportId] = useState<string | null>(null);
+  const [isEvaluationModalOpen, setIsEvaluationModalOpen] = useState(false);
+  const [latestReport, setLatestReport] = useState<any>(null);
 
   useEffect(() => {
     if (campaignId) {
       fetchCampaign();
+      fetchLatestReport();
     }
   }, [campaignId]);
 
@@ -108,28 +113,52 @@ export default function CampaignDetailPage() {
     }
   };
 
+  const fetchLatestReport = async () => {
+    try {
+      const reports = await campaignsAPI.listCampaignReports(campaignId);
+      if (reports && reports.length > 0) {
+        // Get the latest completed report
+        const completedReports = reports.filter(r => r.status === 'COMPLETED' && r.result);
+        if (completedReports.length > 0) {
+          setLatestReport(completedReports[0].result);
+        }
+      }
+    } catch (error) {
+      // Silent fail - reports are optional
+      console.log('No reports found for campaign');
+    }
+  };
+
   const handleEvaluate = async () => {
     if (!campaign) return;
     
     setIsEvaluating(true);
     try {
-      const result = await campaignsAPI.evaluateCampaign(campaign.campaign_id);
+      const report = await campaignsAPI.evaluateCampaign(campaign.campaign_id);
+      setEvaluationReportId(report.report_id);
+      setIsEvaluationModalOpen(true);
       toast({ 
         title: 'Evaluation Started', 
-        description: `Report ID: ${result.report_id}. The evaluation is being processed.` 
+        description: 'Your campaign is being evaluated. This may take a few minutes.' 
       });
-      // Could redirect to report page or poll for status
     } catch (error) {
       console.error('Failed to evaluate campaign:', error);
       toast({ 
         variant: 'destructive', 
         title: 'Error', 
-        description: 'Failed to start evaluation' 
+        description: error instanceof Error ? error.message : 'Failed to start evaluation' 
       });
     } finally {
       setIsEvaluating(false);
     }
   };
+  
+  const handleEvaluationComplete = useCallback((result: any) => {
+    // Update the latest report with the new result
+    setLatestReport(result);
+    // Don't fetch immediately to avoid race conditions
+    // The data is already available from the evaluation result
+  }, []);
 
   const handleSubmit = async () => {
     if (!campaign) return;
@@ -387,12 +416,13 @@ export default function CampaignDetailPage() {
           {campaign.campaign_status === CampaignStatus.DRAFT && (
             <>
               <Button 
-                variant="secondary" 
+                variant="default" 
                 onClick={handleEvaluate}
                 disabled={isEvaluating || !campaign.assets?.length || !campaign.guidelines?.length}
+                className="bg-blue-600 hover:bg-blue-700"
               >
                 <Play className="mr-2 h-4 w-4" />
-                {isEvaluating ? 'Evaluating...' : 'Run Evaluation'}
+                {isEvaluating ? 'Evaluating...' : latestReport ? 'Re-Run Evaluation' : 'Run Evaluation'}
               </Button>
               <Button 
                 onClick={handleSubmit}
@@ -498,6 +528,166 @@ export default function CampaignDetailPage() {
           </CardHeader>
           <CardContent>
             <p className="text-sm text-muted-foreground">{campaign.additional_guidance}</p>
+          </CardContent>
+        </Card>
+      )}
+      
+      {/* Latest Evaluation Results */}
+      {latestReport && (
+        <Card className="border-primary/20 bg-primary/5">
+          <CardHeader>
+            <CardTitle className="text-lg flex items-center gap-2">
+              <CheckCircle className="h-5 w-5 text-green-500" />
+              Latest Evaluation Results
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            {/* Summary Statistics */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="text-center p-4 bg-background rounded-lg">
+                <p className="text-sm text-muted-foreground mb-1">Overall Score</p>
+                <p className="text-3xl font-bold">
+                  {(latestReport.mean_score * 100).toFixed(1)}%
+                </p>
+                <Badge 
+                  variant={latestReport.mean_score >= 0.7 ? "default" : latestReport.mean_score >= 0.5 ? "secondary" : "destructive"}
+                  className="mt-2"
+                >
+                  {latestReport.mean_score >= 0.7 ? 'Good' : latestReport.mean_score >= 0.5 ? 'Fair' : 'Needs Improvement'}
+                </Badge>
+              </div>
+              <div className="text-center p-4 bg-background rounded-lg">
+                <p className="text-sm text-muted-foreground mb-1">Assets Evaluated</p>
+                <p className="text-3xl font-bold">{latestReport.results?.length || 0}</p>
+                <p className="text-xs text-muted-foreground mt-2">Total Assets</p>
+              </div>
+              <div className="text-center p-4 bg-background rounded-lg">
+                <p className="text-sm text-muted-foreground mb-1">Guidelines Applied</p>
+                <p className="text-3xl font-bold">{campaign.guidelines?.length || 0}</p>
+                <p className="text-xs text-muted-foreground mt-2">Active Guidelines</p>
+              </div>
+            </div>
+
+            {/* Detailed Asset Results */}
+            {latestReport.results && latestReport.results.length > 0 && (
+              <div className="space-y-4">
+                <h3 className="text-sm font-semibold">Detailed Asset Evaluation</h3>
+                <div className="space-y-3">
+                  {latestReport.results.map((result: any, idx: number) => {
+                    const asset = campaign.assets?.find(a => a.id === result.asset_id);
+                    return (
+                      <Card key={result.asset_id || idx} className="overflow-hidden">
+                        <CardContent className="p-4">
+                          <div className="flex items-start justify-between mb-3">
+                            <div className="flex-1">
+                              <div className="flex items-center gap-2 mb-1">
+                                <FileText className="h-4 w-4 text-muted-foreground" />
+                                <span className="font-medium text-sm">
+                                  {asset?.name || `Asset ${idx + 1}`}
+                                </span>
+                                {asset?.category && (
+                                  <Badge variant="outline" className="text-xs">
+                                    {asset.category}
+                                  </Badge>
+                                )}
+                              </div>
+                              {result.description && (
+                                <p className="text-xs text-muted-foreground line-clamp-2">
+                                  {result.description}
+                                </p>
+                              )}
+                            </div>
+                            <Badge 
+                              variant={result.final_score >= 0.7 ? "default" : result.final_score >= 0.5 ? "secondary" : "destructive"}
+                              className="ml-2"
+                            >
+                              {(result.final_score * 100).toFixed(0)}%
+                            </Badge>
+                          </div>
+
+                          {/* Guideline Verdicts */}
+                          {result.guideline_verdicts && result.guideline_verdicts.length > 0 && (
+                            <div className="space-y-2 border-t pt-3">
+                              <p className="text-xs font-medium text-muted-foreground">Guideline Scores:</p>
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                {result.guideline_verdicts.map((verdict: any) => {
+                                  const guideline = campaign.guidelines?.find(g => g.guideline_id === verdict.guideline_id);
+                                  return (
+                                    <div key={verdict.guideline_id} className="flex items-center justify-between p-2 bg-muted/50 rounded-md">
+                                      <div className="flex items-center gap-2 flex-1 min-w-0">
+                                        <ShieldCheck className="h-3 w-3 text-muted-foreground flex-shrink-0" />
+                                        <span className="text-xs truncate">
+                                          {guideline?.name || 'Guideline'}
+                                        </span>
+                                      </div>
+                                      <div className="flex items-center gap-1">
+                                        <div className={`h-2 w-2 rounded-full ${
+                                          verdict.mean_score >= 0.7 ? 'bg-green-500' : 
+                                          verdict.mean_score >= 0.5 ? 'bg-yellow-500' : 'bg-red-500'
+                                        }`} />
+                                        <span className="text-xs font-medium">
+                                          {(verdict.mean_score * 100).toFixed(0)}%
+                                        </span>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+
+                              {/* Criterion Details (collapsed by default) */}
+                              {result.guideline_verdicts.some((v: any) => v.verdicts?.length > 0) && (
+                                <details className="mt-2">
+                                  <summary className="text-xs text-muted-foreground cursor-pointer hover:text-foreground">
+                                    View detailed criteria results
+                                  </summary>
+                                  <div className="mt-2 space-y-2">
+                                    {result.guideline_verdicts.map((verdict: any) => 
+                                      verdict.verdicts?.length > 0 && (
+                                        <div key={verdict.guideline_id} className="space-y-1">
+                                          <p className="text-xs font-medium text-muted-foreground">
+                                            {campaign.guidelines?.find(g => g.guideline_id === verdict.guideline_id)?.name}:
+                                          </p>
+                                          <div className="pl-3 space-y-1">
+                                            {verdict.verdicts.slice(0, 3).map((criterionVerdict: any, cidx: number) => (
+                                              <div key={cidx} className="flex items-start gap-2 text-xs">
+                                                <span className={`mt-0.5 ${
+                                                  criterionVerdict.verdict === criterionVerdict.gt_answer ? 
+                                                  'text-green-600' : 'text-red-600'
+                                                }`}>
+                                                  {criterionVerdict.verdict === criterionVerdict.gt_answer ? '✓' : '✗'}
+                                                </span>
+                                                <span className="text-muted-foreground line-clamp-1">
+                                                  {criterionVerdict.question}
+                                                </span>
+                                              </div>
+                                            ))}
+                                            {verdict.verdicts.length > 3 && (
+                                              <p className="text-xs text-muted-foreground pl-4">
+                                                ...and {verdict.verdicts.length - 3} more criteria
+                                              </p>
+                                            )}
+                                          </div>
+                                        </div>
+                                      )
+                                    )}
+                                  </div>
+                                </details>
+                              )}
+                            </div>
+                          )}
+                        </CardContent>
+                      </Card>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Evaluation Timestamp */}
+            <div className="flex items-center justify-between text-xs text-muted-foreground pt-2 border-t">
+              <span>Campaign ID: {latestReport.campaign_id?.slice(0, 8)}...</span>
+              <span>Evaluated on: {new Date().toLocaleDateString()}</span>
+            </div>
           </CardContent>
         </Card>
       )}
@@ -712,6 +902,18 @@ export default function CampaignDetailPage() {
         onConfirm={handleDeleteCampaign}
         campaignName={campaign?.name || ''}
         isDeleting={isDeleting}
+      />
+      
+      {/* Evaluation Progress Modal */}
+      <EvaluationProgressModal
+        isOpen={isEvaluationModalOpen}
+        onClose={() => {
+          setIsEvaluationModalOpen(false);
+          setEvaluationReportId(null);
+        }}
+        reportId={evaluationReportId}
+        onEvaluationComplete={handleEvaluationComplete}
+        campaignName={campaign?.name}
       />
     </div>
   );

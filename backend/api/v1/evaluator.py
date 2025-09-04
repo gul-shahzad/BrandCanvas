@@ -109,7 +109,7 @@ class Evaluator:
     logger.info(f"Processing asset: {asset_id} ({asset_uri})")
     logger.info(f"Description: {description}")
     logger.info(f"Number of guidelines: {len(guidelines)}")
-    
+
     # Check if description is empty
     if not description:
       logger.warning(f"Asset {asset_id} has no description/source_prompt. Using fallback.")
@@ -128,18 +128,18 @@ class Evaluator:
     for guideline in guidelines:
       logger.info(f"Processing guideline: {guideline.guideline_id} - {guideline.name}")
       logger.info(f"Number of criteria: {len(guideline.criteria) if guideline.criteria else 0}")
-      
+
       if not guideline.criteria:
         logger.warning(f"Guideline {guideline.guideline_id} has no criteria, skipping")
         continue
-        
+
       for criterion in guideline.criteria:
         logger.info(f"Generating rubrics for criterion: {criterion.criterion_id}")
         rubrics = self._generate_rubrics_for_criterion(
           description, criterion, additional_guidance
         )
         logger.info(f"Generated {len(rubrics)} rubrics for criterion {criterion.criterion_id}")
-        
+
         # Map rubrics to their parent guideline
         for rubric in rubrics:
           rubric_with_ids = CriterionRubric(
@@ -178,6 +178,7 @@ class Evaluator:
 
     # Step 4: Finalize the evaluation for the asset
     asset_final_score = np.mean(guideline_scores) if guideline_scores else 0
+    logger.info(f"Asset {asset_id} final score: {asset_final_score} guidelines_verdicts criterion: {guideline_verdicts}")
     return AssetEvaluation(
       asset_id=asset_id,
       description=description,
@@ -221,7 +222,7 @@ class Evaluator:
   ) -> list[CriterionRubric]:
     """Generates question rubrics for a single criterion."""
     logger.debug(f"Starting rubric generation for criterion {criterion.criterion_id}")
-    
+
     criterion_str = (
       f"- {criterion.criterion_value} (Severity: {criterion.severity.value})"
     )
@@ -230,7 +231,7 @@ class Evaluator:
       additional_guidance=additional_guidance or "None",
       prompt=description,
     )
-    
+
     logger.debug(f"Calling Vertex AI model for criterion {criterion.criterion_id}")
     try:
       response = self.model.generate_content(
