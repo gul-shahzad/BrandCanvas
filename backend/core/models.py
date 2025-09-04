@@ -35,6 +35,7 @@ class AssetVersion(BaseModel):
   id: str = Field(..., description="Unique identifier for the asset version")
   source_prompt: str
   gcs_path: str  # Permanent path to the object in GCS
+  thumbnail_gcs_path: str | None = None  # Permanent path to the thumbnail in GCS
   url: str  # Temporary signed URL for client access
   thumbnail_url: str  # Temporary signed URL for client access
   source_version_id: str | None = None

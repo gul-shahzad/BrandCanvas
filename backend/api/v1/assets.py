@@ -67,6 +67,7 @@ class CreateAssetFromGCSRequest(BaseModel):
   category: str
   prompt: str
   gcs_path: str
+  thumbnail_gcs_path: str | None = None
 
 
 @router.post(
@@ -85,6 +86,7 @@ async def create_asset_from_gcs(
     asset_group_id=group_id,
     source_prompt=request.prompt,
     gcs_path=request.gcs_path,
+    thumbnail_gcs_path=request.thumbnail_gcs_path,
   )
 
   # Create the asset group structure
