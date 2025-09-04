@@ -64,6 +64,13 @@ export default function GeneratePage() {
   const [generatedImage, setGeneratedImage] = useState<string | null>(null);
   const [imageGcsUri, setImageGcsUri] = useState<string | null>(null);
   const [imageThumbnailUri, setImageThumbnailUri] = useState<string | null>(null);
+  const [previousImage, setPreviousImage] = useState<{
+    image: string;
+    gcsUri: string | null;
+    thumbnailUri: string | null;
+    prompt: string;
+  } | null>(null);
+  const [selectedImage, setSelectedImage] = useState<'current' | 'previous'>('current');
   const [generatedVideo, setGeneratedVideo] = useState<string | null>(null);
   const [videoGcsUri, setVideoGcsUri] = useState<string | null>(null);
   const [videoThumbnailUri, setVideoThumbnailUri] = useState<string | null>(null);
@@ -333,8 +340,10 @@ export default function GeneratePage() {
             );
 
             setGeneratedImage(dataUrl);
+            setSelectedImage('current');
           } else {
             setGeneratedImage(imageDataStr);
+            setSelectedImage('current');
           }
         }
       } else {
@@ -382,14 +391,19 @@ export default function GeneratePage() {
   };
 
   const handleRefine = async () => {
-    if (!refinementPrompt || !generatedImage) return;
+    if (!refinementPrompt) return;
+    
+    // Get the image to refine (current or previous based on selection)
+    const imageToRefine = selectedImage === 'current' ? generatedImage : previousImage?.image;
+    if (!imageToRefine) return;
+    
     setIsLoading(true);
     try {
       // Get selected guidelines
       const guidelineIds = Array.from(selectedGuidelines);
       
       const result = await generationAPI.refineImage({
-        imageUri: generatedImage,
+        imageUri: imageToRefine,
         prompt: refinementPrompt,
         aspect_ratio: aspectRatio,
         guideline_ids: guidelineIds.length > 0 ? guidelineIds : undefined,
@@ -427,7 +441,18 @@ export default function GeneratePage() {
           throw new Error('Invalid image format in response');
         }
         
+        // Save current image as previous before setting new refined image
+        if (generatedImage) {
+          setPreviousImage({
+            image: generatedImage,
+            gcsUri: imageGcsUri,
+            thumbnailUri: imageThumbnailUri,
+            prompt: prompt
+          });
+        }
+        
         setGeneratedImage(imageUrl);
+        setSelectedImage('current');
         setRefinementPrompt('');
         
         toast({
@@ -453,6 +478,8 @@ export default function GeneratePage() {
     setGeneratedImage(null);
     setImageGcsUri(null);
     setImageThumbnailUri(null);
+    setPreviousImage(null);
+    setSelectedImage('current');
     setGeneratedVideo(null);
     setVideoGcsUri(null);
     setVideoThumbnailUri(null);
@@ -1041,13 +1068,47 @@ export default function GeneratePage() {
                 </div>
               )}
               {!isLoading && generatedImage && generatedImage !== '' && (
-                <div className="relative w-full h-full max-h-[50vh] flex items-center justify-center">
-                  <Image
-                    src={generatedImage}
-                    alt={prompt}
-                    fill
-                    className="object-contain rounded-md"
-                  />
+                <div className="w-full h-full flex flex-col space-y-4">
+                  {/* Image history selector - only show if we have a previous image */}
+                  {previousImage && (
+                    <div className="flex gap-2 p-2 bg-muted/50 rounded-lg">
+                      <Button
+                        variant={selectedImage === 'previous' ? 'default' : 'outline'}
+                        size="sm"
+                        onClick={() => setSelectedImage('previous')}
+                        className="flex-1"
+                      >
+                        Previous
+                      </Button>
+                      <Button
+                        variant={selectedImage === 'current' ? 'default' : 'outline'}
+                        size="sm"
+                        onClick={() => setSelectedImage('current')}
+                        className="flex-1"
+                      >
+                        Current
+                      </Button>
+                    </div>
+                  )}
+                  
+                  {/* Display selected image */}
+                  <div className="relative flex-1 min-h-[400px] w-full">
+                    <Image
+                      src={selectedImage === 'current' ? generatedImage : (previousImage?.image || generatedImage)}
+                      alt={selectedImage === 'current' ? prompt : (previousImage?.prompt || prompt)}
+                      fill
+                      sizes="(max-width: 768px) 100vw, 50vw"
+                      className="object-contain rounded-md"
+                      priority
+                    />
+                  </div>
+                  
+                  {/* Show which image is selected */}
+                  {previousImage && (
+                    <div className="text-center text-sm text-muted-foreground">
+                      Viewing: {selectedImage === 'current' ? 'Current Generation' : 'Previous Generation'}
+                    </div>
+                  )}
                 </div>
               )}
               {!isLoading && generatedVideo && (
@@ -1113,7 +1174,8 @@ export default function GeneratePage() {
                     className="w-full"
                     onClick={() => setIsAddToAssetsModalOpen(true)}
                   >
-                    <Plus className="mr-2 h-4 w-4" /> Add to Assets
+                    <Plus className="mr-2 h-4 w-4" /> 
+                    {previousImage && selectedImage === 'previous' ? 'Add Previous to Assets' : 'Add to Assets'}
                   </Button>
                 </div>
               </div>
@@ -1124,11 +1186,27 @@ export default function GeneratePage() {
       <AddToAssetsModal
         isOpen={isAddToAssetsModalOpen}
         onClose={() => setIsAddToAssetsModalOpen(false)}
-        assetUrl={currentResult}
+        assetUrl={generationType === 'image' && selectedImage === 'previous' && previousImage 
+          ? previousImage.image 
+          : currentResult}
         assetType={generationType}
-        gcsUri={generationType === 'video' ? videoGcsUri : generationType === 'image' ? imageGcsUri : null}
-        thumbnailUri={generationType === 'video' ? videoThumbnailUri : generationType === 'image' ? imageThumbnailUri : null}
-        prompt={prompt}
+        gcsUri={generationType === 'video' 
+          ? videoGcsUri 
+          : (generationType === 'image' 
+            ? (selectedImage === 'previous' && previousImage 
+              ? previousImage.gcsUri 
+              : imageGcsUri) 
+            : null)}
+        thumbnailUri={generationType === 'video' 
+          ? videoThumbnailUri 
+          : (generationType === 'image' 
+            ? (selectedImage === 'previous' && previousImage 
+              ? previousImage.thumbnailUri 
+              : imageThumbnailUri) 
+            : null)}
+        prompt={selectedImage === 'previous' && previousImage 
+          ? previousImage.prompt 
+          : prompt}
         onSuccess={() => {
           setIsAddToAssetsModalOpen(false);
           toast({title: "Success", description: "Asset saved successfully."});
