@@ -38,8 +38,7 @@ import type {
   AspectRatio,
   ImageResolution,
   PersonGeneration,
-  SafetyFilterLevel,
-  VideoFormat
+  SafetyFilterLevel
 } from '@/lib/types';
 import {
   DropdownMenu,
@@ -104,7 +103,6 @@ export default function GeneratePage() {
   const [outputCompressionQuality, setOutputCompressionQuality] = useState<number | undefined>(90);
 
   const [includeAudio, setIncludeAudio] = useState(true);
-  const [outputFormat, setOutputFormat] = useState<VideoFormat>('video/mp4' as VideoFormat);
 
   const {startPolling, stopPolling} = usePolling(async (operationName: string) => {
     try {
@@ -283,8 +281,7 @@ export default function GeneratePage() {
           aspectRatio,
           durationSeconds: videoDuration,
           resolution: videoResolution,
-          includeAudio,
-          outputFormat: outputFormat === 'video/webm' ? 'WEBM' : 'MP4'
+          includeAudio
         };
 
         if (inputImages.length > 0) {
@@ -340,8 +337,7 @@ export default function GeneratePage() {
         aspectRatio,
         durationSeconds: videoDuration,
         resolution: videoResolution,
-        includeAudio,
-        outputFormat: outputFormat === 'video/webm' ? 'WEBM' : 'MP4'
+        includeAudio
       };
       if (inputImages.length > 0) {
         const [startImageFile, endImageFile] = inputImages;
@@ -696,16 +692,6 @@ export default function GeneratePage() {
                             <p className="text-sm text-muted-foreground">Generate audio for the video.</p>
                           </div>
                           <Switch checked={includeAudio} onCheckedChange={setIncludeAudio}/>
-                        </div>
-                        <div className="space-y-2">
-                          <Label>Output Format</Label>
-                          <Select value={outputFormat} onValueChange={(value) => setOutputFormat(value as VideoFormat)}>
-                            <SelectTrigger><SelectValue/></SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="video/mp4">MP4</SelectItem>
-                              <SelectItem value="video/webm">WEBM</SelectItem>
-                            </SelectContent>
-                          </Select>
                         </div>
                       </>
                     )}

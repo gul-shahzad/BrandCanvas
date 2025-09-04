@@ -21,7 +21,6 @@ from backend.video.models import (
   VideoOperationStatus,
   AspectRatio,
   VideoResolution,
-  VideoFormat,
 )
 from backend.video.service import VideoService
 from backend.core.config import settings
@@ -62,7 +61,6 @@ class GenerateVideoRequest(BaseModel):
   resolution: str = "1080p"
   duration_seconds: int = 5
   include_audio: bool = False
-  output_format: str = "MP4"
   start_frame: Optional[str] = None  # Base64 encoded image
   end_frame: Optional[str] = None  # Base64 encoded image
   guideline_ids: Optional[list[str]] = None  # Brand guideline IDs
@@ -73,7 +71,6 @@ class EditVideoRequest(BaseModel):
 
   source_video: str  # Base64 encoded video
   instruction: str
-  output_format: str = "MP4"
   guideline_ids: Optional[list[str]] = None  # Brand guideline IDs
 
 
@@ -112,12 +109,6 @@ async def generate_video(
     }
     resolution = resolution_map.get(request.resolution, VideoResolution.RESOLUTION_HD)
 
-    # Map format string to enum
-    format_map = {
-      "MP4": VideoFormat.MP4,
-      "WEBM": VideoFormat.WEBM,
-    }
-    output_format = format_map.get(request.output_format, VideoFormat.MP4)
 
     # Process frame images if provided
     start_frame_data = None
@@ -155,7 +146,6 @@ async def generate_video(
       resolution=resolution,
       duration_seconds=request.duration_seconds,
       include_audio=request.include_audio,
-      output_format=output_format,
       start_frame=start_frame_data,
       end_frame=end_frame_data,
       start_frame_mime_type=start_frame_mime_type,
@@ -199,7 +189,6 @@ async def edit_video(
     service_request = VideoEditRequest(
       source_video=request.source_video,
       instruction=request.instruction,
-      output_format=request.output_format,
       guideline_ids=request.guideline_ids,
     )
 

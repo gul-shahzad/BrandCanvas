@@ -25,11 +25,6 @@ class VideoResolution(str, Enum):
   RESOLUTION_HD = "1920x1080"  # HD resolution
 
 
-class VideoFormat(str, Enum):
-  MP4 = "video/mp4"
-  WEBM = "video/webm"
-
-
 class VideoGenerationRequest(BaseModel):
   prompt: str = Field(..., description="Text prompt for video generation")
   start_frame: str | None = Field(None, description="Base64 encoded start frame image")
@@ -56,9 +51,6 @@ class VideoGenerationRequest(BaseModel):
   )
   add_watermark: bool = Field(True, description="Add watermark to generated video")
   include_audio: bool = Field(True, description="Include audio in the generated video")
-  output_format: VideoFormat = Field(
-    VideoFormat.MP4, description="Output format for generated video"
-  )
   guideline_ids: list[str] | None = Field(
     None, description="Guideline identifiers for aligned video generation"
   )
@@ -105,10 +97,7 @@ class VideoEditRequest(BaseModel):
   instruction: str = Field(..., description="Editing instruction for the video")
   source_video: str = Field(..., description="Base64 encoded source video")
   source_mime_type: str = Field(
-    VideoFormat.MP4, description="MIME type of source video"
-  )
-  output_format: VideoFormat = Field(
-    VideoFormat.MP4, description="Output format for edited video"
+    "video/mp4", description="MIME type of source video"
   )
   guideline_ids: list[str] | None = Field(
     None, description="Guideline identifiers for aligned video editing"
