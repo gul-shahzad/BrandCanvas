@@ -21,12 +21,14 @@ import {VideoAPIClient} from '../../lib/api/video';
 // Define the input schema for the generateVideoFromTextPrompt flow.
 const GenerateVideoFromTextPromptInputSchema = z.object({
   prompt: z.string().describe('The text prompt to use to generate the video.'),
+  negativePrompt: z.string().optional().describe('What to avoid in the generated video.'),
   durationSeconds: z.number().optional().describe('The duration of the video in seconds.'),
   aspectRatio: z.string().optional().describe('The aspect ratio of the video.'),
   resolution: z.string().optional().describe('The resolution of the video (720p or 1080p).'),
   startImage: z.string().optional().describe('Base64-encoded start frame image.'),
   endImage: z.string().optional().describe('Base64-encoded end frame image.'),
   includeAudio: z.boolean().optional().describe('Whether to include audio in the generated video.'),
+  guidelineIds: z.array(z.string()).optional().describe('Brand guideline IDs to apply to the video.'),
   authToken: z.string().optional().describe('Firebase auth token for API authentication.'),
 });
 
@@ -92,12 +94,14 @@ const generateVideoFromTextPromptFlow = ai.defineFlow(
     // Prepare the request for our backend
     const request = {
       prompt: input.prompt,
+      negativePrompt: input.negativePrompt,  // Pass negative prompt
       durationSeconds: input.durationSeconds || 8,
       aspectRatio: input.aspectRatio || '16:9',
       resolution: input.resolution || '1080p',
       startFrame: input.startImage,  // Pass frame images if provided
       endFrame: input.endImage,      // Pass frame images if provided
       includeAudio: input.includeAudio || false,  // Include audio flag
+      guidelineIds: input.guidelineIds,  // Pass brand guideline IDs
     };
 
     try {
