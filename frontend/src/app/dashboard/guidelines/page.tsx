@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import type { Guideline, Criteria } from '@/lib/types';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
@@ -96,9 +96,9 @@ export default function GuidelinesPage() {
                     <div className="space-y-2 pr-2">
                       {guideline.criteria?.map(c => (
                         <div key={c.criterion_id} className="p-3 border rounded-md bg-muted/50">
-                          <p className="font-semibold flex justify-between items-center">
+                          <div className="font-semibold flex justify-between items-center">
                             {c.name} <Badge variant="secondary">{c.severity}</Badge>
-                          </p>
+                          </div>
                           <p className="text-sm text-muted-foreground mt-1">{c.criterion_value}</p>
                         </div>
                       ))}
@@ -178,7 +178,7 @@ function UploadGuidelineDialog({ isOpen, onClose, onUploadSuccess }: UploadGuide
       setFile(e.dataTransfer.files[0]);
     }
   };
-  
+
   const handleRemoveFile = (e: React.MouseEvent) => {
     e.stopPropagation();
     setFile(null);
@@ -328,7 +328,7 @@ function EditGuidelineDialog({ isOpen, onClose, onUpdateSuccess, guideline }: Ed
       setFile(e.dataTransfer.files[0]);
     }
   };
-  
+
   const handleRemoveFile = (e: React.MouseEvent) => {
     e.stopPropagation();
     setFile(null);
