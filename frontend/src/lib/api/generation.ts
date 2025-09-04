@@ -9,10 +9,7 @@ export interface RefineImageRequest {
   imageUri: string;
   prompt: string;
   aspect_ratio?: string;
-}
-
-export interface RefineImageResponse {
-  refinedImageUri: string;
+  guideline_ids?: string[];
 }
 
 export class GenerationAPIClient extends AuthenticatedAPIClient {
@@ -103,12 +100,22 @@ export class GenerationAPIClient extends AuthenticatedAPIClient {
    */
   async refineImage(
     request: RefineImageRequest
-  ): Promise<RefineImageResponse> {
+  ): Promise<ImageGenerationResponse> {
+    // Extract base64 from data URL if needed
+    let imageBase64 = request.imageUri;
+    if (request.imageUri.startsWith('data:')) {
+      const base64Index = request.imageUri.indexOf('base64,');
+      if (base64Index !== -1) {
+        imageBase64 = request.imageUri.substring(base64Index + 7);
+      }
+    }
+    
     const requestBody = {
       prompt: request.prompt,
-      images: [request.imageUri],
+      images: [imageBase64],
       number_of_images: 1,
       aspect_ratio: request.aspect_ratio || '1:1',
+      guideline_ids: request.guideline_ids,
     };
 
     const response = await this.authenticatedFetch(
@@ -125,16 +132,7 @@ export class GenerationAPIClient extends AuthenticatedAPIClient {
       throw new Error(error.detail || 'Failed to refine image');
     }
 
-    const responseData = (await response.json()) as ImageGenerationResponse;
-
-    if (!responseData.images || responseData.images.length === 0) {
-      throw new Error('No image returned from refinement process.');
-    }
-
-    const refinedImage = responseData.images[0] as any;
-    const refinedImageUri = `data:${refinedImage.mime_type};base64,${refinedImage.image_bytes}`;
-
-    return { refinedImageUri };
+    return response.json();
   }
 }
 
