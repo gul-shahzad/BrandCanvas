@@ -49,27 +49,9 @@ import {Switch} from '@/components/ui/switch';
 import {videoAPI, VideoGenerationRequest} from '@/lib/api/video';
 import {generationAPI} from '@/lib/api/generation';
 import {assetsAPI} from '@/lib/api/assets';
+import { guidelinesAPI } from '@/lib/api/guidelines';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
-
-const placeholderGuidelines: Guideline[] = [
-  {
-    guideline_id: '1',
-    name: 'Primary Brand Guidelines',
-    applicable_categories: [CategoryEnum.IMAGE, CategoryEnum.VIDEO],
-    description:
-      'Core color and logo usage rules. Our main colors are #4285F4 (blue) and #E3F2FD (light blue). Logo should always have 24px padding...',
-    file_uri: ''
-  },
-  {
-    guideline_id: '2',
-    name: 'Social Media Kit',
-    applicable_categories: [CategoryEnum.IMAGE, CategoryEnum.VIDEO, CategoryEnum.LINKEDIN_POST],
-    description:
-      'Guidelines for social media platforms. For TikTok videos, use upbeat music and fast cuts. For LinkedIn, maintain a professional tone.',
-    file_uri: ''
-  },
-];
 
 export default function GeneratePage() {
   const [generationType, setGenerationType] = useState<'image' | 'video' >(
@@ -89,6 +71,7 @@ export default function GeneratePage() {
   const [isPolling, setIsPolling] = useState(false);
   const [refinementPrompt, setRefinementPrompt] = useState('');
   const [videoRefinementPrompt, setVideoRefinementPrompt] = useState('');
+  const [allGuidelines, setAllGuidelines] = useState<Guideline[]>([]);
   const [selectedGuidelines, setSelectedGuidelines] = useState<Set<string>>(
     new Set()
   );
@@ -115,6 +98,24 @@ export default function GeneratePage() {
   >(90);
 
   const [includeAudio, setIncludeAudio] = useState(true);
+
+  useEffect(() => {
+    const fetchGuidelines = async () => {
+      try {
+        const guidelines = await guidelinesAPI.listGuidelines();
+        setAllGuidelines(guidelines);
+      } catch (error) {
+        console.error("Failed to fetch guidelines:", error);
+        toast({
+          variant: "destructive",
+          title: "Error",
+          description: "Failed to load brand guidelines.",
+        });
+      }
+    };
+
+    fetchGuidelines();
+  }, []);
 
   const {startPolling, stopPolling} = usePolling(
     async (operationName: string) => {
@@ -188,7 +189,7 @@ export default function GeneratePage() {
     if (selectedGuidelines.size === 0) {
       return prompt;
     }
-    const selected = placeholderGuidelines.filter(g =>
+    const selected = allGuidelines.filter(g =>
       selectedGuidelines.has(g.guideline_id)
     );
     const guidelinesText = selected
@@ -636,7 +637,7 @@ export default function GeneratePage() {
                   <DropdownMenuContent className="w-[--radix-dropdown-menu-trigger-width]">
                     <DropdownMenuLabel>Apply Guidelines</DropdownMenuLabel>
                     <DropdownMenuSeparator />
-                    {placeholderGuidelines.map(g => (
+                    {allGuidelines.map(g => (
                       <DropdownMenuCheckboxItem
                         key={g.guideline_id}
                         checked={selectedGuidelines.has(g.guideline_id)}
@@ -1235,7 +1236,7 @@ function AddToAssetsModal({
 
     setIsSaving(true);
     try {
-      let gcsPath: string;
+      let gcsPath;
       
       // If we have a GCS URI directly (for videos), use it
       if (gcsUri) {
