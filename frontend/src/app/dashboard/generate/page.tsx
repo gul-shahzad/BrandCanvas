@@ -125,11 +125,18 @@ export default function GeneratePage() {
         if (status.error) {
           toast({variant: 'destructive', title: 'Video Generation Failed', description: status.error});
         } else if (status.videoUri) {
-          const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
-          const videoUrl = status.videoUri.startsWith('http')
-            ? status.videoUri
-            : `${API_URL}${status.videoUri}`;
-          setGeneratedVideo(videoUrl);
+          // Handle base64 data URLs or regular URLs
+          if (status.videoUri.startsWith('data:')) {
+            // Already a data URL, use as-is
+            setGeneratedVideo(status.videoUri);
+          } else if (status.videoUri.startsWith('http')) {
+            // Full URL, use as-is
+            setGeneratedVideo(status.videoUri);
+          } else {
+            // Relative URL, prepend API URL
+            const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+            setGeneratedVideo(`${API_URL}${status.videoUri}`);
+          }
         }
       }
     } catch (error) {
@@ -589,14 +596,6 @@ export default function GeneratePage() {
                           <SelectItem value="8">8 Seconds</SelectItem>
                         </SelectContent>
                       </Select>
-                    </div>
-                    <div className="flex items-center space-x-2">
-                      <Switch
-                        id="include-audio"
-                        checked={includeAudio}
-                        onCheckedChange={setIncludeAudio}
-                      />
-                      <Label htmlFor="include-audio">Include Audio</Label>
                     </div>
                   </>
                 )}

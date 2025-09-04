@@ -361,17 +361,32 @@ class VideoService:
               if hasattr(video, "video") and hasattr(video.video, "uri"):
                 gcs_uri = video.video.uri
 
-                # Return a proxy URL for the video
+                # Download video and return as base64 data URL
                 if gcs_uri.startswith("gs://"):
-                  # Parse the GCS URI
-                  # Format: gs://bucket-name/path/to/file
-                  gcs_path = gcs_uri[5:]  # Remove 'gs://'
-
-                  # Return a proxy URL that goes through our backend
-                  # The backend will stream the video from GCS
-                  proxy_url = f"/api/v1/video/stream/{gcs_path}"
-                  video_uris.append(proxy_url)
-                  logger.info(f"Video will be streamed via proxy: {proxy_url}")
+                  try:
+                    # Parse the GCS URI
+                    # Format: gs://bucket-name/path/to/file
+                    gcs_path = gcs_uri[5:]  # Remove 'gs://'
+                    bucket_name, blob_path = gcs_path.split('/', 1)
+                    
+                    # Download the video from GCS
+                    from google.cloud import storage
+                    storage_client = storage.Client(project=settings.PROJECT_ID)
+                    bucket = storage_client.bucket(bucket_name)
+                    blob = bucket.blob(blob_path)
+                    video_content = blob.download_as_bytes()
+                    
+                    # Convert to base64 data URL
+                    video_base64 = base64.b64encode(video_content).decode('utf-8')
+                    data_url = f"data:video/mp4;base64,{video_base64}"
+                    video_uris.append(data_url)
+                    logger.info(f"Video converted to base64 data URL")
+                  except Exception as e:
+                    logger.error(f"Error downloading video from GCS: {e}")
+                    # Fallback to proxy URL if download fails
+                    proxy_url = f"/api/v1/videos/{gcs_path}/stream"
+                    video_uris.append(proxy_url)
+                    logger.info(f"Fallback to proxy URL: {proxy_url}")
                 else:
                   video_uris.append(gcs_uri)
           else:

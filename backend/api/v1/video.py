@@ -226,8 +226,8 @@ async def check_video_status(
     )
 
 
-@router.get("/stream/{video_path:path}")
-async def stream_video(video_path: str, current_user: dict = Depends(get_current_user)):
+@router.get("/{video_path:path}/stream")
+async def get_video_stream(video_path: str, current_user: dict = Depends(get_current_user)):
   """
   Get a video stream from GCS.
 
