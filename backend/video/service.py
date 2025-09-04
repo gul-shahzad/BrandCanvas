@@ -1,9 +1,13 @@
 import base64
+import io
 import logging
 import os
+import subprocess
+import tempfile
 import uuid
 from base64 import b64decode, b64encode
 from datetime import datetime
+from PIL import Image as PILImage
 
 from google import genai
 from google.cloud import storage
@@ -57,6 +61,80 @@ class VideoService:
     self.api_key = os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
 
     self.storage_client = storage.Client(project=settings.PROJECT_ID)
+
+  def _extract_video_thumbnail(self, video_bytes: bytes, time_offset: float = 1.0) -> bytes:
+    """
+    Extract a thumbnail from a video at a specified time offset.
+    
+    Args:
+        video_bytes: Video file bytes
+        time_offset: Time in seconds to extract the frame (default 1 second)
+    
+    Returns:
+        Thumbnail image bytes in JPEG format
+    """
+    try:
+      # Use ffmpeg to extract a frame from the video
+      # Save video to temp file
+      with tempfile.NamedTemporaryFile(suffix='.mp4', delete=False) as temp_video:
+        temp_video.write(video_bytes)
+        temp_video_path = temp_video.name
+      
+      # Extract frame to temp image file
+      with tempfile.NamedTemporaryFile(suffix='.jpg', delete=False) as temp_thumb:
+        temp_thumb_path = temp_thumb.name
+      
+      try:
+        # Use ffmpeg to extract a frame at the specified time
+        cmd = [
+          'ffmpeg',
+          '-i', temp_video_path,
+          '-ss', str(time_offset),  # Seek to time offset
+          '-vframes', '1',  # Extract 1 frame
+          '-vf', 'scale=300:-1',  # Scale to 300px width, maintain aspect ratio
+          '-q:v', '2',  # High quality JPEG
+          temp_thumb_path,
+          '-y'  # Overwrite output file
+        ]
+        
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        
+        if result.returncode != 0:
+          logger.error(f"ffmpeg error: {result.stderr}")
+          # Fallback: create a placeholder thumbnail
+          return self._create_placeholder_thumbnail()
+        
+        # Read the extracted thumbnail
+        with open(temp_thumb_path, 'rb') as f:
+          thumbnail_bytes = f.read()
+        
+        return thumbnail_bytes
+        
+      finally:
+        # Clean up temp files
+        if os.path.exists(temp_video_path):
+          os.unlink(temp_video_path)
+        if os.path.exists(temp_thumb_path):
+          os.unlink(temp_thumb_path)
+      
+    except Exception as e:
+      logger.error(f"Error extracting video thumbnail: {e}")
+      # Return a placeholder thumbnail on error
+      return self._create_placeholder_thumbnail()
+
+  def _create_placeholder_thumbnail(self) -> bytes:
+    """Create a placeholder thumbnail image."""
+    try:
+      # Create a simple gray placeholder image
+      img = PILImage.new('RGB', (300, 169), color=(128, 128, 128))
+      img_io = io.BytesIO()
+      img.save(img_io, format='JPEG', quality=85)
+      img_io.seek(0)
+      return img_io.read()
+    except Exception as e:
+      logger.error(f"Error creating placeholder thumbnail: {e}")
+      # Return empty bytes as last resort
+      return b''
 
   async def get_guideline_criteria(self, guideline_id: str) -> list[dict]:
     """
@@ -349,6 +427,8 @@ class VideoService:
           # Extract video URI from response
           video_uris = []
           gcs_uris = []  # Track original GCS URIs for asset creation
+          thumbnail_uris = []  # Track thumbnail URIs
+          thumbnail_data_url = None  # Initialize thumbnail data URL
           if (
             hasattr(operation, "result")
             and operation.result
@@ -358,7 +438,7 @@ class VideoService:
             logger.info(
               f"Found {len(operation.result.generated_videos)} generated videos"
             )
-            for video in operation.result.generated_videos:
+            for idx, video in enumerate(operation.result.generated_videos):
               if hasattr(video, "video") and hasattr(video.video, "uri"):
                 gcs_uri = video.video.uri
                 gcs_uris.append(gcs_uri)  # Store original GCS URI
@@ -378,7 +458,35 @@ class VideoService:
                     blob = bucket.blob(blob_path)
                     video_content = blob.download_as_bytes()
                     
-                    # Convert to base64 data URL
+                    # Extract and save thumbnail
+                    try:
+                      thumbnail_bytes = self._extract_video_thumbnail(video_content)
+                      
+                      # Save thumbnail to GCS
+                      thumbnail_blob_path = blob_path.replace('.mp4', f'_thumbnail_{idx}.jpg')
+                      thumbnail_blob_path = thumbnail_blob_path.replace('generated-videos/', 'video-thumbnails/')
+                      thumbnail_blob = bucket.blob(thumbnail_blob_path)
+                      thumbnail_blob.upload_from_string(
+                        thumbnail_bytes,
+                        content_type="image/jpeg"
+                      )
+                      
+                      thumbnail_gcs_uri = f"gs://{bucket_name}/{thumbnail_blob_path}"
+                      thumbnail_uris.append(thumbnail_gcs_uri)
+                      logger.info(f"Thumbnail saved to GCS: {thumbnail_gcs_uri}")
+                      
+                      # Also create base64 thumbnail for immediate display
+                      thumbnail_base64 = base64.b64encode(thumbnail_bytes).decode('utf-8')
+                      thumbnail_data_url = f"data:image/jpeg;base64,{thumbnail_base64}"
+                    except Exception as e:
+                      logger.error(f"Error extracting/saving thumbnail: {e}")
+                      # Use placeholder thumbnail if extraction fails
+                      placeholder_bytes = self._create_placeholder_thumbnail()
+                      thumbnail_base64 = base64.b64encode(placeholder_bytes).decode('utf-8')
+                      thumbnail_data_url = f"data:image/jpeg;base64,{thumbnail_base64}"
+                      thumbnail_uris.append(None)  # No GCS URI for placeholder
+                    
+                    # Convert video to base64 data URL
                     video_base64 = base64.b64encode(video_content).decode('utf-8')
                     data_url = f"data:video/mp4;base64,{video_base64}"
                     video_uris.append(data_url)
@@ -388,9 +496,11 @@ class VideoService:
                     # Fallback to proxy URL if download fails
                     proxy_url = f"/api/v1/videos/{gcs_path}/stream"
                     video_uris.append(proxy_url)
+                    thumbnail_uris.append(None)  # No thumbnail for fallback
                     logger.info(f"Fallback to proxy URL: {proxy_url}")
                 else:
                   video_uris.append(gcs_uri)
+                  thumbnail_uris.append(None)  # No thumbnail for non-GCS URIs
           else:
             logger.warning(
               f"Operation completed but no videos found in result. Result: {operation.result}"
@@ -405,7 +515,9 @@ class VideoService:
             video_uris=video_uris,
             metadata={
               "status": "completed",
-              "gcs_uris": gcs_uris  # Include GCS URIs in metadata for asset creation
+              "gcs_uris": gcs_uris,  # Include GCS URIs in metadata for asset creation
+              "thumbnail_uris": thumbnail_uris,  # Include thumbnail URIs
+              "thumbnail_data_url": thumbnail_data_url  # Include base64 thumbnail for immediate display
             },
           )
         elif operation.error:
