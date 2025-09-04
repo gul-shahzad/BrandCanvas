@@ -14,6 +14,7 @@ export interface VideoGenerationRequest {
   outputFormat?: string;
   startFrame?: string; // Base64 encoded image or data URL
   endFrame?: string; // Base64 encoded image or data URL
+  guidelineIds?: string[]; // Brand guideline IDs
 }
 
 export interface VideoEditRequest {
@@ -79,6 +80,7 @@ export class VideoAPIClient extends AuthenticatedAPIClient {
         output_format: request.outputFormat || 'MP4',
         start_frame: request.startFrame,
         end_frame: request.endFrame,
+        guideline_ids: request.guidelineIds,
       }),
     });
 

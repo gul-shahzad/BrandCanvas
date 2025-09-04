@@ -288,7 +288,8 @@ export default function GeneratePage() {
           aspectRatio,
           durationSeconds: videoDuration,
           resolution: videoResolution,
-          includeAudio
+          includeAudio,
+          guidelineIds: Array.from(selectedGuidelines)
         };
 
         if (inputImages.length > 0) {
@@ -344,7 +345,8 @@ export default function GeneratePage() {
         aspectRatio,
         durationSeconds: videoDuration,
         resolution: videoResolution,
-        includeAudio
+        includeAudio,
+        guidelineIds: Array.from(selectedGuidelines)
       };
       if (inputImages.length > 0) {
         const [startImageFile, endImageFile] = inputImages;
