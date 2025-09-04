@@ -1,7 +1,7 @@
 import logging
 import uuid
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, status, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from google import genai
 from google.cloud import storage
 from google.genai import types
@@ -64,6 +64,7 @@ Example Output Format:
 Now, analyze the provided document and generate the JSON.
 """
 
+
 @router.get(
   "",
   status_code=status.HTTP_200_OK,
@@ -101,11 +102,11 @@ async def list_guidelines(
   response_model=Guideline,
 )
 async def create_guideline(
-    name: str = Form(...),
-    description: str = Form(...),
-    applicable_categories: list[Category] = Form(...),
-    uploadedFile: UploadFile = File(...),
-    #current_user: dict = Depends(get_current_user),
+  name: str = Form(...),
+  description: str = Form(...),
+  applicable_categories: list[Category] = Form(...),
+  uploadedFile: UploadFile = File(...),
+  current_user: dict = Depends(get_current_user),
 ) -> Guideline:
   """
   Uploads a guideline document, parses it using AI, creates a Guideline object,
@@ -147,34 +148,34 @@ async def create_guideline(
   # 2. Use Gemini to extract structured data
   try:
     client = genai.Client(
-        vertexai=True,
-        project=settings.PROJECT_ID,
-        location=settings.LOCATION,
+      vertexai=True,
+      project=settings.PROJECT_ID,
+      location=settings.LOCATION,
     )
 
     category_enums = [cat.value for cat in Category]
     prompt = GUIDELINE_EXTRACTION_PROMPT.format(categories=", ".join(category_enums))
     guideline_file = types.Part.from_uri(
-        file_uri=file_uri, mime_type=uploadedFile.content_type
+      file_uri=file_uri, mime_type=uploadedFile.content_type
     )
     contents = types.Content(
-        role="user",
-        parts=[types.Part.from_text(text=prompt), guideline_file],
+      role="user",
+      parts=[types.Part.from_text(text=prompt), guideline_file],
     )
 
     logger.debug("Sending document to Gemini for extraction...")
     response = await client.aio.models.generate_content(
-        model="gemini-2.5-flash",
-        contents=contents,
-        config={
-            "response_mime_type": "application/json",
-            "response_schema": Guideline,
-        },
+      model="gemini-2.5-flash",
+      contents=contents,
+      config={
+        "response_mime_type": "application/json",
+        "response_schema": Guideline,
+      },
     )
     if not response.parsed:
       raise HTTPException(
-          status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-          detail="Failed to extract guideline criteria from document.",
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail="Failed to extract guideline criteria from document.",
       )
 
     # Use AI-extracted data but override with user-provided metadata
@@ -188,8 +189,8 @@ async def create_guideline(
   except Exception as e:
     logger.error(f"Error during Gemini processing: {e}")
     raise HTTPException(
-        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        detail=f"Failed to process document with AI: {str(e)}",
+      status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+      detail=f"Failed to process document with AI: {str(e)}",
     ) from e
 
   # 3. Persist to Firestore
