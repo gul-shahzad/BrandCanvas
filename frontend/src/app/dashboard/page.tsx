@@ -42,11 +42,9 @@ export default function DashboardPage() {
         setIsLoading(true);
         setError(null);
         const data = await assetsAPI.listAssetGroups();
-        // Sort by name descending as a proxy for recency and take the first 4
-        const sortedAssets = data
-          .sort((a, b) => b.name.localeCompare(a.name))
-          .slice(0, 4);
-        setRecentAssets(sortedAssets.map(transformAssetGroupToAsset));
+        // Take the first 4 assets (already sorted by newest first from the API)
+        const recentAssets = data.slice(0, 4);
+        setRecentAssets(recentAssets.map(transformAssetGroupToAsset));
       } catch (err) {
         setError(err instanceof Error ? err.message : 'An unknown error occurred');
         setRecentAssets([]);
