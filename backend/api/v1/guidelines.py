@@ -79,20 +79,24 @@ async def list_guidelines(
   current_user: dict = Depends(get_current_user),
 ) -> list[Guideline]:
   """
-  Retrieves all guideline documents from the Firestore database.
+  Retrieves all guideline documents from the Firestore database, sorted by newest first.
 
   This function queries the `guidelines` collection, fetches all
   documents, validates them against the `Guideline` model, and returns them
-  as a list.
+  as a list sorted by created_at in descending order.
 
   Returns:
-      A list of `Guideline` model instances.
+      A list of `Guideline` model instances sorted by newest first.
   """
   logger.debug("Fetching all guidelines from Firestore")
   guidelines = []
   async for doc in firestore_db.collection("guidelines").stream():
     guideline = Guideline.model_validate(doc.to_dict())
     guidelines.append(guideline)
+  
+  # Sort by created_at in descending order (newest first)
+  guidelines.sort(key=lambda x: x.created_at, reverse=True)
+  
   logger.debug(f"Successfully fetched {len(guidelines)} guidelines")
   return guidelines
 
