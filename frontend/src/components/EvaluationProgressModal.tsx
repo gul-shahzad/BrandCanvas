@@ -28,6 +28,7 @@ interface EvaluationProgressModalProps {
   onClose: () => void;
   reportId: string | null;
   onEvaluationComplete?: (result: CampaignEvaluationResult) => void;
+  onEvaluationFailed?: () => void;
   campaignName?: string;
 }
 
@@ -36,6 +37,7 @@ export function EvaluationProgressModal({
   onClose,
   reportId,
   onEvaluationComplete,
+  onEvaluationFailed,
   campaignName = 'Campaign'
 }: EvaluationProgressModalProps) {
   const [report, setReport] = useState<Report | null>(null);
@@ -47,6 +49,10 @@ export function EvaluationProgressModal({
   const handleComplete = useCallback((result: CampaignEvaluationResult) => {
     onEvaluationComplete?.(result);
   }, [onEvaluationComplete]);
+
+  const handleFailed = useCallback(() => {
+    onEvaluationFailed?.();
+  }, [onEvaluationFailed]);
 
   const handleClose = useCallback(() => {
     // Reset state when closing
@@ -121,6 +127,7 @@ export function EvaluationProgressModal({
             }
 
             if (updatedReport.status === ReportStatus.COMPLETED && updatedReport.result) {
+              // Call completion handler first (this resets the status)
               handleComplete(updatedReport.result);
               
               // Auto-close modal after a short delay to show the success state
@@ -128,6 +135,9 @@ export function EvaluationProgressModal({
                 handleClose();
               }, 1500);
             } else if (updatedReport.status === ReportStatus.FAILED) {
+              // Call failed handler first (this resets the status)
+              handleFailed();
+              
               // Auto-close modal after showing error
               setTimeout(() => {
                 handleClose();
@@ -163,7 +173,7 @@ export function EvaluationProgressModal({
       }
       setIsPolling(false);
     };
-  }, [isOpen, reportId, handleComplete, handleClose]); // Removed toast to prevent re-renders
+  }, [isOpen, reportId, handleComplete, handleFailed, handleClose]); // Removed toast to prevent re-renders
 
   const getStatusIcon = () => {
     if (!report) return <Loader2 className="h-5 w-5 animate-spin" />;
@@ -199,11 +209,8 @@ export function EvaluationProgressModal({
     }
   };
 
-  const canClose = report?.status === ReportStatus.COMPLETED || 
-                   report?.status === ReportStatus.FAILED;
-
   return (
-    <Dialog open={isOpen} onOpenChange={canClose ? onClose : undefined}>
+    <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent className="sm:max-w-[500px]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -292,17 +299,9 @@ export function EvaluationProgressModal({
 
         {/* Actions */}
         <div className="flex justify-end gap-2">
-          {canClose && (
-            <Button onClick={onClose}>
-              {report?.status === ReportStatus.COMPLETED ? 'View Results' : 'Close'}
-            </Button>
-          )}
-          {!canClose && (
-            <Button variant="outline" disabled>
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Evaluating...
-            </Button>
-          )}
+          <Button variant="outline" onClick={onClose}>
+            Close
+          </Button>
         </div>
       </DialogContent>
     </Dialog>

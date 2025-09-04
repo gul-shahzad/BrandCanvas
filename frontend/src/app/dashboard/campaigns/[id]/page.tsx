@@ -23,7 +23,8 @@ import {
   Play,
   Send,
   Trash2,
-  X
+  X,
+  Loader2
 } from 'lucide-react';
 import Link from 'next/link';
 import { useToast } from '@/hooks/use-toast';
@@ -86,6 +87,7 @@ export default function CampaignDetailPage() {
   const [evaluationReportId, setEvaluationReportId] = useState<string | null>(null);
   const [isEvaluationModalOpen, setIsEvaluationModalOpen] = useState(false);
   const [latestReport, setLatestReport] = useState<any>(null);
+  const [activeEvaluationStatus, setActiveEvaluationStatus] = useState<'idle' | 'running' | 'completed'>('idle');
 
   useEffect(() => {
     if (campaignId) {
@@ -93,6 +95,30 @@ export default function CampaignDetailPage() {
       fetchLatestReport();
     }
   }, [campaignId]);
+
+  // Monitor evaluation status if modal is closed but evaluation is running
+  useEffect(() => {
+    if (activeEvaluationStatus === 'running' && evaluationReportId && !isEvaluationModalOpen) {
+      const checkInterval = setInterval(async () => {
+        try {
+          const report = await campaignsAPI.getReport(evaluationReportId);
+          if (report.status === 'COMPLETED' || report.status === 'FAILED') {
+            console.log('Background check: Evaluation finished, resetting status');
+            setActiveEvaluationStatus('idle');
+            setEvaluationReportId(null);
+            if (report.status === 'COMPLETED' && report.result) {
+              setLatestReport(report.result);
+            }
+            clearInterval(checkInterval);
+          }
+        } catch (error) {
+          console.error('Failed to check evaluation status:', error);
+        }
+      }, 5000); // Check every 5 seconds when modal is closed
+
+      return () => clearInterval(checkInterval);
+    }
+  }, [activeEvaluationStatus, evaluationReportId, isEvaluationModalOpen]);
 
   const fetchCampaign = async () => {
     try {
@@ -132,10 +158,17 @@ export default function CampaignDetailPage() {
   const handleEvaluate = async () => {
     if (!campaign) return;
     
+    // If evaluation is already running, just open the modal
+    if (activeEvaluationStatus === 'running' && evaluationReportId) {
+      setIsEvaluationModalOpen(true);
+      return;
+    }
+    
     setIsEvaluating(true);
     try {
       const report = await campaignsAPI.evaluateCampaign(campaign.campaign_id);
       setEvaluationReportId(report.report_id);
+      setActiveEvaluationStatus('running');
       setIsEvaluationModalOpen(true);
       toast({ 
         title: 'Evaluation Started', 
@@ -154,10 +187,20 @@ export default function CampaignDetailPage() {
   };
   
   const handleEvaluationComplete = useCallback((result: any) => {
+    console.log('Evaluation completed, resetting status to idle');
     // Update the latest report with the new result
     setLatestReport(result);
+    setActiveEvaluationStatus('idle'); // Reset to idle when evaluation completes
+    setEvaluationReportId(null); // Clear the active evaluation
     // Don't fetch immediately to avoid race conditions
     // The data is already available from the evaluation result
+  }, []);
+
+  const handleEvaluationFailed = useCallback(() => {
+    console.log('Evaluation failed, resetting status to idle');
+    // Reset status when evaluation fails
+    setActiveEvaluationStatus('idle');
+    setEvaluationReportId(null);
   }, []);
 
   const handleSubmit = async () => {
@@ -418,11 +461,20 @@ export default function CampaignDetailPage() {
               <Button 
                 variant="default" 
                 onClick={handleEvaluate}
-                disabled={isEvaluating || !campaign.assets?.length || !campaign.guidelines?.length}
-                className="bg-blue-600 hover:bg-blue-700"
+                disabled={isEvaluating || (!campaign.assets?.length || !campaign.guidelines?.length) && activeEvaluationStatus !== 'running'}
+                className={activeEvaluationStatus === 'running' ? "bg-green-600 hover:bg-green-700 animate-pulse" : "bg-blue-600 hover:bg-blue-700"}
               >
-                <Play className="mr-2 h-4 w-4" />
-                {isEvaluating ? 'Evaluating...' : latestReport ? 'Re-Run Evaluation' : 'Run Evaluation'}
+                {activeEvaluationStatus === 'running' ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Evaluation in Progress...
+                  </>
+                ) : (
+                  <>
+                    <Play className="mr-2 h-4 w-4" />
+                    {isEvaluating ? 'Starting...' : latestReport ? 'Re-Run Evaluation' : 'Run Evaluation'}
+                  </>
+                )}
               </Button>
               <Button 
                 onClick={handleSubmit}
@@ -909,10 +961,12 @@ export default function CampaignDetailPage() {
         isOpen={isEvaluationModalOpen}
         onClose={() => {
           setIsEvaluationModalOpen(false);
-          setEvaluationReportId(null);
+          // Note: The status reset is handled by onEvaluationComplete/onEvaluationFailed
+          // We only need to handle the modal visibility here
         }}
         reportId={evaluationReportId}
         onEvaluationComplete={handleEvaluationComplete}
+        onEvaluationFailed={handleEvaluationFailed}
         campaignName={campaign?.name}
       />
     </div>
