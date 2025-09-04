@@ -20,7 +20,7 @@ source_credentials, project_id = default(
 impersonated_creds = impersonated_credentials.Credentials(
   source_credentials=source_credentials,
   target_principal=settings.GCS_SIGNER_SERVICE_ACCOUNT_EMAIL,
-  target_scopes=["https://www.googleapis.com/auth/devstorage.read_write"],
+  target_scopes=["https://www.googleapis.com/auth/cloud-platform"],
   # The signer is automatically created from source_credentials
 )
 storage_client = storage.Client(
