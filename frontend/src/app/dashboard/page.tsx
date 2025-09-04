@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import Image from 'next/image';
-import { ArrowRight, Folder, ImageIcon, Sparkles } from 'lucide-react';
+import { ArrowRight, Folder, ImageIcon, Sparkles, Play } from 'lucide-react';
 import Link from 'next/link';
 import type { Asset, AssetGroup, Campaign } from '@/lib/types';
 import { assetsAPI } from '@/lib/api/assets';
@@ -101,19 +101,62 @@ export default function DashboardPage() {
               <div className="grid grid-cols-2 gap-4">
                   {recentAssets.map(asset => {
                     const isVideo = asset.gcs_path.endsWith('.mp4') || asset.gcs_path.endsWith('.webm');
+                    const thumbnailIsImage = asset.thumbnailUrl && (
+                      asset.thumbnailUrl.includes('.jpg') ||
+                      asset.thumbnailUrl.includes('.jpeg') ||
+                      asset.thumbnailUrl.includes('.png') ||
+                      asset.thumbnailUrl.includes('.webp') ||
+                      !asset.thumbnailUrl.includes('.mp4')
+                    );
                     return (
                       <Link href="/dashboard/assets" key={asset.id} className="group relative block overflow-hidden rounded-md">
-                          {isVideo ? (
-                            <video
-                              src={asset.thumbnailUrl}
-                              muted
-                              loop
-                              playsInline
-                              className="w-full h-full object-cover transition-transform group-hover:scale-105"
-                            />
-                          ) : (
-                            <Image src={asset.thumbnailUrl} alt={asset.name} width={300} height={200} className="w-full object-cover aspect-video transition-transform group-hover:scale-105" />
-                          )}
+                          <div className="relative w-full aspect-video bg-muted">
+                            {asset.thumbnailUrl ? (
+                              isVideo && !thumbnailIsImage ? (
+                                // For videos where thumbnail is also a video file, use video element
+                                <>
+                                  <video
+                                    src={asset.thumbnailUrl}
+                                    className="w-full h-full object-cover transition-transform group-hover:scale-105"
+                                    muted
+                                    playsInline
+                                    onLoadedData={(e) => {
+                                      // Capture first frame
+                                      const video = e.target as HTMLVideoElement;
+                                      video.currentTime = 0;
+                                    }}
+                                  />
+                                  <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 pointer-events-none">
+                                    <div className="bg-white/90 backdrop-blur-sm rounded-full p-2 shadow-lg group-hover:scale-110 transition-transform">
+                                      <Play className="h-5 w-5 text-gray-900 fill-gray-900 ml-0.5" />
+                                    </div>
+                                  </div>
+                                </>
+                              ) : (
+                                // For images or video thumbnails that are images
+                                <>
+                                  <Image 
+                                    src={asset.thumbnailUrl} 
+                                    alt={asset.name} 
+                                    fill
+                                    sizes="(max-width: 768px) 100vw, 50vw"
+                                    className="object-cover transition-transform group-hover:scale-105" 
+                                  />
+                                  {isVideo && (
+                                    <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 pointer-events-none">
+                                      <div className="bg-white/90 backdrop-blur-sm rounded-full p-2 shadow-lg group-hover:scale-110 transition-transform">
+                                        <Play className="h-5 w-5 text-gray-900 fill-gray-900 ml-0.5" />
+                                      </div>
+                                    </div>
+                                  )}
+                                </>
+                              )
+                            ) : (
+                              <div className="flex items-center justify-center h-full bg-gray-200">
+                                <ImageIcon className="h-8 w-8 text-gray-400" />
+                              </div>
+                            )}
+                          </div>
                           <div className="absolute bottom-0 left-0 right-0 bg-black/50 p-2 text-white">
                               <p className="text-xs font-semibold truncate">{asset.campaign} - {asset.name}</p>
                           </div>
