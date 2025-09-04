@@ -569,7 +569,7 @@ export default function GeneratePage() {
 
   const currentResult =
     generationType === 'image' ? generatedImage : generatedVideo;
-  const showRefine = generationType === 'image' && currentResult;
+  const showRefine = currentResult && (generationType === 'image' || generationType === 'video');
 
   // @ts-ignore
   // @ts-ignore
@@ -1071,8 +1071,8 @@ export default function GeneratePage() {
         </div>
 
         <div className="sticky top-24">
-          <Card className="h-[70vh] flex flex-col">
-            <CardContent className="p-6 flex-1 flex flex-col items-center justify-center bg-muted/20 rounded-t-lg">
+          <Card className="h-[70vh] flex flex-col overflow-hidden">
+            <CardContent className="p-4 flex-1 flex flex-col items-center justify-center bg-muted/20 rounded-t-lg overflow-auto">
               {isLoading && (
                 <div className="flex flex-col items-center gap-4 text-muted-foreground">
                   <Sparkles className="h-16 w-16 animate-pulse text-primary" />
@@ -1084,7 +1084,7 @@ export default function GeneratePage() {
                 </div>
               )}
               {!isLoading && generatedImage && generatedImage !== '' && (
-                <div className="relative w-full h-full">
+                <div className="relative w-full h-full max-h-[50vh] flex items-center justify-center">
                   <Image
                     src={generatedImage}
                     alt={prompt}
@@ -1094,13 +1094,13 @@ export default function GeneratePage() {
                 </div>
               )}
               {!isLoading && generatedVideo && (
-                <div className="relative w-full h-full">
+                <div className="relative w-full h-full max-h-[50vh] flex items-center justify-center">
                   <video
                     src={generatedVideo}
                     controls
                     autoPlay
                     loop
-                    className="w-full h-full object-contain rounded-md"
+                    className="max-w-full max-h-full object-contain rounded-md"
                     onError={e => {
                       const video = e.currentTarget as HTMLVideoElement;
                       console.error('Video playback error:', {
@@ -1131,15 +1131,22 @@ export default function GeneratePage() {
               )}
             </CardContent>
             {currentResult && !isLoading && (
-              <div className="border-t p-4 space-y-3">
+              <div className="border-t p-4 space-y-3 flex-shrink-0">
                 {showRefine && (
                   <div className="flex gap-2">
                     <Input
-                      placeholder="Refine with another prompt... (e.g., 'make it more vibrant')"
-                      value={refinementPrompt}
-                      onChange={e => setRefinementPrompt(e.target.value)}
+                      placeholder={generationType === 'video' 
+                        ? "Refine video... (e.g., 'make it more dynamic')"
+                        : "Refine with another prompt... (e.g., 'make it more vibrant')"}
+                      value={generationType === 'video' ? videoRefinementPrompt : refinementPrompt}
+                      onChange={e => generationType === 'video' 
+                        ? setVideoRefinementPrompt(e.target.value)
+                        : setRefinementPrompt(e.target.value)}
                     />
-                    <Button onClick={handleRefine} disabled={!refinementPrompt}>
+                    <Button 
+                      onClick={generationType === 'video' ? handleVideoRefine : handleRefine} 
+                      disabled={generationType === 'video' ? !videoRefinementPrompt : !refinementPrompt}
+                    >
                       <Wand2 className="h-4 w-4" />
                     </Button>
                   </div>
