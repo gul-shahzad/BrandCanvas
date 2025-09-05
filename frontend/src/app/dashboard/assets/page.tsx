@@ -150,6 +150,9 @@ export default function AssetsPage() {
       mode: 'refine'
     }));
     
+    // Close the modal before navigating
+    setSelectedAssetGroup(null);
+    
     router.push('/dashboard/generate');
   };
 
@@ -163,6 +166,9 @@ export default function AssetsPage() {
       name: selectedAsset.name,
       frameType: frameType
     }));
+    
+    // Close the modal before navigating
+    setSelectedAssetGroup(null);
     
     router.push('/dashboard/generate?tab=video');
   };

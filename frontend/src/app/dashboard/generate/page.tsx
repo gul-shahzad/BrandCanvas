@@ -164,9 +164,12 @@ export default function GeneratePage() {
         
         // Load the image from the URL
         fetch(asset.url)
-          .then(res => res.blob())
+          .then(res => {
+            if (!res.ok) throw new Error('Failed to fetch asset');
+            return res.blob();
+          })
           .then(blob => {
-            const file = new File([blob], asset.name, { type: blob.type });
+            const file = new File([blob], asset.name, { type: blob.type || 'image/jpeg' });
             
             if (asset.frameType === 'start') {
               setStartFrameFile(file);
@@ -175,6 +178,14 @@ export default function GeneratePage() {
               setEndFrameFile(file);
               setPrompt(`Create a video ending with ${asset.name}`);
             }
+          })
+          .catch(error => {
+            console.error('Error fetching asset:', error);
+            toast({
+              variant: 'destructive',
+              title: 'Error',
+              description: 'Failed to load the selected asset. Please try selecting it again.',
+            });
           });
       } catch (error) {
         console.error('Error loading video frame data:', error);
@@ -611,12 +622,18 @@ export default function GeneratePage() {
   };
 
   const handleAssetSelect = async (asset: AssetGroup) => {
+    // Close the modal immediately to prevent freezing
+    setIsAssetSelectorOpen(false);
+    
     try {
       // Fetch the asset image and convert to File
       if (asset.active_version?.url) {
         const response = await fetch(asset.active_version.url);
+        if (!response.ok) {
+          throw new Error(`Failed to fetch asset: ${response.statusText}`);
+        }
         const blob = await response.blob();
-        const file = new File([blob], asset.name, { type: blob.type });
+        const file = new File([blob], asset.name, { type: blob.type || 'image/jpeg' });
         
         if (assetSelectorMode === 'image') {
           // For image generation, add to input images
@@ -636,10 +653,17 @@ export default function GeneratePage() {
       }
     } catch (error) {
       console.error('Error loading asset:', error);
+      // If there's an error, clear the selection
+      if (assetSelectorMode === 'startFrame') {
+        setStartFrameFile(null);
+      } else if (assetSelectorMode === 'endFrame') {
+        setEndFrameFile(null);
+      }
+      
       toast({
         variant: 'destructive',
         title: 'Error',
-        description: 'Failed to load the selected asset',
+        description: error instanceof Error ? error.message : 'Failed to load the selected asset',
       });
     }
   };
