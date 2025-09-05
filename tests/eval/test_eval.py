@@ -78,6 +78,63 @@ def mock_eval_service():
     yield evaluator, mock_model_class, mock_part_class
 
 
+def test_evaluate_asset_with_na_verdict(mock_eval_service):
+  """
+  Tests that a verdict of 'N/A' is correctly excluded from the score calculation.
+  """
+  evaluator, mock_model_class, _ = mock_eval_service
+  mock_campaign = create_mock_campaign()
+  mock_model_instance = mock_model_class.return_value
+
+  mock_rubric_payload = {
+    "qas": [
+      {"criterion_id": "cr-logo-visible", "question": "if logo, is it visible?", "answer": "yes"},
+      {"criterion_id": "cr-background-simple", "question": "is background simple?", "answer": "yes"},
+    ]
+  }
+  mock_verdict_text = """
+    <question>Question: if logo, is it visible?\nVerdict: N/A</question>
+    <question>Question: is background simple?\nVerdict: Yes</question>
+    """
+  mock_model_instance.generate_content.side_effect = [
+    MagicMock(text=json.dumps(mock_rubric_payload)),
+    MagicMock(text=mock_verdict_text),
+  ]
+
+  result = evaluator.evaluate(mock_campaign)
+  asset_evaluation = result.results[0]
+
+  assert asset_evaluation.final_score == 1.0
+  assert asset_evaluation.guideline_verdicts[0].mean_score == 1.0
+  assert len(asset_evaluation.guideline_verdicts[0].verdicts) == 2
+
+  na_verdict = next(v for v in asset_evaluation.guideline_verdicts[0].verdicts if v.verdict == "n/a")
+  assert na_verdict is not None
+
+
+def test_evaluate_asset_where_all_verdicts_are_na(mock_eval_service):
+  """
+  Tests that if all verdicts for a guideline are N/A, the score is 0 and not an error.
+  """
+  evaluator, mock_model_class, _ = mock_eval_service
+  mock_campaign = create_mock_campaign()
+  mock_model_instance = mock_model_class.return_value
+
+  mock_rubric_payload = {"qas": [{"criterion_id": "cr-logo-visible", "question": "q1?", "answer": "yes"}]}
+  mock_verdict_text = "<question>Question: q1?\nVerdict: N/A</question>"
+  mock_model_instance.generate_content.side_effect = [
+    MagicMock(text=json.dumps(mock_rubric_payload)),
+    MagicMock(text=mock_verdict_text),
+  ]
+
+  result = evaluator.evaluate(mock_campaign)
+  asset_evaluation = result.results[0]
+
+  assert asset_evaluation.guideline_verdicts[0].mean_score == -1
+  assert asset_evaluation.final_score == -1
+  assert len(asset_evaluation.guideline_verdicts[0].verdicts) == 1
+
+
 def test_evaluate_asset_parses_and_enforces_blocker_rule(mock_eval_service):
   """
   Tests that the parser correctly overrides a BLOCKER's gt_answer to 'yes',

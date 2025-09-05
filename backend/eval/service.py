@@ -35,7 +35,7 @@ from backend.core.models import (
 logger = logging.getLogger(__name__)
 
 
-_VERDICT_REGEX = re.compile(r"Verdict:\s*(Yes|No)", re.IGNORECASE)
+_VERDICT_REGEX = re.compile(r"Verdict:\s*(Yes|No|N/A)", re.IGNORECASE)
 _QUESTION_REGEX = re.compile(r"Question:(.*?)Verdict:", re.DOTALL)
 _QUESTION_BLOCK_REGEX = re.compile("<question>(.*?)</question>", re.DOTALL)
 
@@ -59,7 +59,7 @@ ADDITIONAL GUIDANCE (e.g., negative prompts):
 EXAMPLE:
 Source Prompt: A close-up of a luxurious gold watch with a leather strap on a man's wrist.
 Brand Guideline Criteria to Enforce:
-- cr-logo-visible (Severity: BLOCKER): Our company logo must be clearly visible.
+- cr-logo-visible (Severity: BLOCKER): When a logo is present, it must be clearly visible and unobscured.
 - cr-background-style (Severity: WARNING): The background should be simple and not distracting.
 Additional Guidance:
 Avoid showing any text other than the brand logo.
@@ -87,8 +87,8 @@ Answer:
     }},
     {{
       "criterion_id": "cr-logo-visible",
-      "question": "Is the company logo clearly visible in the image?",
-      "justification": "This is a BLOCKER requirement from the brand guidelines (cr-logo-visible). The answer must be 'yes' as it is a required state.",
+      "question": "If a logo is present in the image, is it clearly visible and unobscured?",
+      "justification": "This is a BLOCKER requirement from the brand guidelines (cr-logo-visible). An image without a logo is not in violation, but if a logo exists, it must be visible.",
       "answer": "yes"
     }},
     {{
@@ -109,17 +109,18 @@ Answer:
 
 RUBRIC_VALIDATOR_PROMPT_TEMPLATE = """
 # Instructions
-Analyze the visual asset (image or video) below carefully. For each question, provide a verdict of "Yes" or "No" based on the visual content.
+Analyze the visual asset (image or video) below carefully. For each question, provide a verdict of "Yes", "No", or "N/A" (Not Applicable) based on the visual content.
 
 - "Yes" means the asset complies with the question's statement.
 - "No" means the asset does not comply.
+- "N/A" means the question is not applicable to the asset (e.g., a question about logo visibility for an image with no logo).
 
 {rubrics}
 
 # Output Format
 <question>
 Question: repeat the original question
-Verdict: Yes|No
+Verdict: Yes|No|N/A
 </question>
 """
 
@@ -234,17 +235,16 @@ class EvalService:
     Evaluates a list of visual assets against a dynamic set of guidelines.
     """
     logger.info("Starting campaign evaluation...")
-    all_asset_evaluations: list[AssetEvaluation] = []
-    for asset_group in campaign.assets:
-      asset_version = asset_group.active_version
-      asset_evaluation = self.evaluate_asset(
+    all_asset_evaluations = [
+      self.evaluate_asset(
         asset_id=asset_group.id,
-        asset_uri=asset_version.gcs_path,
-        description=asset_version.source_prompt,
+        asset_uri=asset_group.active_version.gcs_path,
+        description=asset_group.active_version.source_prompt,
         guidelines=campaign.guidelines,
         additional_guidance=campaign.additional_guidance,
       )
-      all_asset_evaluations.append(asset_evaluation)
+      for asset_group in campaign.assets
+    ]
 
     campaign_mean_score = np.mean([res.final_score for res in all_asset_evaluations]) if all_asset_evaluations else 0
     logger.info(f"Overall campaign mean score: {campaign_mean_score}")
@@ -310,11 +310,15 @@ class EvalService:
       verdict = all_verdicts.get(question_lower, "No Verdict").lower()
       gt_answer = rubric.gt_answer.lower()
 
-      score = 1.0 if verdict == gt_answer else 0.0
-      scores.append(score)
       criterion_verdicts.append(CriterionVerdict(**rubric.model_dump(), verdict=verdict))
 
-    mean_score = np.mean(scores) if scores else 0
+      if verdict == "n/a":
+        continue
+
+      score = 1.0 if verdict == gt_answer else 0.0
+      scores.append(score)
+
+    mean_score = np.mean(scores) if scores else -1.0
     return mean_score, criterion_verdicts
 
   @staticmethod
