@@ -246,8 +246,8 @@ export function AssetModal({
   return (
     <>
       <Dialog open={!!asset} onOpenChange={onClose}>
-        <DialogContent className="max-w-5xl flex flex-col">
-        <DialogHeader>
+        <DialogContent className="max-w-5xl max-h-[90vh] flex flex-col overflow-hidden">
+        <DialogHeader className="flex-shrink-0">
           <DialogTitle className="font-headline text-2xl flex items-center">
             {isEditing ? (
               <>
@@ -262,9 +262,9 @@ export function AssetModal({
             {isEditing ? 'Modify the details and alignment score for your asset.' : currentAsset.category}
           </DialogDescription>
         </DialogHeader>
-        <Separator />
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 flex-1 overflow-y-auto pr-2">
-          <div className="lg:col-span-2 relative bg-muted/30 rounded-lg min-h-[400px] md:min-h-[500px]">
+        <Separator className="flex-shrink-0" />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 flex-1 overflow-y-auto pr-2 pb-4">
+          <div className="lg:col-span-2 relative bg-muted/30 rounded-lg h-[300px] sm:h-[350px] md:h-[400px] lg:h-[450px]">
             {(currentAsset.active_version.gcs_path.endsWith('.mp4') || currentAsset.active_version.gcs_path.endsWith('.webm')) ? (
               <video
                 src={currentAsset.active_version.url}
@@ -275,7 +275,7 @@ export function AssetModal({
                 style={{ objectPosition: 'center' }}
               />
             ) : (
-              <Image src={currentAsset.active_version.url} alt={currentAsset.name} fill sizes="(max-width: 768px) 100vw, 66vw" className="object-contain rounded-md" style={{ objectPosition: 'top' }}/>
+              <Image src={currentAsset.active_version.url} alt={currentAsset.name} fill sizes="(max-width: 768px) 100vw, 66vw" className="object-contain rounded-md" style={{ objectPosition: 'center' }}/>
             )}
           </div>
           <div className="space-y-6">
@@ -396,7 +396,7 @@ export function AssetModal({
                 <CardHeader>
                   <CardTitle>Detailed Evaluation Results</CardTitle>
                 </CardHeader>
-                <CardContent className="max-h-[400px] overflow-y-auto">
+                <CardContent className="max-h-[300px] overflow-y-auto">
                   <Accordion type="single" collapsible className="w-full">
                     {evaluationResult.guideline_verdicts.map((guidelineVerdict, index) => {
                       const guideline = guidelines.find(g => g.guideline_id === guidelineVerdict.guideline_id);
@@ -437,7 +437,7 @@ export function AssetModal({
             </div>
           )}
         </div>
-        <DialogFooter className="!justify-between">
+        <DialogFooter className="!justify-between flex-shrink-0 mt-4">
           <div className="flex gap-2">
             {onAssetDelete && (
               <Button variant="destructive" onClick={() => setIsDeleteAlertOpen(true)}>
