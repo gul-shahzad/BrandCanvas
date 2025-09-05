@@ -19,9 +19,9 @@ from backend.core.models import (
   AssetEvaluation,
   Campaign,
   CampaignEvaluationResult,
-  Guideline,
   CriterionRubric,
   CriterionVerdict,
+  Guideline,
   GuidelineVerdict,
 )
 
@@ -236,7 +236,7 @@ class EvalService:
     logger.debug(f"Calling Vertex AI model for guideline {guideline.guideline_id}")
     try:
       response = self.model.generate_content(
-        prompt, generation_config={"temperature": 0.4, "max_output_tokens": 2048}
+        prompt, generation_config={"temperature": 0.1, "max_output_tokens": 2048}
       )
       logger.debug(
         f"Received response from model for guideline {guideline.guideline_id}"
@@ -261,7 +261,7 @@ class EvalService:
     try:
       response = self.model.generate_content(
         [asset_part, prompt],
-        generation_config={"temperature": 0.4, "max_output_tokens": 2048},
+        generation_config={"temperature": 0.1, "max_output_tokens": 2048},
       )
       logger.debug(f"Raw verdict response from model:\n{response.text}")
       return self._parse_rubric_results(response.text)
