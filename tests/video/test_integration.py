@@ -128,7 +128,7 @@ class TestVideoServiceIntegration:
   async def test_video_with_brand_guidelines(self, video_service):
     """Test video generation with brand guidelines."""
     # Mock guideline criteria
-    video_service.get_guideline_criteria = AsyncMock(
+    video_service.guideline_service.get_guideline_criteria = AsyncMock(
       return_value=[
         {"name": "Color", "description": "Use blue tones"},
         {"name": "Style", "description": "Modern and clean"},
@@ -146,7 +146,7 @@ class TestVideoServiceIntegration:
 
     # Verify brand guidelines were applied
     assert response.metadata["guideline_ids"] == ["guideline1"]
-    video_service.get_guideline_criteria.assert_called_once()
+    video_service.guideline_service.get_guideline_criteria.assert_called_once()
 
   def test_check_operation_complete_flow(self, video_service, mock_genai_client):
     """Test checking operation status through complete flow."""
@@ -177,7 +177,8 @@ class TestVideoServiceIntegration:
     status2 = video_service.check_video_operation_status(operation_id)
     assert status2.done is True
     assert len(status2.video_uris) == 1
-    assert "/api/v1/video/stream/" in status2.video_uris[0]
+    assert "/api/v1/videos/" in status2.video_uris[0]
+    assert "/stream" in status2.video_uris[0]
     assert operation_id not in video_service.active_operations
 
   def test_operation_with_none_generated_videos(self, video_service, mock_genai_client):
