@@ -3,7 +3,7 @@
 import {auth} from '@/lib/firebase';
 import {useState, useEffect} from 'react';
 import {Button} from '@/components/ui/button';
-import {Card, CardContent, CardHeader, CardTitle} from '@/components/ui/card';
+import {Card, CardContent, CardHeader} from '@/components/ui/card';
 import {Textarea} from '@/components/ui/textarea';
 import {Label} from '@/components/ui/label';
 import {
@@ -14,9 +14,9 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import Image from 'next/image';
-import {Sparkles, Wand2, Plus, CornerDownLeft, Palette, Video, FileText, Upload, X} from 'lucide-react';
+import {Sparkles, Wand2, Plus, CornerDownLeft, Palette, Video, FileText, Upload, X, FolderOpen} from 'lucide-react';
 import {Input} from '@/components/ui/input';
-import {Tabs, TabsContent, TabsList, TabsTrigger} from '@/components/ui/tabs';
+import {Tabs, TabsList, TabsTrigger} from '@/components/ui/tabs';
 import {
   Dialog,
   DialogContent,
@@ -35,7 +35,6 @@ import type {
   PersonGeneration,
   SafetyFilterLevel,
 } from '@/lib/types';
-import { Category as CategoryEnum } from '@/lib/types';
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -52,8 +51,9 @@ import {assetsAPI} from '@/lib/api/assets';
 import { guidelinesAPI } from '@/lib/api/guidelines';
 import { campaignsAPI } from '@/lib/api/campaigns';
 import type { Campaign } from '@/lib/types';
+import { AssetSelector } from '@/components/AssetSelector';
+import { AssetGroup } from '@/lib/types';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
 export default function GeneratePage() {
   const [generationType, setGenerationType] = useState<'image' | 'video' >(
@@ -87,6 +87,8 @@ export default function GeneratePage() {
   const [startFrameFile, setStartFrameFile] = useState<File | null>(null);
   const [endFrameFile, setEndFrameFile] = useState<File | null>(null);
   const [isAddToAssetsModalOpen, setIsAddToAssetsModalOpen] = useState(false);
+  const [isAssetSelectorOpen, setIsAssetSelectorOpen] = useState(false);
+  const [assetSelectorMode, setAssetSelectorMode] = useState<'image' | 'startFrame' | 'endFrame'>('image');
   const {toast} = useToast();
 
   const [resolution, setResolution] = useState('1024');
@@ -123,6 +125,61 @@ export default function GeneratePage() {
     };
 
     fetchGuidelines();
+  }, []);
+
+  // Check for asset data from sessionStorage when component mounts
+  useEffect(() => {
+    // Check for refine asset data
+    const refineAssetData = sessionStorage.getItem('refineAsset');
+    if (refineAssetData) {
+      try {
+        const asset = JSON.parse(refineAssetData);
+        sessionStorage.removeItem('refineAsset');
+        
+        // Set to image tab
+        setGenerationType('image');
+        
+        // Load the image from the URL
+        fetch(asset.url)
+          .then(res => res.blob())
+          .then(blob => {
+            const file = new File([blob], asset.name, { type: blob.type });
+            setInputImages([file]);
+            setPrompt(`Refine this image of ${asset.name}`);
+          });
+      } catch (error) {
+        console.error('Error loading refine asset data:', error);
+      }
+    }
+    
+    // Check for video frame data
+    const videoFrameData = sessionStorage.getItem('videoFrameAsset');
+    if (videoFrameData) {
+      try {
+        const asset = JSON.parse(videoFrameData);
+        sessionStorage.removeItem('videoFrameAsset');
+        
+        // Set to video tab
+        setGenerationType('video');
+        
+        // Load the image from the URL
+        fetch(asset.url)
+          .then(res => res.blob())
+          .then(blob => {
+            const file = new File([blob], asset.name, { type: blob.type });
+            
+            if (asset.frameType === 'start') {
+              setStartFrameFile(file);
+              setPrompt(`Create a video starting with ${asset.name}`);
+            } else if (asset.frameType === 'end') {
+              setEndFrameFile(file);
+              setPrompt(`Create a video ending with ${asset.name}`);
+            }
+          });
+      } catch (error) {
+        console.error('Error loading video frame data:', error);
+      }
+    }
   }, []);
 
   const {startPolling, stopPolling} = usePolling(
@@ -553,6 +610,40 @@ export default function GeneratePage() {
     }
   };
 
+  const handleAssetSelect = async (asset: AssetGroup) => {
+    try {
+      // Fetch the asset image and convert to File
+      if (asset.active_version?.url) {
+        const response = await fetch(asset.active_version.url);
+        const blob = await response.blob();
+        const file = new File([blob], asset.name, { type: blob.type });
+        
+        if (assetSelectorMode === 'image') {
+          // For image generation, add to input images
+          setInputImages(prev => [...prev, file]);
+        } else if (assetSelectorMode === 'startFrame') {
+          // For video start frame
+          setStartFrameFile(file);
+        } else if (assetSelectorMode === 'endFrame') {
+          // For video end frame
+          setEndFrameFile(file);
+        }
+        
+        toast({
+          title: 'Asset Selected',
+          description: `"${asset.name}" has been added`,
+        });
+      }
+    } catch (error) {
+      console.error('Error loading asset:', error);
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: 'Failed to load the selected asset',
+      });
+    }
+  };
+
   const currentResult =
     generationType === 'image' ? generatedImage : generatedVideo;
   const showRefine = generationType === 'image' && currentResult;
@@ -645,27 +736,42 @@ export default function GeneratePage() {
                   </div>
 
                   {inputImages.length < 4 && (
-                    <div className="border-2 border-dashed border-border rounded-lg p-6 text-center hover:border-primary/50 transition-colors">
-                      <Upload className="mx-auto h-8 w-8 text-muted-foreground mb-2" />
-                      <label
-                        htmlFor="image-upload"
-                        className="cursor-pointer"
-                      >
-                        <span className="text-sm font-medium text-primary hover:text-primary/80">
-                          Click to upload images
-                        </span>
-                        <p className="text-xs text-muted-foreground mt-1">
-                          PNG, JPG up to 10MB each
-                        </p>
-                        <input
-                          id="image-upload"
-                          type="file"
-                          multiple
-                          accept="image/*"
-                          className="sr-only"
-                          onChange={handleImageUpload}
-                        />
-                      </label>
+                    <div className="flex gap-2">
+                      <div className="flex-1 border-2 border-dashed border-border rounded-lg p-4 text-center hover:border-primary/50 transition-colors">
+                        <Upload className="mx-auto h-6 w-6 text-muted-foreground mb-1" />
+                        <label
+                          htmlFor="image-upload"
+                          className="cursor-pointer"
+                        >
+                          <span className="text-sm font-medium text-primary hover:text-primary/80">
+                            Upload Image
+                          </span>
+                          <p className="text-xs text-muted-foreground mt-1">
+                            PNG, JPG up to 10MB
+                          </p>
+                          <input
+                            id="image-upload"
+                            type="file"
+                            multiple
+                            accept="image/*"
+                            className="sr-only"
+                            onChange={handleImageUpload}
+                          />
+                        </label>
+                      </div>
+                      <div className="flex-1">
+                        <Button
+                          variant="outline"
+                          className="w-full h-full"
+                          onClick={() => {
+                            setAssetSelectorMode('image');
+                            setIsAssetSelectorOpen(true);
+                          }}
+                        >
+                          <FolderOpen className="mr-2 h-4 w-4" />
+                          Select from Assets
+                        </Button>
+                      </div>
                     </div>
                   )}
 
@@ -721,23 +827,37 @@ export default function GeneratePage() {
                           </button>
                         </div>
                       ) : (
-                        <div className="border-2 border-dashed border-border rounded-lg p-6 text-center hover:border-primary/50 transition-colors">
-                          <Upload className="mx-auto h-8 w-8 text-muted-foreground mb-2" />
-                          <label
-                            htmlFor="start-frame-upload"
-                            className="cursor-pointer"
+                        <div className="space-y-2">
+                          <div className="border-2 border-dashed border-border rounded-lg p-4 text-center hover:border-primary/50 transition-colors">
+                            <Upload className="mx-auto h-6 w-6 text-muted-foreground mb-1" />
+                            <label
+                              htmlFor="start-frame-upload"
+                              className="cursor-pointer"
+                            >
+                              <span className="text-sm font-medium text-primary hover:text-primary/80">
+                                Upload Image
+                              </span>
+                              <input
+                                id="start-frame-upload"
+                                type="file"
+                                accept="image/*"
+                                className="sr-only"
+                                onChange={e => handleFrameUpload(e, 'start')}
+                              />
+                            </label>
+                          </div>
+                          <Button
+                            variant="outline"
+                            className="w-full"
+                            size="sm"
+                            onClick={() => {
+                              setAssetSelectorMode('startFrame');
+                              setIsAssetSelectorOpen(true);
+                            }}
                           >
-                            <span className="text-sm font-medium text-primary hover:text-primary/80">
-                              Upload Image
-                            </span>
-                            <input
-                              id="start-frame-upload"
-                              type="file"
-                              accept="image/*"
-                              className="sr-only"
-                              onChange={e => handleFrameUpload(e, 'start')}
-                            />
-                          </label>
+                            <FolderOpen className="mr-2 h-3 w-3" />
+                            Select from Assets
+                          </Button>
                         </div>
                       )}
                     </div>
@@ -760,23 +880,37 @@ export default function GeneratePage() {
                           </button>
                         </div>
                       ) : (
-                        <div className="border-2 border-dashed border-border rounded-lg p-6 text-center hover:border-primary/50 transition-colors">
-                          <Upload className="mx-auto h-8 w-8 text-muted-foreground mb-2" />
-                          <label
-                            htmlFor="end-frame-upload"
-                            className="cursor-pointer"
+                        <div className="space-y-2">
+                          <div className="border-2 border-dashed border-border rounded-lg p-4 text-center hover:border-primary/50 transition-colors">
+                            <Upload className="mx-auto h-6 w-6 text-muted-foreground mb-1" />
+                            <label
+                              htmlFor="end-frame-upload"
+                              className="cursor-pointer"
+                            >
+                              <span className="text-sm font-medium text-primary hover:text-primary/80">
+                                Upload Image
+                              </span>
+                              <input
+                                id="end-frame-upload"
+                                type="file"
+                                accept="image/*"
+                                className="sr-only"
+                                onChange={e => handleFrameUpload(e, 'end')}
+                              />
+                            </label>
+                          </div>
+                          <Button
+                            variant="outline"
+                            className="w-full"
+                            size="sm"
+                            onClick={() => {
+                              setAssetSelectorMode('endFrame');
+                              setIsAssetSelectorOpen(true);
+                            }}
                           >
-                            <span className="text-sm font-medium text-primary hover:text-primary/80">
-                              Upload Image
-                            </span>
-                            <input
-                              id="end-frame-upload"
-                              type="file"
-                              accept="image/*"
-                              className="sr-only"
-                              onChange={e => handleFrameUpload(e, 'end')}
-                            />
-                          </label>
+                            <FolderOpen className="mr-2 h-3 w-3" />
+                            Select from Assets
+                          </Button>
                         </div>
                       )}
                     </div>
@@ -1214,6 +1348,20 @@ export default function GeneratePage() {
           // Success toast is shown in the modal's handleSubmit
         }}
       />
+
+      <AssetSelector
+        isOpen={isAssetSelectorOpen}
+        onClose={() => setIsAssetSelectorOpen(false)}
+        onSelect={handleAssetSelect}
+        assetTypes={assetSelectorMode === 'image' ? ['IMAGE'] : ['IMAGE', 'VIDEO']}
+        title={
+          assetSelectorMode === 'image'
+            ? 'Select Reference Image'
+            : assetSelectorMode === 'startFrame'
+            ? 'Select Start Frame'
+            : 'Select End Frame'
+        }
+      />
     </>
   );
 }
@@ -1240,7 +1388,8 @@ function AddToAssetsModal({
   onSuccess,
 }: AddToAssetsModalProps) {
   const [name, setName] = useState('');
-  const [category, setCategory] = useState('');
+  const [category, setCategory] = useState<string>(assetType === 'video' ? 'VIDEO' : 'IMAGE');
+  const [tags, setTags] = useState('');
   const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [isLoadingCampaigns, setIsLoadingCampaigns] = useState(false);
@@ -1310,6 +1459,12 @@ function AddToAssetsModal({
         gcsPath = `gs://${bucketName}/${objectPath}`;
       }
 
+      // Parse tags from comma-separated string
+      const tagsList = tags
+        .split(',')
+        .map(tag => tag.trim())
+        .filter(tag => tag.length > 0);
+
       // Create the asset
       const createdAsset = await assetsAPI.createAssetFromGCS({
         name,
@@ -1317,6 +1472,7 @@ function AddToAssetsModal({
         prompt,
         gcs_path: gcsPath,
         thumbnail_gcs_path: thumbnailUri || undefined,
+        tags: tagsList,
       });
 
       // If a campaign is selected, add the asset to it
@@ -1364,6 +1520,7 @@ function AddToAssetsModal({
     setSelectedCampaignId(null);
     setName('');
     setCategory('');
+    setTags('');
     onClose();
   };
 
@@ -1389,13 +1546,28 @@ function AddToAssetsModal({
           </div>
           <div className="space-y-2">
             <Label htmlFor="asset-category">Category</Label>
+            <Select value={category} onValueChange={setCategory}>
+              <SelectTrigger id="asset-category">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="IMAGE">Image</SelectItem>
+                <SelectItem value="VIDEO">Video</SelectItem>
+                <SelectItem value="LINKEDIN_POST">LinkedIn Post</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="asset-tags">Tags</Label>
             <Input
-              id="asset-category"
-              value={category}
-              onChange={e => setCategory(e.target.value)}
-              placeholder="e.g., 'Social Media'"
-              required
+              id="asset-tags"
+              value={tags}
+              onChange={e => setTags(e.target.value)}
+              placeholder="e.g., summer, campaign, product-launch (comma-separated)"
             />
+            <p className="text-xs text-muted-foreground">
+              Add comma-separated tags to help organize and find this asset later
+            </p>
           </div>
           <div className="space-y-2">
             <Label htmlFor="campaign-select">Add to Campaign (Optional)</Label>

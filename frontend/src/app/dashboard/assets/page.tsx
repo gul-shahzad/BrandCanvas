@@ -18,7 +18,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import Image from 'next/image';
-import { PlusCircle, Tag, Folder, UploadCloud, X, Play } from 'lucide-react';
+import { PlusCircle, Trash2, Tag, Folder, Sparkles, UploadCloud, X, Pencil, Loader2, Play, CheckCircle2, XCircle, Download, Wand2, Video, Film } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import {
   Dialog,
   DialogContent,
@@ -27,6 +28,25 @@ import {
   DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { Separator } from '@/components/ui/separator';
+import { Progress } from '@/components/ui/progress';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { useToast } from '@/hooks/use-toast';
 
 // Helper function to transform backend data into frontend format
@@ -41,7 +61,7 @@ const transformAssetGroupToAsset = (group: AssetGroup): Asset => {
     thumbnailUrl: group.active_version.thumbnail_url,
     category: group.category.toLowerCase(),
     gcs_path: group.active_version.gcs_path,
-    tags: [group.category],
+    tags: group.tags || [group.category], // Use actual tags if available
     campaign: group.category,
     alignmentScore: evaluation
       ? {
@@ -60,11 +80,12 @@ export default function AssetsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedAssetGroup, setSelectedAssetGroup] = useState<AssetGroup | null>(null);
-  const [filterTag, setFilterTag] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [filterCategory, setFilterCategory] = useState('all');
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [guidelines, setGuidelines] = useState<Guideline[]>([]);
   const { toast } = useToast();
+  const router = useRouter();
 
   const fetchAssets = async () => {
     try {
@@ -118,13 +139,54 @@ export default function AssetsPage() {
     setSelectedAssetGroup(null);
   };
 
+  const handleRefineImage = () => {
+    if (!selectedAssetGroup) return;
+    
+    // Store asset data in sessionStorage for the generate page to retrieve
+    const selectedAsset = transformAssetGroupToAsset(selectedAssetGroup);
+    sessionStorage.setItem('refineAsset', JSON.stringify({
+      url: selectedAsset.url,
+      name: selectedAsset.name,
+      mode: 'refine'
+    }));
+    
+    router.push('/dashboard/generate');
+  };
+
+  const handleCreateVideoWithAsset = (frameType: 'start' | 'end') => {
+    if (!selectedAssetGroup) return;
+    
+    // Store asset data in sessionStorage for the generate page to retrieve
+    const selectedAsset = transformAssetGroupToAsset(selectedAssetGroup);
+    sessionStorage.setItem('videoFrameAsset', JSON.stringify({
+      url: selectedAsset.url,
+      name: selectedAsset.name,
+      frameType: frameType
+    }));
+    
+    router.push('/dashboard/generate?tab=video');
+  };
 
   const allCategories = ['all', ...Array.from(new Set(assets.map(a => a.category)))];
 
   const filteredAssets = assets.filter(asset => {
-    const tagMatch = filterTag ? asset.tags.some(tag => tag.toLowerCase().includes(filterTag.toLowerCase())) : true;
+    // Category filter
     const categoryMatch = filterCategory !== 'all' ? asset.category === filterCategory : true;
-    return tagMatch && categoryMatch;
+    
+    // Search query filter (searches name, category, and tags)
+    let searchMatch = true;
+    if (searchQuery) {
+      const query = searchQuery.toLowerCase();
+      searchMatch = 
+        // Search in name
+        asset.name.toLowerCase().includes(query) ||
+        // Search in category
+        asset.category.toLowerCase().includes(query) ||
+        // Search in tags
+        asset.tags.some(tag => tag.toLowerCase().includes(query));
+    }
+    
+    return categoryMatch && searchMatch;
   });
 
 
@@ -147,9 +209,9 @@ export default function AssetsPage() {
             <div className="flex flex-col md:flex-row items-center gap-4">
               <div className="flex-1 w-full md:w-auto">
                 <Input
-                  placeholder="Filter by tag..."
-                  value={filterTag}
-                  onChange={(e) => setFilterTag(e.target.value)}
+                  placeholder="Search by name, category, or tags..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
                 />
               </div>
               <div className="w-full md:w-[200px]">
@@ -167,6 +229,13 @@ export default function AssetsPage() {
                 </Select>
               </div>
             </div>
+            {(searchQuery || filterCategory !== 'all') && (
+              <div className="mt-3 text-sm text-muted-foreground">
+                Showing {filteredAssets.length} of {assets.length} assets
+                {searchQuery && ` matching "${searchQuery}"`}
+                {filterCategory !== 'all' && ` in ${filterCategory}`}
+              </div>
+            )}
           </CardContent>
         </Card>
 
@@ -246,12 +315,27 @@ export default function AssetsPage() {
                   )}
                 </div>
                 <div className="p-3">
-                  <h3 className="font-semibold truncate">{asset.name}</h3>
-                  <div className="flex flex-wrap gap-1 mt-2">
-                    {asset.tags.map(tag => (
-                      <Badge key={tag} variant="secondary">{tag}</Badge>
-                    ))}
-                  </div>
+                  <h3 className="font-semibold truncate" title={asset.name}>{asset.name}</h3>
+                  <p className="text-xs text-muted-foreground mt-1 capitalize">{asset.category}</p>
+                  {asset.tags && asset.tags.length > 0 && (
+                    <div className="flex flex-wrap gap-1 mt-2">
+                      {asset.tags.slice(0, 3).map((tag, index) => (
+                        <Badge 
+                          key={`${tag}-${index}`} 
+                          variant="secondary" 
+                          className="text-xs px-1.5 py-0"
+                          title={tag}
+                        >
+                          {tag.length > 15 ? tag.substring(0, 15) + '...' : tag}
+                        </Badge>
+                      ))}
+                      {asset.tags.length > 3 && (
+                        <Badge variant="outline" className="text-xs px-1.5 py-0">
+                          +{asset.tags.length - 3}
+                        </Badge>
+                      )}
+                    </div>
+                  )}
                 </div>
               </Card>
             )})}
@@ -278,6 +362,8 @@ export default function AssetsPage() {
           onAssetUpdate={handleAssetUpdate}
           onAssetDelete={handleAssetDelete}
           isEditMode={true}
+          onRefineImage={handleRefineImage}
+          onCreateVideoWithAsset={handleCreateVideoWithAsset}
         />
       </div>
     </>
