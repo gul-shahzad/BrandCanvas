@@ -16,6 +16,7 @@ from vertexai.generative_models import GenerativeModel, Part
 
 from backend.core.models import (
   AssetEvaluation,
+  AssetGroup,
   Campaign,
   CampaignEvaluationResult,
   CriterionRubric,
@@ -121,6 +122,18 @@ class EvalService:
     self.model_name = model_name
     vertexai.init(project=project_id, location=location)
     self.model = GenerativeModel(self.model_name)
+
+  async def evaluate_asset_simple(self, asset_group: AssetGroup, guideline: Guideline) -> AssetEvaluation:
+    """Simple wrapper for evaluating a single asset against a single guideline."""
+    # Convert to the format expected by the main evaluate_asset method
+    result = self.evaluate_asset(
+      asset_id=asset_group.id,
+      asset_uri=asset_group.active_version.gcs_path,
+      description=asset_group.active_version.source_prompt or asset_group.name,
+      guidelines=[guideline],
+      additional_guidance=""
+    )
+    return result
 
   def evaluate_asset(
     self,

@@ -4,7 +4,7 @@ from datetime import datetime, UTC
 from functools import lru_cache
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from backend.core import storage
 from backend.core.auth import get_current_user
@@ -23,7 +23,7 @@ router = APIRouter(
 class UpdateAssetGroupRequest(BaseModel):
   name: str
   category: str
-  tags: list[str] = []
+  tags: list[str] = Field(default_factory=list, description="Tags for organizing and searching assets")
 
 
 # --- API Endpoints ---
@@ -32,7 +32,7 @@ async def upload_asset(
   file: UploadFile = File(...),
   name: str = Form(...),
   category: str = Form(...),
-  tags: str = Form(""),
+  tags: str = Form(""),  # Comma-separated tags
   current_user: dict = Depends(get_current_user),
 ):
   """
@@ -74,7 +74,7 @@ class CreateAssetFromGCSRequest(BaseModel):
   prompt: str
   gcs_path: str
   thumbnail_gcs_path: str | None = None
-  tags: list[str] = []
+  tags: list[str] = Field(default_factory=list, description="Tags for organizing and searching assets")
 
 
 @router.post(
@@ -127,8 +127,9 @@ async def update_asset_group(
   current_user: dict = Depends(get_current_user),
 ):
   """
-  Updates an AssetGroup's mutable fields.
+  Updates an existing AssetGroup's metadata (name, category, tags).
   """
+  # Get the existing asset group
   asset_group = await storage.get_asset_group(asset_group_id)
   if not asset_group:
     raise HTTPException(status_code=404, detail="Asset group not found")
@@ -136,10 +137,10 @@ async def update_asset_group(
   # Update fields
   asset_group.name = request.name
   asset_group.category = request.category
+  asset_group.tags = request.tags
 
   # Update the last_updated timestamp
   asset_group.last_updated = datetime.now(UTC)
-  asset_group.tags = request.tags
 
   await storage.save_asset_group(asset_group)
   return asset_group
@@ -150,52 +151,62 @@ async def delete_asset_group(
   asset_group_id: str, current_user: dict = Depends(get_current_user)
 ):
   """
-  Deletes an asset group and all its associated files.
+  Deletes an AssetGroup from both Storage and Firestore.
   """
+  # Get the asset group first to access its versions
+  asset_group = await storage.get_asset_group(asset_group_id)
+  if not asset_group:
+    raise HTTPException(status_code=404, detail="Asset group not found")
+
+  # Delete all versions from storage
+  for version in asset_group.versions:
+    storage.delete_asset_file(version.gcs_path)
+    # Delete thumbnail if it exists
+    if version.thumbnail_url:
+      storage.delete_asset_file(version.thumbnail_url)
+
+  # Delete the metadata from Firestore
   await storage.delete_asset_group(asset_group_id)
-  return
 
 
 class EvaluateAssetRequest(BaseModel):
-  guidelines: list[Guideline]
-  additional_guidance: str = ""
+  guideline_id: str
 
 
 @router.post("/{asset_group_id}/evaluate", response_model=AssetEvaluation)
 async def evaluate_asset(
   asset_group_id: str,
   request: EvaluateAssetRequest,
+  current_user: dict = Depends(get_current_user),
 ):
   """
-  Evaluates a single asset against provided guidelines.
+  Evaluates an asset against a specific guideline.
   """
   # Get the asset group
   asset_group = await storage.get_asset_group(asset_group_id)
+  if not asset_group:
+    raise HTTPException(status_code=404, detail="Asset group not found")
 
-  if asset_group:
-    asset_version = asset_group.active_version
+  # Get the guideline
+  guideline = await storage.get_guideline(request.guideline_id)
+  if not guideline:
+    raise HTTPException(status_code=404, detail="Guideline not found")
 
-    evaluation = get_campaign_evaluator().evaluate_asset(
-      asset_id=asset_group_id,
-      asset_uri=asset_version.gcs_path,
-      description=asset_version.source_prompt,
-      guidelines=request.guidelines,
-      additional_guidance=request.additional_guidance,
-    )
+  # Evaluate the asset
+  eval_service = get_eval_service()
+  evaluation = await eval_service.evaluate_asset_simple(asset_group, guideline)
 
-    asset_group.evaluation_score = evaluation
-    await storage.save_asset_group(asset_group)
+  # Store the evaluation result
+  asset_group.evaluation_score = evaluation
+  await storage.save_asset_group(asset_group)
 
-    return evaluation
-  else:
-    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
+  return evaluation
 
 
-@lru_cache
-def get_campaign_evaluator() -> EvalService:
-  """Dependency function that creates a single, cached instance of the Evaluator."""
+@lru_cache(maxsize=1)
+def get_eval_service() -> EvalService:
+  """Returns a singleton instance of the evaluation service."""
   return EvalService(
-    project_id=settings.PROJECT_ID,
-    location=settings.LOCATION,
-    model_name=settings.MODEL,
+    gemini_api_key=settings.gemini_api_key,
+    model_id=settings.eval_model_id,
   )
