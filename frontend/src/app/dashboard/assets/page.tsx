@@ -389,7 +389,7 @@ export default function AssetsPage() {
               setEvaluationResult(null);
             }
           }}>
-            <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
+            <DialogContent className="max-w-4xl flex flex-col">
               <DialogHeader>
                 <DialogTitle className="font-headline text-2xl flex items-center">
                   <Pencil className="h-6 w-6 mr-3 text-muted-foreground" />
@@ -408,10 +408,11 @@ export default function AssetsPage() {
                       controls
                       autoPlay
                       loop
-                      className="w-full h-full object-contain rounded-md"
+                      className="w-full object-contain rounded-md"
+                      style={{ objectPosition: 'top' }}
                     />
                   ) : (
-                    <Image src={selectedAsset.url} alt={selectedAsset.name} fill sizes="(max-width: 768px) 100vw, 66vw" className="object-contain rounded-md" />
+                    <Image src={selectedAsset.url} alt={selectedAsset.name} fill sizes="(max-width: 768px) 100vw, 66vw" className="object-contain rounded-md" style={{ objectPosition: 'top' }}/>
                   )}
                 </div>
                 <div className="space-y-6">
