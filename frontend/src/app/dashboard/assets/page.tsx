@@ -208,7 +208,7 @@ export default function AssetsPage() {
       const newScore = result.final_score;
       const guidelineVerdict = result.guideline_verdicts.find(v => v.guideline_id === selectedGuidelineId);
       
-      setSelectedAsset({
+      const updatedAsset = {
         ...selectedAsset,
         alignmentScore: {
           score: newScore,
@@ -217,7 +217,11 @@ export default function AssetsPage() {
             `Overall score: ${(newScore * 100).toFixed(1)}%`,
           guidelineId: selectedGuidelineId,
         },
-      });
+        evaluation: result,
+      };
+
+      setSelectedAsset(updatedAsset as Asset);
+      setAssets(assets.map(a => a.id === (updatedAsset as Asset).id ? (updatedAsset as Asset) : a));
 
       toast({
         title: "Evaluation Complete",
