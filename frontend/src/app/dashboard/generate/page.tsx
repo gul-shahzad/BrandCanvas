@@ -50,6 +50,8 @@ import {videoAPI, VideoGenerationRequest} from '@/lib/api/video';
 import {generationAPI} from '@/lib/api/generation';
 import {assetsAPI} from '@/lib/api/assets';
 import { guidelinesAPI } from '@/lib/api/guidelines';
+import { campaignsAPI } from '@/lib/api/campaigns';
+import type { Campaign } from '@/lib/types';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
@@ -1209,7 +1211,7 @@ export default function GeneratePage() {
           : prompt}
         onSuccess={() => {
           setIsAddToAssetsModalOpen(false);
-          toast({title: "Success", description: "Asset saved successfully."});
+          // Success toast is shown in the modal's handleSubmit
         }}
       />
     </>
@@ -1239,6 +1241,9 @@ function AddToAssetsModal({
 }: AddToAssetsModalProps) {
   const [name, setName] = useState('');
   const [category, setCategory] = useState('');
+  const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null);
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [isLoadingCampaigns, setIsLoadingCampaigns] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const {toast} = useToast();
 
@@ -1249,6 +1254,29 @@ function AddToAssetsModal({
       setName(defaultName);
     }
   }, [isOpen, prompt]);
+
+  useEffect(() => {
+    const fetchCampaigns = async () => {
+      if (!isOpen) return;
+      
+      setIsLoadingCampaigns(true);
+      try {
+        const campaignsList = await campaignsAPI.listCampaigns();
+        setCampaigns(campaignsList);
+      } catch (error) {
+        console.error('Failed to fetch campaigns:', error);
+        toast({
+          variant: 'destructive',
+          title: 'Error',
+          description: 'Failed to load campaigns.',
+        });
+      } finally {
+        setIsLoadingCampaigns(false);
+      }
+    };
+
+    fetchCampaigns();
+  }, [isOpen, toast]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1282,12 +1310,46 @@ function AddToAssetsModal({
         gcsPath = `gs://${bucketName}/${objectPath}`;
       }
 
-      await assetsAPI.createAssetFromGCS({
+      // Create the asset
+      const createdAsset = await assetsAPI.createAssetFromGCS({
         name,
         category,
         prompt,
         gcs_path: gcsPath,
         thumbnail_gcs_path: thumbnailUri || undefined,
+      });
+
+      // If a campaign is selected, add the asset to it
+      let campaignName: string | null = null;
+      if (selectedCampaignId && createdAsset.id) {
+        try {
+          const campaign = campaigns.find(c => c.campaign_id === selectedCampaignId);
+          if (campaign) {
+            campaignName = campaign.name;
+            // Add the new asset ID to the campaign's asset_ids
+            const updatedAssetIds = [...(campaign.asset_ids || []), createdAsset.id];
+            await campaignsAPI.updateCampaign(selectedCampaignId, {
+              asset_ids: updatedAssetIds,
+            });
+          }
+        } catch (error: any) {
+          // Asset was created but failed to add to campaign
+          toast({
+            variant: 'destructive',
+            title: 'Partial Success',
+            description: `Asset saved but failed to add to campaign: ${error.message}`,
+          });
+          onSuccess();
+          return;
+        }
+      }
+
+      // Show success message
+      toast({
+        title: 'Success',
+        description: campaignName 
+          ? `Asset saved and added to campaign "${campaignName}".`
+          : 'Asset saved successfully.',
       });
 
       onSuccess();
@@ -1298,8 +1360,15 @@ function AddToAssetsModal({
     }
   };
 
+  const handleClose = () => {
+    setSelectedCampaignId(null);
+    setName('');
+    setCategory('');
+    onClose();
+  };
+
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
+    <Dialog open={isOpen} onOpenChange={handleClose}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add to Assets</DialogTitle>
@@ -1328,11 +1397,33 @@ function AddToAssetsModal({
               required
             />
           </div>
+          <div className="space-y-2">
+            <Label htmlFor="campaign-select">Add to Campaign (Optional)</Label>
+            <Select 
+              value={selectedCampaignId || 'none'} 
+              onValueChange={(value) => setSelectedCampaignId(value === 'none' ? null : value)}
+            >
+              <SelectTrigger id="campaign-select" disabled={isLoadingCampaigns}>
+                <SelectValue placeholder={isLoadingCampaigns ? "Loading campaigns..." : "Select a campaign..."} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">None</SelectItem>
+                {campaigns.map((campaign) => (
+                  <SelectItem key={campaign.campaign_id} value={campaign.campaign_id}>
+                    {campaign.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-sm text-muted-foreground">
+              Optionally assign this asset to an existing campaign
+            </p>
+          </div>
           <DialogFooter>
             <Button
               type="button"
               variant="outline"
-              onClick={onClose}
+              onClick={handleClose}
               disabled={isSaving}
             >
               Cancel
