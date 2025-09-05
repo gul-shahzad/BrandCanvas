@@ -1,15 +1,15 @@
 import logging
-import os
 import uuid
+from datetime import datetime, UTC
 from functools import lru_cache
 
 from fastapi import APIRouter, HTTPException, status, File, UploadFile, Form, Depends
 from pydantic import BaseModel
 
-from backend.core.models import AssetGroup, AssetVersion, AssetEvaluation, Guideline
 from backend.core import storage
-from backend.core.config import settings
 from backend.core.auth import get_current_user
+from backend.core.config import settings
+from backend.core.models import AssetGroup, AssetEvaluation, Guideline
 from backend.eval.service import EvalService
 
 logger = logging.getLogger(__name__)
@@ -128,6 +128,9 @@ async def update_asset_group(
   # Update fields
   asset_group.name = request.name
   asset_group.category = request.category
+
+  # Update the last_updated timestamp
+  asset_group.last_updated = datetime.now(UTC)
 
   await storage.save_asset_group(asset_group)
   return asset_group
