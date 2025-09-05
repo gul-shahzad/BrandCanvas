@@ -81,7 +81,7 @@ export enum Severity {
 export enum Category {
   IMAGE = 'IMAGE',
   VIDEO = 'VIDEO',
-  LINKEDIN_POST = 'LINKEDIN_POST', 
+  LINKEDIN_POST = 'LINKEDIN_POST',
 }
 
 export type Campaign = {
@@ -119,10 +119,10 @@ export type CampaignStatusUpdateRequest = {
 };
 
 export type CriterionRubric = {
+  guideline_id: string;
   criterion_id: string;
   question: string;
   gt_answer: string;
-  answer_choices: string[];
   justification: string;
 };
 

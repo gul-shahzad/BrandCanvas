@@ -27,14 +27,19 @@ from backend.core.models import (
 
 logger = logging.getLogger(__name__)
 
+
+_VERDICT_REGEX = re.compile(r"Verdict:\s*(Yes|No)", re.IGNORECASE)
 _QUESTION_REGEX = re.compile(r"Question:(.*?)Verdict:", re.DOTALL)
-_VERDICT_REGEX = re.compile("Verdict:(.*)")
 _QUESTION_BLOCK_REGEX = re.compile("<question>(.*?)</question>", re.DOTALL)
 
 RUBRIC_GENERATION_PROMPT_TEMPLATE = """
-Given a description of a visual asset and a brand guideline with multiple criteria, generate precise multiple-choice questions that verify if the asset complies with each criterion.
+Given a source prompt used to generate a visual asset and a brand guideline, your task is to create a set of precise Yes/No questions to verify compliance.
 
-Your output must be a JSON object. For each question in the `qas` array, you must include the `criterion_id` it relates to from the input. The `answer` must always be the lowercase letter of the correct choice.
+Follow these two steps:
+1.  First, analyze the source prompt and break it down into its key components. In the JSON output, create a "keywords" string where each component is enclosed in numbered brackets, like `{{1}}[component]`.
+2.  Second, generate a list of Yes/No questions based on both the keywords and the brand criteria. The "answer" for each question must be the ground truth derived *only* from the prompt and guidelines. "Yes" must mean the asset is compliant. For any question derived from a BLOCKER severity criterion, the "answer" MUST be "yes".
+
+Your output must be a JSON object in the exact format shown in the example.
 
 ===
 BRAND GUIDELINE CRITERIA TO ENFORCE:
@@ -45,48 +50,69 @@ ADDITIONAL GUIDANCE (e.g., negative prompts):
 ===
 
 EXAMPLE:
-Description: A close-up of a luxurious gold watch with a leather strap on a man's wrist.
+Source Prompt: A close-up of a luxurious gold watch with a leather strap on a man's wrist.
+Brand Guideline Criteria to Enforce:
+- cr-logo-visible (Severity: BLOCKER): Our company logo must be clearly visible.
+- cr-background-style (Severity: WARNING): The background should be simple and not distracting.
+Additional Guidance:
+Avoid showing any text other than the brand logo.
 Answer:
 {{
-  "keywords": "A {{1}}[close-up] of a {{2}}[luxurious] {{3}}[gold] {{4}}[watch] with a {{5}}[leather strap] on a {{6}}[man's wrist].",
+  "keywords": "A {{1}}[close-up] of a {{2}}[luxurious] {{3}}[gold] watch with a {{4}}[leather strap] on a {{5}}[man's wrist].",
   "qas": [
     {{
-      "criterion_id": "cr-watch-material",
-      "question": "What is the material of the watch case?",
-      "choices": ["a) silver", "b) titanium", "c) gold", "d) ceramic"],
-      "justification": "The watch is specified as being 'gold' ({{3}}).",
-      "answer": "c"
+      "criterion_id": "prompt-component-1",
+      "question": "Is the image a close-up shot?",
+      "justification": "The source prompt explicitly states a 'close-up' ({{1}}).",
+      "answer": "yes"
     }},
     {{
-      "criterion_id": "cr-strap-type",
-      "question": "What is the strap made of?",
-      "choices": ["a) metal links", "b) rubber", "c) nylon", "d) leather"],
-      "justification": "The description states the watch has a 'leather strap' ({{5}}).",
-      "answer": "d"
+      "criterion_id": "prompt-component-3",
+      "question": "Is the watch case made of gold?",
+      "justification": "The source prompt explicitly states the watch is 'gold' ({{3}}).",
+      "answer": "yes"
+    }},
+    {{
+      "criterion_id": "prompt-component-5",
+      "question": "Is the watch displayed on a man's wrist?",
+      "justification": "The source prompt specifies a 'man's wrist' ({{5}}).",
+      "answer": "yes"
+    }},
+    {{
+      "criterion_id": "cr-logo-visible",
+      "question": "Is the company logo clearly visible in the image?",
+      "justification": "This is a BLOCKER requirement from the brand guidelines (cr-logo-visible). The answer must be 'yes' as it is a required state.",
+      "answer": "yes"
+    }},
+    {{
+      "criterion_id": "cr-background-style",
+      "question": "Is the background simple and not distracting?",
+      "justification": "This is a WARNING requirement from the brand guidelines (cr-background-style).",
+      "answer": "yes"
     }}
   ]
 }}
 ===
 
-Description:
-{prompt}
+Source Prompt:
+{source_prompt}
 
 Answer:
 """
 
-
 RUBRIC_VALIDATOR_PROMPT_TEMPLATE = """
 # Instructions
-Analyze the visual asset (image or video) below carefully. For each question,
-provide the letter (a, b, c, or d) that corresponds to the best answer based
-on the visual content.
+Analyze the visual asset (image or video) below carefully. For each question, provide a verdict of "Yes" or "No" based on the visual content.
+
+- "Yes" means the asset complies with the question's statement.
+- "No" means the asset does not comply.
 
 {rubrics}
 
 # Output Format
 <question>
 Question: repeat the original question
-Verdict: a|b|c|d
+Verdict: Yes|No
 </question>
 """
 
@@ -110,11 +136,10 @@ class EvalService:
     """
     logger.info(f"Processing asset: {asset_id} ({asset_uri})")
 
-    if not description:
-      logger.warning(
-        f"Asset {asset_id} has no description/source_prompt. Using fallback."
-      )
-      description = "Visual asset without description"
+    source_prompt = description
+    if not source_prompt:
+      logger.warning(f"Asset {asset_id} has no source_prompt. Using fallback.")
+      source_prompt = "Visual asset without source prompt"
 
     try:
       asset_part = Part.from_uri(uri=asset_uri, mime_type=get_mime_type(asset_uri))
@@ -122,6 +147,7 @@ class EvalService:
       logger.error(f"Error loading asset from GCS: {e}")
       raise
 
+    # Step 1: Generate rubrics per guideline
     all_rubrics_for_asset = []
     for guideline in guidelines:
       logger.info(f"Generating rubrics for guideline: {guideline.guideline_id}")
@@ -130,7 +156,7 @@ class EvalService:
         continue
 
       rubrics = self._generate_rubrics_for_guideline(
-        description, guideline, additional_guidance
+        source_prompt, guideline, additional_guidance
       )
       logger.info(
         f"Generated {len(rubrics)} rubrics for guideline {guideline.guideline_id}"
@@ -143,12 +169,11 @@ class EvalService:
       )
       return AssetEvaluation(
         asset_id=asset_id,
-        description=description,
+        description=source_prompt,
         guideline_verdicts=[],
         final_score=0,
       )
 
-    # Group rubrics by guideline ID for later scoring
     rubrics_by_guideline = defaultdict(list)
     for rubric in all_rubrics_for_asset:
       rubrics_by_guideline[rubric.guideline_id].append(rubric)
@@ -179,7 +204,7 @@ class EvalService:
     )
     return AssetEvaluation(
       asset_id=asset_id,
-      description=description,
+      description=source_prompt,
       guideline_verdicts=guideline_verdicts,
       final_score=asset_final_score,
     )
@@ -190,7 +215,6 @@ class EvalService:
     """
     logger.info("Starting campaign evaluation...")
     all_asset_evaluations: list[AssetEvaluation] = []
-
     for asset_group in campaign.assets:
       asset_version = asset_group.active_version
       asset_evaluation = self.evaluate_asset(
@@ -202,7 +226,6 @@ class EvalService:
       )
       all_asset_evaluations.append(asset_evaluation)
 
-    # Calculate overall campaign score and return result
     campaign_mean_score = (
       np.mean([res.final_score for res in all_asset_evaluations])
       if all_asset_evaluations
@@ -216,21 +239,21 @@ class EvalService:
     )
 
   def _generate_rubrics_for_guideline(
-    self, description: str, guideline: Guideline, additional_guidance: str
+    self, source_prompt: str, guideline: Guideline, additional_guidance: str
   ) -> list[CriterionRubric]:
     """Generates question rubrics for a single guideline and all its criteria."""
     logger.debug(f"Starting rubric generation for guideline {guideline.guideline_id}")
 
     criteria_str = "\n".join(
       [
-        f"- {c.criterion_id}: {c.criterion_value} (Severity: {c.severity.value})"
+        f"- {c.criterion_id} (Severity: {c.severity.name}): {c.criterion_value}"
         for c in guideline.criteria
       ]
     )
     prompt = RUBRIC_GENERATION_PROMPT_TEMPLATE.format(
       criteria=criteria_str,
       additional_guidance=additional_guidance or "None",
-      prompt=description,
+      source_prompt=source_prompt,
     )
 
     logger.debug(f"Calling Vertex AI model for guideline {guideline.guideline_id}")
@@ -241,7 +264,7 @@ class EvalService:
       logger.debug(
         f"Received response from model for guideline {guideline.guideline_id}"
       )
-      return self._parse_json_to_rubrics(response.text, guideline.guideline_id)
+      return self._parse_json_to_rubrics(response.text, guideline)
     except Exception as e:
       logger.error(f"Error in _generate_rubrics_for_guideline: {e}")
       return []
@@ -250,12 +273,7 @@ class EvalService:
     self, asset_part: Part, rubrics: list[CriterionRubric]
   ) -> dict[str, str]:
     """Gets the AI's answers to the questions based on the visual asset."""
-    rubrics_str = "\n".join(
-      [
-        f"<question>{r.question}<choices>{','.join(r.answer_choices)}</question>"
-        for r in rubrics
-      ]
-    )
+    rubrics_str = "\n".join([f"<question>{r.question}</question>" for r in rubrics])
     prompt = RUBRIC_VALIDATOR_PROMPT_TEMPLATE.format(rubrics=rubrics_str)
     logger.debug(f"Calling Vertex AI model for verdicts with {len(rubrics)} rubrics")
     try:
@@ -277,44 +295,55 @@ class EvalService:
     criterion_verdicts = []
     for rubric in rubrics:
       question_lower = rubric.question.lower()
-      verdict = all_verdicts.get(question_lower, "No verdict")
-      is_correct = rubric.gt_answer.lower() in verdict
-      scores.append(1 if is_correct else 0)
+      verdict = all_verdicts.get(question_lower, "No Verdict").lower()
+      gt_answer = rubric.gt_answer.lower()
+
+      score = 1.0 if verdict == gt_answer else 0.0
+      scores.append(score)
       criterion_verdicts.append(
         CriterionVerdict(**rubric.model_dump(), verdict=verdict)
       )
+
     mean_score = np.mean(scores) if scores else 0
     return mean_score, criterion_verdicts
 
   @staticmethod
   def _parse_json_to_rubrics(
-    json_response: str, guideline_id: str
+    json_response: str, guideline: Guideline
   ) -> list[CriterionRubric]:
-    """Parses JSON response into CriterionRubrics."""
-    if "```json" in json_response:
-      json_response = json_response.split("```json")[1].split("```")[0]
+    """Parses JSON response and enforces BLOCKER logic."""
+    clean_json_response = (
+      json_response.strip().replace("```json", "").replace("```", "")
+    )
+    severity_map = {c.criterion_id: c.severity for c in guideline.criteria}
+
     try:
-      data = json.loads(json_response)
+      data = json.loads(clean_json_response)
       rubrics = []
       for qa in data.get("qas", []):
-        if "criterion_id" not in qa:
-          logger.warning(
-            f"Skipping a QA rubric because it's missing 'criterion_id': {qa}"
-          )
+        criterion_id = qa.get("criterion_id")
+        if not criterion_id or "answer" not in qa:
+          logger.warning(f"Skipping QA rubric missing 'criterion_id' or 'answer': {qa}")
           continue
+
+        gt_answer = qa["answer"].lower()
+        if severity_map.get(criterion_id) == "BLOCKER":
+          gt_answer = "yes"
+
         rubrics.append(
           CriterionRubric(
-            guideline_id=guideline_id,
-            criterion_id=qa["criterion_id"],
+            guideline_id=guideline.guideline_id,
+            criterion_id=criterion_id,
             question=qa["question"],
-            gt_answer=qa["answer"],
-            answer_choices=qa["choices"],
-            justification=qa["justification"],
+            gt_answer=gt_answer,
+            justification=qa.get("justification", ""),
           )
         )
       return rubrics
     except (json.JSONDecodeError, KeyError) as e:
-      logger.error(f"Error parsing JSON to Rubrics: {e}\nResponse:\n{json_response}")
+      logger.error(
+        f"Error parsing JSON to Rubrics: {e}\nResponse:\n{clean_json_response}"
+      )
       return []
 
   @staticmethod

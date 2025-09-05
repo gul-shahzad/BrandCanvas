@@ -32,13 +32,12 @@ class ReportStatus(str, Enum):
 
 
 class CriterionRubric(BaseModel):
-  """A record for storing a question, its choices, the ground truth answer, and justification."""
+  """A record for storing a question, its ground truth answer, and justification."""
 
   guideline_id: str
   criterion_id: str
   question: str
   gt_answer: str
-  answer_choices: list[str]
   justification: str
 
 
