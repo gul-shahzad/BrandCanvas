@@ -196,6 +196,51 @@ async def evaluate_asset(
   return evaluation
 
 
+class BulkEvaluationUpdate(BaseModel):
+  evaluations: dict[str, AssetEvaluation] = Field(
+    ...,
+    description="Map of asset_id to AssetEvaluation for bulk update",
+  )
+
+
+@router.patch("/evaluations", response_model=dict[str, str])
+async def update_asset_evaluations_bulk(
+  request: BulkEvaluationUpdate,
+  current_user: dict = Depends(get_current_user),
+):
+  """
+  Bulk update evaluation scores for multiple asset groups.
+  Used after campaign evaluation to update all assets at once.
+  """
+  success_count = 0
+  failed_ids = []
+
+  for asset_id, evaluation in request.evaluations.items():
+    try:
+      # Get the existing asset group
+      asset_group = await storage.get_asset_group(asset_id)
+      if not asset_group:
+        failed_ids.append(asset_id)
+        continue
+
+      # Update with the evaluation result
+      asset_group.evaluation_score = evaluation
+      asset_group.last_updated = datetime.now(UTC)
+
+      await storage.save_asset_group(asset_group)
+      success_count += 1
+    except Exception as e:
+      logger.error(f"Failed to update asset {asset_id}: {e}")
+      failed_ids.append(asset_id)
+
+  return {
+    "status": "completed",
+    "updated": str(success_count),
+    "failed": str(len(failed_ids)),
+    "failed_ids": ",".join(failed_ids) if failed_ids else "",
+  }
+
+
 @lru_cache(maxsize=1)
 def get_eval_service() -> EvalService:
   """Returns a singleton instance of the evaluation service."""

@@ -707,32 +707,41 @@ export default function CampaignDetailPage() {
                                   <summary className="text-xs text-muted-foreground cursor-pointer hover:text-foreground">
                                     View detailed criteria results
                                   </summary>
-                                  <div className="mt-2 space-y-2">
+                                  <div className="mt-2 space-y-3">
                                     {result.guideline_verdicts.map((verdict: any) => 
                                       verdict.verdicts?.length > 0 && (
-                                        <div key={verdict.guideline_id} className="space-y-1">
+                                        <div key={verdict.guideline_id} className="space-y-2">
                                           <p className="text-xs font-medium text-muted-foreground">
                                             {campaign.guidelines?.find(g => g.guideline_id === verdict.guideline_id)?.name}:
                                           </p>
-                                          <div className="pl-3 space-y-1">
-                                            {verdict.verdicts.slice(0, 3).map((criterionVerdict: any, cidx: number) => (
-                                              <div key={cidx} className="flex items-start gap-2 text-xs">
-                                                <span className={`mt-0.5 ${
-                                                  criterionVerdict.verdict === criterionVerdict.gt_answer ? 
-                                                  'text-green-600' : 'text-red-600'
-                                                }`}>
-                                                  {criterionVerdict.verdict === criterionVerdict.gt_answer ? '✓' : '✗'}
-                                                </span>
-                                                <span className="text-muted-foreground line-clamp-1">
-                                                  {criterionVerdict.question}
-                                                </span>
+                                          <div className="pl-3 space-y-2">
+                                            {verdict.verdicts.map((criterionVerdict: any, cidx: number) => (
+                                              <div key={cidx} className="p-2 bg-muted/30 rounded-md">
+                                                <div className="flex items-start gap-2">
+                                                  <span className={`mt-0.5 ${
+                                                    criterionVerdict.verdict === criterionVerdict.gt_answer ? 
+                                                    'text-green-600' : 'text-red-600'
+                                                  }`}>
+                                                    {criterionVerdict.verdict === criterionVerdict.gt_answer ? '✓' : '✗'}
+                                                  </span>
+                                                  <div className="flex-1 space-y-1">
+                                                    <p className="text-xs font-medium">
+                                                      {criterionVerdict.question}
+                                                    </p>
+                                                    {criterionVerdict.justification && (
+                                                      <p className="text-xs text-muted-foreground italic">
+                                                        Justification: {criterionVerdict.justification}
+                                                      </p>
+                                                    )}
+                                                    <div className="flex items-center gap-2 text-xs">
+                                                      <span className="text-muted-foreground">Expected: {criterionVerdict.gt_answer}</span>
+                                                      <span className="text-muted-foreground">•</span>
+                                                      <span className="text-muted-foreground">Actual: {criterionVerdict.verdict}</span>
+                                                    </div>
+                                                  </div>
+                                                </div>
                                               </div>
                                             ))}
-                                            {verdict.verdicts.length > 3 && (
-                                              <p className="text-xs text-muted-foreground pl-4">
-                                                ...and {verdict.verdicts.length - 3} more criteria
-                                              </p>
-                                            )}
                                           </div>
                                         </div>
                                       )

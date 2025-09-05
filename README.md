@@ -15,7 +15,7 @@ A web app Marketers can use to create media content (image and video) using Goog
 - Users should also be able to upload existing assets (image, video, text - including the ability to provide a public link to a webpage, e.g. blog article) and have an alignment score produced by Gemini for each of the guideline(s) that the user selected.
 - The alignment score criteria (rubrics) should be inferred from the guidelines and created by Gemini, but should be editable by users.
 - When creating an asset, users can tag the asset and/or add it to a campaign
-- When creating an image, users provide text and optionally up to 4 images as input. Users can specify the resolution and aspect ratio.
+- When creating an image, users provide text and optionally up to 4 images as input. Users can specify the resolution and aspect ratio.Ple
 - When creating a video, users provide text and optionally 1 image as start frame and/or 1 image as end frame. Users can specify resolution and whether or not to include audio in the generated video.
 - After creating an image, users should be able to refine (i.e. re-generate) the image by prompting for edits, without leaving the page or breaking the workflow.
 - Users can download assets.

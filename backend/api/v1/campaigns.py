@@ -477,6 +477,24 @@ async def run_evaluation_async(report_id: str, campaign: Campaign) -> None:
         )
       )
 
+      # Update individual asset groups with their evaluation scores
+      try:
+        logger.info(f"Updating {len(all_asset_evaluations)} asset groups with evaluation scores")
+        for asset_eval in all_asset_evaluations:
+          asset_doc_ref = firestore_db.collection("asset_groups").document(asset_eval.asset_id)
+          asset_doc = await asset_doc_ref.get()
+          if asset_doc.exists:
+            await asset_doc_ref.update(
+              {
+                "evaluation_score": asset_eval.model_dump(mode="json"),
+                "last_updated": datetime.now(UTC),
+              }
+            )
+            logger.info(f"Updated asset {asset_eval.asset_id} with evaluation score")
+      except Exception as e:
+        logger.error(f"Failed to update asset evaluations: {e}")
+        # Don't fail the whole evaluation if asset updates fail
+
       logger.info(f"Evaluation completed for report {report_id}")
     else:
       # No successful evaluations
