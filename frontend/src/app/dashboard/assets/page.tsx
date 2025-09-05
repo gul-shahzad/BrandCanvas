@@ -18,7 +18,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import Image from 'next/image';
-import { PlusCircle, Trash2, Tag, Folder, Sparkles, UploadCloud, X, Pencil, Loader2, Play, CheckCircle2, XCircle, Download, Wand2, Video, Film } from 'lucide-react';
+import { PlusCircle, Trash2, Tag, Folder, Sparkles, UploadCloud, X, Pencil, Loader2, Play, CheckCircle2, XCircle, Download, Wand2, Video, Film, Plus } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import {
   Dialog,
@@ -28,26 +28,9 @@ import {
   DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
-import { Separator } from '@/components/ui/separator';
-import { Progress } from '@/components/ui/progress';
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+
 import { useToast } from '@/hooks/use-toast';
+import { AddToCampaignModal } from '@/components/AddToCampaignModal';
 
 // Helper function to transform backend data into frontend format
 const transformAssetGroupToAsset = (group: AssetGroup): Asset => {
@@ -84,6 +67,8 @@ export default function AssetsPage() {
   const [filterCategory, setFilterCategory] = useState('all');
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [guidelines, setGuidelines] = useState<Guideline[]>([]);
+  const [addToCampaignModalOpen, setAddToCampaignModalOpen] = useState(false);
+  const [selectedAssetForCampaign, setSelectedAssetForCampaign] = useState<AssetGroup | null>(null);
   const { toast } = useToast();
   const router = useRouter();
 
@@ -265,7 +250,7 @@ export default function AssetsPage() {
                 !asset.thumbnailUrl.includes('.mp4')
               );
               return (
-              <Card key={asset.id} className="overflow-hidden cursor-pointer hover:shadow-lg transition-shadow group" onClick={() => handleSelectAsset(asset)}>
+              <Card key={asset.id} className="overflow-hidden cursor-pointer hover:shadow-lg transition-shadow group relative" onClick={() => handleSelectAsset(asset)}>
                 <div className="relative aspect-video bg-muted">
                   {asset.thumbnailUrl ? (
                     isVideo && !thumbnailIsImage ? (
@@ -320,6 +305,20 @@ export default function AssetsPage() {
                     </div>
                   )}
                 </div>
+                <button
+                  className="absolute bottom-2 right-2 bg-primary text-primary-foreground rounded-full p-1.5 opacity-0 group-hover:opacity-100 transition-opacity hover:bg-primary/90 z-20"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const assetGroup = assetGroups.find(ag => ag.id === asset.id);
+                    if (assetGroup) {
+                      setSelectedAssetForCampaign(assetGroup);
+                      setAddToCampaignModalOpen(true);
+                    }
+                  }}
+                  title="Add to Campaign"
+                >
+                  <Plus className="h-4 w-4" />
+                </button>
                 <div className="p-3">
                   <h3 className="font-semibold truncate" title={asset.name}>{asset.name}</h3>
                   <p className="text-xs text-muted-foreground mt-1 capitalize">{asset.category}</p>
@@ -370,6 +369,24 @@ export default function AssetsPage() {
           isEditMode={true}
           onRefineImage={handleRefineImage}
           onCreateVideoWithAsset={handleCreateVideoWithAsset}
+        />
+
+        <AddToCampaignModal
+          isOpen={addToCampaignModalOpen}
+          onClose={() => {
+            setAddToCampaignModalOpen(false);
+            setSelectedAssetForCampaign(null);
+          }}
+          asset={selectedAssetForCampaign}
+        />
+
+        <AddToCampaignModal
+          isOpen={addToCampaignModalOpen}
+          onClose={() => {
+            setAddToCampaignModalOpen(false);
+            setSelectedAssetForCampaign(null);
+          }}
+          asset={selectedAssetForCampaign}
         />
       </div>
     </>
