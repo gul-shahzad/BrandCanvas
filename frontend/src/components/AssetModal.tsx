@@ -16,7 +16,7 @@ import { Input } from '@/components/ui/input';
 import { TagInput } from '@/components/ui/tag-input';
 import { Badge } from '@/components/ui/badge';
 import Image from 'next/image';
-import { Sparkles, Loader2, Download, Pencil, Trash2, Folder, Tag } from 'lucide-react';
+import { Sparkles, Loader2, Download, Pencil, Trash2, Folder, Tag, Wand2, Film, Video } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -38,6 +38,12 @@ import {
 import { Separator } from '@/components/ui/separator';
 import { Progress } from '@/components/ui/progress';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { useToast } from '@/hooks/use-toast';
 
 interface AssetModalProps {
@@ -435,6 +441,37 @@ export function AssetModal({
               <Download className="mr-2 h-4 w-4" />
               Download
             </Button>
+            {/* Show refine and video creation buttons for image assets */}
+            {currentAsset.category.toLowerCase() === 'image' && (
+              <>
+                {onRefineImage && (
+                  <Button variant="outline" onClick={onRefineImage}>
+                    <Wand2 className="mr-2 h-4 w-4" />
+                    Refine Image
+                  </Button>
+                )}
+                {onCreateVideoWithAsset && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="outline">
+                        <Film className="mr-2 h-4 w-4" />
+                        Create Video
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent>
+                      <DropdownMenuItem onClick={() => onCreateVideoWithAsset('start')}>
+                        <Video className="mr-2 h-4 w-4" />
+                        Use as Start Frame
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => onCreateVideoWithAsset('end')}>
+                        <Film className="mr-2 h-4 w-4" />
+                        Use as End Frame
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+              </>
+            )}
           </div>
           <div className="flex gap-2">
             {isEditing ? (
