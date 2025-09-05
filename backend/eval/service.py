@@ -9,7 +9,6 @@ import logging
 import mimetypes
 import re
 from collections import defaultdict
-from typing import Any
 
 import numpy as np
 import vertexai

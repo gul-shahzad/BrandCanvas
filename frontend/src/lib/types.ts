@@ -14,7 +14,7 @@ export type AssetGroup = {
   id: string;
   name: string;
   category: string;
-  tags?: string[]; // Tags for organizing and searching assets
+  tags: string[]; // Tags for organizing and searching assets
   active_version: AssetVersion;
   versions: AssetVersion[];
   evaluation_score: AssetEvaluation;

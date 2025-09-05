@@ -398,13 +398,11 @@ class ImageService:
             # This is the primary way to get image bytes from the Image object
             image_bytes = image_attr.image_bytes
             image_data = base64.b64encode(image_bytes).decode("utf-8")
-            logger.info(
-              f"Successfully extracted image bytes from image_bytes attribute"
-            )
+            logger.info("Successfully extracted image bytes from image_bytes attribute")
           else:
             # Fallback methods if image_bytes is not available
             logger.warning(
-              f"Image object doesn't have image_bytes, trying other methods"
+              "Image object doesn't have image_bytes, trying other methods"
             )
 
             # Check if it's already a string (base64)
@@ -439,7 +437,7 @@ class ImageService:
                       f"Could not find image data in Image object dict: {img_dict.keys()}"
                     )
                 else:
-                  logger.error(f"Image object has no known method to extract data")
+                  logger.error("Image object has no known method to extract data")
               except Exception as e:
                 logger.error(f"Could not extract image data from Image object: {e}")
 

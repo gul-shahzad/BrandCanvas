@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
+import { TagInput } from '@/components/ui/tag-input';
 import { Badge } from '@/components/ui/badge';
 import Image from 'next/image';
 import { Sparkles, Loader2, Download, Pencil, Trash2, Folder, Tag } from 'lucide-react';
@@ -46,6 +47,8 @@ interface AssetModalProps {
   onAssetUpdate?: (updatedAsset: AssetGroup) => void;
   onAssetDelete?: (assetId: string) => void;
   isEditMode?: boolean;
+  onRefineImage?: () => void;
+  onCreateVideoWithAsset?: (frameType: 'start' | 'end') => void;
 }
 
 export function AssetModal({ 
@@ -54,7 +57,9 @@ export function AssetModal({
   onClose, 
   onAssetUpdate, 
   onAssetDelete,
-  isEditMode = false 
+  isEditMode = false,
+  onRefineImage,
+  onCreateVideoWithAsset
 }: AssetModalProps) {
   const { toast } = useToast();
   const [selectedGuidelineId, setSelectedGuidelineId] = useState<string>('');
@@ -142,6 +147,7 @@ export function AssetModal({
       const updatedGroup: AssetGroup = await assetsAPI.updateAssetGroup(asset.id, {
         name: editingAsset.name || '',
         category: editingAsset.category || '',
+        tags: editingAsset.tags || [],
       });
       
       // Update both the current asset and editing state with the new data
@@ -259,13 +265,27 @@ export function AssetModal({
             )}
           </div>
           <div className="space-y-6">
-            {!isEditing && currentAsset.category && (
-              <div>
-                <h4 className="font-semibold mb-2 flex items-center"><Tag className="mr-2 h-4 w-4 text-muted-foreground" /> Category</h4>
-                <div className="flex flex-wrap gap-1">
-                  <Badge variant="secondary">{currentAsset.category}</Badge>
-                </div>
-              </div>
+            {!isEditing && (
+              <>
+                {currentAsset.category && (
+                  <div>
+                    <h4 className="font-semibold mb-2 flex items-center"><Folder className="mr-2 h-4 w-4 text-muted-foreground" /> Category</h4>
+                    <div className="flex flex-wrap gap-1">
+                      <Badge variant="secondary">{currentAsset.category}</Badge>
+                    </div>
+                  </div>
+                )}
+                {currentAsset.tags && currentAsset.tags.length > 0 && (
+                  <div>
+                    <h4 className="font-semibold mb-2 flex items-center"><Tag className="mr-2 h-4 w-4 text-muted-foreground" /> Tags</h4>
+                    <div className="flex flex-wrap gap-1">
+                      {currentAsset.tags.map((tag, index) => (
+                        <Badge key={index} variant="outline">{tag}</Badge>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
             )}
             {isEditing && editingAsset && (
               <>
@@ -282,7 +302,14 @@ export function AssetModal({
                     value={editingAsset.category || ''}
                     onChange={(e) => setEditingAsset({ ...editingAsset, category: e.target.value })}
                   />
-                  <p className="text-xs text-muted-foreground mt-1">The category is used as the asset's tag</p>
+                </div>
+                <div>
+                  <h4 className="font-semibold mb-2 flex items-center"><Tag className="mr-2 h-4 w-4 text-muted-foreground" /> Tags</h4>
+                  <TagInput
+                    tags={editingAsset.tags || []}
+                    onChange={(tags) => setEditingAsset({ ...editingAsset, tags })}
+                    placeholder="Add tags..."
+                  />
                 </div>
                 <Separator />
               </>

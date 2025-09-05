@@ -55,7 +55,7 @@ export class AssetsAPIClient extends AuthenticatedAPIClient {
   /**
    * Update an asset group
    */
-  async updateAssetGroup(assetGroupId: string, update: { name: string; category: string }): Promise<AssetGroup> {
+  async updateAssetGroup(assetGroupId: string, update: { name: string; category: string; tags?: string[] }): Promise<AssetGroup> {
     const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/assets/${assetGroupId}`, {
       method: 'PUT',
       body: JSON.stringify(update),
