@@ -1,10 +1,24 @@
+from pathlib import Path
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def get_env_file_path() -> str:
+  """Check for .env file in backend/ first, then fallback to current directory."""
+  backend_env = Path("backend/.env")
+  current_env = Path(".env")
+
+  if backend_env.exists():
+    return str(backend_env)
+  elif current_env.exists():
+    return str(current_env)
+  return "backend/.env"  # Default to backend/.env if neither exists
+
+
 class Settings(BaseSettings):
   model_config = SettingsConfigDict(
-    env_file=".env",
+    env_file=get_env_file_path(),
     env_ignore_empty=True,
     extra="ignore",
   )

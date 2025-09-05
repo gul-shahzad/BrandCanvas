@@ -25,9 +25,6 @@ impersonated_creds = impersonated_credentials.Credentials(
   target_scopes=["https://www.googleapis.com/auth/cloud-platform"],
 )
 
-# Perform a refresh to get the access token (otherwise it's None)
-impersonated_creds.refresh(requests.Request())
-
 
 storage_client = storage.Client(
   project=settings.PROJECT_ID, credentials=impersonated_creds
@@ -59,6 +56,9 @@ def get_signed_url(blob_path: str) -> str:
       del _url_cache[cache_key]
 
   try:
+    # Perform a refresh to get the access token (otherwise it's None)
+    impersonated_creds.refresh(requests.Request())
+
     # Create a blob object from the full GCS path
     blob = storage.Blob.from_string(blob_path, client=storage_client)
     # Generate a signed URL valid for 1 hour

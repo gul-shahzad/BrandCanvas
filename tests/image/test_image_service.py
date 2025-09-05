@@ -109,7 +109,9 @@ async def test_generate_text_to_image(mock_image_service):
 
   assert response.generation_type == ImageGenerationType.TEXT_TO_IMAGE
   assert len(response.images) == 2
-  assert all(isinstance(img, str) for img in response.images)  # Images are returned as base64 data URLs
+  assert all(
+    isinstance(img, str) for img in response.images
+  )  # Images are returned as base64 data URLs
 
 
 @pytest.mark.asyncio

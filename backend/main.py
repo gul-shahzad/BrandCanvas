@@ -13,10 +13,13 @@ from backend.api.v1 import (
   video,
 )
 from backend.core.config import settings
-from backend.core.logging import LOGGING_CONFIG
+from backend.core.logging import setup_logging
 
-logging.config.dictConfig(LOGGING_CONFIG)
+
+setup_logging(settings.LOG_LEVEL)
+
 logger = logging.getLogger(__name__)
+logger.debug("DEBUG: DEBUG-level logging enabled")
 
 
 @asynccontextmanager

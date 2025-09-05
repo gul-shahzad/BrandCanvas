@@ -89,7 +89,7 @@ def test_client():
       "uid": "test-user-123",
       "email": "test@example.com",
       "email_verified": True,
-      "name": "Test User"
+      "name": "Test User",
     }
 
   # Override the authentication dependency

@@ -1,4 +1,5 @@
 import logging
+import logging.config
 import sys
 from typing import Any
 
@@ -19,7 +20,6 @@ LOGGING_CONFIG: dict[str, Any] = {
   "handlers": {
     "console": {
       "class": "logging.StreamHandler",
-      "level": "INFO",
       "formatter": "default",
       "stream": sys.stdout,
     },
@@ -54,5 +54,14 @@ LOGGING_CONFIG: dict[str, Any] = {
 
 
 def setup_logging(level: str = "INFO") -> None:
+  # Set root logger to INFO to suppress DEBUG from third-party libraries
+  LOGGING_CONFIG["root"]["level"] = "INFO"
+
+  # Set DEBUG level only for backend modules
+  LOGGING_CONFIG["loggers"]["backend"] = {
+    "level": level,
+    "handlers": ["console"],
+    "propagate": False,
+  }
+
   logging.config.dictConfig(LOGGING_CONFIG)
-  logging.getLogger().setLevel(level)
