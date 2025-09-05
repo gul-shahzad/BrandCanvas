@@ -575,27 +575,26 @@ class ImageService:
       )
 
       # Debug: Log response structure
-      logger.info(
+      logger.debug(
         f"Response candidates count: {len(response.candidates) if response.candidates else 0}"
       )
       if response.candidates:
         for idx, candidate in enumerate(response.candidates):
-          logger.info(
+          logger.debug(
             f"Candidate {idx} parts count: {len(candidate.content.parts) if candidate.content and candidate.content.parts else 0}"
           )
           if candidate.content and candidate.content.parts:
             for part_idx, part in enumerate(candidate.content.parts):
-              logger.info(
+              logger.debug(
                 f"  Part {part_idx} type: {type(part)}, has inline_data: {hasattr(part, 'inline_data')}"
               )
               if hasattr(part, "text"):
-                logger.info(
+                logger.debug(
                   f"  Part {part_idx} has text: {part.text[:100] if part.text else 'None'}..."
                 )
 
       # Prepare for GCS saving
       timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-      import uuid
 
       unique_id = str(uuid.uuid4())[:8]
 

@@ -13,8 +13,8 @@ class ModelConfig:
 
   # Gemini model settings (no customizable resolution/aspect ratio)
   gemini_model: str = "gemini-2.5-flash-image-preview"
-  gemini_temperature: float = 0.2
-  gemini_top_p: float = 0.95
+  gemini_temperature: float = 0.3
+  gemini_top_p: float = 0.9
   gemini_max_output_tokens: int = 8192
   gemini_response_modalities: list[str] = field(
     default_factory=lambda: ["TEXT", "IMAGE"]

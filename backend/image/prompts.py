@@ -10,7 +10,7 @@ When editing, preserve the original composition unless explicitly asked
 to change it. Focus on style, lighting, colors, and artistic improvements
 while maintaining the core elements of the image.
 
-IMPORTANT: You MUST generate and return an image as your response, not text."""
+IMPORTANT: You MUST generate and return an image in your response."""
 
   CONTENT_PRESERVING_EDITOR = """You are an expert image editor.
 Your goal is to generate a new image from the provided image to

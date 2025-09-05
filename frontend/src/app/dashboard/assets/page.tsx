@@ -17,7 +17,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import Image from 'next/image';
-import { PlusCircle, Trash2, Tag, Folder, Sparkles, UploadCloud, X, Pencil, Loader2, Play, CheckCircle2, XCircle } from 'lucide-react';
+import { PlusCircle, Trash2, Tag, Folder, Sparkles, UploadCloud, X, Pencil, Loader2, Play, CheckCircle2, XCircle, Download } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -235,6 +235,42 @@ export default function AssetsPage() {
       });
     } finally {
       setIsEvaluating(false);
+    }
+  };
+
+  const handleDownloadAsset = async () => {
+    if (!selectedAsset) return;
+
+    try {
+      // Extract filename from the asset name or URL
+      const fileExtension = selectedAsset.gcs_path.split('.').pop() || 'png';
+      const fileName = `${selectedAsset.name.replace(/[^a-zA-Z0-9]/g, '_')}.${fileExtension}`;
+
+      // Create a temporary anchor element to trigger download
+      const response = await fetch(selectedAsset.url);
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = fileName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      
+      // Cleanup
+      document.body.removeChild(anchor);
+      window.URL.revokeObjectURL(url);
+
+      toast({
+        title: "Download Started",
+        description: `Downloading ${fileName}`,
+      });
+    } catch (err) {
+      toast({
+        title: "Download Failed",
+        description: err instanceof Error ? err.message : 'Failed to download asset',
+        variant: "destructive",
+      });
     }
   };
 
@@ -551,10 +587,14 @@ export default function AssetsPage() {
                 )}
               </div>
               <DialogFooter className="!justify-between">
-                <div>
+                <div className="flex gap-2">
                   <Button variant="destructive" onClick={() => setIsDeleteAlertOpen(true)}>
                     <Trash2 className="mr-2 h-4 w-4" />
                     Delete Asset
+                  </Button>
+                  <Button variant="outline" onClick={handleDownloadAsset}>
+                    <Download className="mr-2 h-4 w-4" />
+                    Download
                   </Button>
                 </div>
                 <div className="flex gap-2">
