@@ -194,7 +194,7 @@ async def evaluate_asset(
 
   # Evaluate the asset
   eval_service = get_eval_service()
-  evaluation = await eval_service.evaluate_asset(asset_group, guideline)
+  evaluation = await eval_service.evaluate_asset_simple(asset_group, guideline)
 
   # Store the evaluation result
   asset_group.evaluation_score = evaluation
