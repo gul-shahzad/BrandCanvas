@@ -509,7 +509,7 @@ export default function AssetsPage() {
                       <CardHeader>
                         <CardTitle>Detailed Evaluation Results</CardTitle>
                       </CardHeader>
-                      <CardContent>
+                      <CardContent className="max-h-[400px] overflow-y-auto">
                         <Accordion type="single" collapsible className="w-full">
                           {evaluationResult.guideline_verdicts.map((guidelineVerdict, index) => {
                             const guideline = guidelines.find(g => g.guideline_id === guidelineVerdict.guideline_id);
