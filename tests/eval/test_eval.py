@@ -73,11 +73,9 @@ def mock_eval_service():
     patch("backend.eval.service.GenerativeModel") as mock_model_class,
     patch("backend.eval.service.Part") as mock_part_class,
   ):
-    # The Evaluator is now instantiated while the patches are active
     evaluator = EvalService(
       project_id="test-project", location="us-central1", model_name="gemini-pro"
     )
-    # We can yield all the mocks along with the instance for inspection in tests
     yield evaluator, mock_model_class, mock_part_class
 
 
