@@ -82,6 +82,14 @@ export function AssetModal({
       setEditingAsset({ ...asset });
       setCurrentAsset(asset);
       setIsEditing(isEditMode);
+      // Debug log to check asset details
+      console.log('Asset details:', {
+        name: asset.name,
+        category: asset.category,
+        gcs_path: asset.active_version.gcs_path,
+        hasRefineImage: !!onRefineImage,
+        hasCreateVideo: !!onCreateVideoWithAsset
+      });
     }
   }, [asset, isEditMode]);
 
@@ -442,7 +450,10 @@ export function AssetModal({
               Download
             </Button>
             {/* Show refine and video creation buttons for image assets */}
-            {currentAsset.category.toLowerCase() === 'image' && (
+            {(currentAsset.category.toLowerCase() === 'image' || 
+              (!currentAsset.active_version.gcs_path.endsWith('.mp4') && 
+               !currentAsset.active_version.gcs_path.endsWith('.webm') &&
+               !currentAsset.active_version.gcs_path.endsWith('.mov'))) && (
               <>
                 {onRefineImage && (
                   <Button variant="outline" onClick={onRefineImage}>
