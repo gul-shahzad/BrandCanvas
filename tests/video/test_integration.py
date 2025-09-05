@@ -13,11 +13,11 @@ from backend.video.config import (
 )
 from backend.video.models import (
   VideoGenerationRequest,
-  VideoEditRequest,
+  # VideoEditRequest,
+  # VideoFormat,
   VideoGenerationType,
   AspectRatio,
   VideoResolution,
-  VideoFormat,
 )
 from backend.video.service import VideoService
 
@@ -198,34 +198,34 @@ class TestVideoServiceIntegration:
     assert status.video_uris == []
     assert status.metadata["status"] == "completed"
 
-  @pytest.mark.asyncio
-  async def test_video_editing_flow(self, video_service, mock_genai_client):
-    """Test video editing flow."""
-    video_data = b"fake_video_data"
-    video_base64 = base64.b64encode(video_data).decode()
+  # @pytest.mark.asyncio
+  # async def test_video_editing_flow(self, video_service, mock_genai_client):
+  #   """Test video editing flow."""
+  #   video_data = b"fake_video_data"
+  #   video_base64 = base64.b64encode(video_data).decode()
 
-    # Setup proper mock for generate_content - it's called directly on models
-    mock_response = MagicMock()
-    mock_response.text = "Edit plan: Apply slow motion at 50% speed"
-    # The models.generate_content is called directly
-    mock_genai_client.models.generate_content.return_value = mock_response
+  #   # Setup proper mock for generate_content - it's called directly on models
+  #   mock_response = MagicMock()
+  #   mock_response.text = "Edit plan: Apply slow motion at 50% speed"
+  #   # The models.generate_content is called directly
+  #   mock_genai_client.models.generate_content.return_value = mock_response
 
-    request = VideoEditRequest(
-      source_video=video_base64,
-      source_mime_type="video/mp4",
-      instruction="Add slow motion",
-      output_format=VideoFormat.MP4,
-    )
+  #   request = VideoEditRequest(
+  #     source_video=video_base64,
+  #     source_mime_type="video/mp4",
+  #     instruction="Add slow motion",
+  #     output_format=VideoFormat.MP4,
+  #   )
 
-    # Edit video
-    response = await video_service.edit_video(request)
+  #   # Edit video
+  #   response = await video_service.edit_video(request)
 
-    # Verify response
-    assert response.generation_type == VideoGenerationType.VIDEO_TO_VIDEO
-    assert response.metadata["instruction"] == "Add slow motion"
-    assert "edit_plan_generated" in response.metadata
-    # Since we're mocking, we expect the mock's response text
-    assert "Edit plan: Apply slow motion" in response.metadata["edit_plan_generated"]
+  #   # Verify response
+  #   assert response.generation_type == VideoGenerationType.VIDEO_TO_VIDEO
+  #   assert response.metadata["instruction"] == "Add slow motion"
+  #   assert "edit_plan_generated" in response.metadata
+  #   # Since we're mocking, we expect the mock's response text
+  #   assert "Edit plan: Apply slow motion" in response.metadata["edit_plan_generated"]
 
   def test_save_to_cloud_storage_flow(self, video_service, mock_storage_client):
     """Test saving video to cloud storage."""

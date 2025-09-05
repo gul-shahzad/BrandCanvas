@@ -25,6 +25,11 @@ class VideoResolution(str, Enum):
   RESOLUTION_HD = "1920x1080"  # HD resolution
 
 
+class VideoFormat(str, Enum):
+  MP4 = "video/mp4"
+  WEBM = "video/webm"
+
+
 class VideoGenerationRequest(BaseModel):
   prompt: str = Field(..., description="Text prompt for video generation")
   start_frame: str | None = Field(None, description="Base64 encoded start frame image")

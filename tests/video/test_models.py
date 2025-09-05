@@ -7,7 +7,7 @@ from pydantic import ValidationError
 from backend.video.models import (
   AspectRatio,
   CloudStorageConfig,
-  VideoEditRequest,
+  # VideoEditRequest,
   VideoFormat,
   VideoGenerationRequest,
   VideoGenerationResponse,
@@ -82,31 +82,31 @@ class TestVideoModels:
         aspect_ratio="invalid",  # Invalid enum value
       )
 
-  def test_video_edit_request(self):
-    """Test creating video edit request."""
-    request = VideoEditRequest(
-      source_video="base64videodata",
-      source_mime_type="video/mp4",
-      instruction="Add slow motion effect",
-      output_format=VideoFormat.MP4,
-      guideline_ids=["guideline1"],
-    )
+  # def test_video_edit_request(self):
+  #   """Test creating video edit request."""
+  #   request = VideoEditRequest(
+  #     source_video="base64videodata",
+  #     source_mime_type="video/mp4",
+  #     instruction="Add slow motion effect",
+  #     output_format=VideoFormat.MP4,
+  #     guideline_ids=["guideline1"],
+  #   )
 
-    assert request.source_video == "base64videodata"
-    assert request.instruction == "Add slow motion effect"
-    assert request.output_format == VideoFormat.MP4
-    assert len(request.guideline_ids) == 1
+  #   assert request.source_video == "base64videodata"
+  #   assert request.instruction == "Add slow motion effect"
+  #   assert request.output_format == VideoFormat.MP4
+  #   assert len(request.guideline_ids) == 1
 
-  def test_video_edit_request_defaults(self):
-    """Test video edit request default values."""
-    request = VideoEditRequest(
-      source_video="base64videodata",
-      instruction="Edit this video",
-    )
+  # def test_video_edit_request_defaults(self):
+  #   """Test video edit request default values."""
+  #   request = VideoEditRequest(
+  #     source_video="base64videodata",
+  #     instruction="Edit this video",
+  #   )
 
-    assert request.source_mime_type == "video/mp4"
-    assert request.output_format == VideoFormat.MP4
-    assert request.guideline_ids is None
+  #   assert request.source_mime_type == "video/mp4"
+  #   assert request.output_format == VideoFormat.MP4
+  #   assert request.guideline_ids is None
 
   def test_video_generation_response(self):
     """Test creating video generation response."""

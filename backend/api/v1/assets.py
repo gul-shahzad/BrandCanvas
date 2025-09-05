@@ -10,7 +10,7 @@ from backend.core.models import AssetGroup, AssetVersion, AssetEvaluation, Guide
 from backend.core import storage
 from backend.core.config import settings
 from backend.core.auth import get_current_user
-from backend.api.v1.evaluator import Evaluator
+from backend.eval.service import EvalService
 
 logger = logging.getLogger(__name__)
 
@@ -180,9 +180,9 @@ async def evaluate_asset(
 
 
 @lru_cache
-def get_campaign_evaluator() -> Evaluator:
+def get_campaign_evaluator() -> EvalService:
   """Dependency function that creates a single, cached instance of the Evaluator."""
-  return Evaluator(
+  return EvalService(
     project_id=settings.PROJECT_ID,
     location=settings.LOCATION,
     model_name=settings.MODEL,

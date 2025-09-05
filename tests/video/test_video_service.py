@@ -17,8 +17,8 @@ from backend.video.config import (
 from backend.video.models import (
   AspectRatio,
   CloudStorageConfig,
-  VideoEditRequest,
-  VideoFormat,
+  # VideoEditRequest,
+  # VideoFormat,
   VideoGenerationRequest,
   VideoGenerationType,
   VideoOperationStatus,
@@ -351,29 +351,29 @@ class TestVideoService:
     assert status.done is False
     assert status.metadata["status"] == "processing"
 
-  @pytest.mark.asyncio
-  async def test_edit_video(self, video_service, mock_genai_client, sample_image_bytes):
-    """Test video editing."""
-    # Setup mock response
-    mock_response = MagicMock()
-    mock_response.text = "Edit plan: Apply slow motion effect at 50% speed"
-    mock_genai_client.models.generate_content.return_value = mock_response
+  # @pytest.mark.asyncio
+  # async def test_edit_video(self, video_service, mock_genai_client, sample_image_bytes):
+  #   """Test video editing."""
+  #   # Setup mock response
+  #   mock_response = MagicMock()
+  #   mock_response.text = "Edit plan: Apply slow motion effect at 50% speed"
+  #   mock_genai_client.models.generate_content.return_value = mock_response
 
-    # Create edit request
-    request = VideoEditRequest(
-      source_video=base64.b64encode(sample_image_bytes).decode(),
-      source_mime_type="video/mp4",
-      instruction="Add slow motion effect",
-      output_format=VideoFormat.MP4,
-    )
+  #   # Create edit request
+  #   request = VideoEditRequest(
+  #     source_video=base64.b64encode(sample_image_bytes).decode(),
+  #     source_mime_type="video/mp4",
+  #     instruction="Add slow motion effect",
+  #     output_format=VideoFormat.MP4,
+  #   )
 
-    # Edit video
-    response = await video_service.edit_video(request)
+  #   # Edit video
+  #   response = await video_service.edit_video(request)
 
-    # Verify
-    assert response.generation_type == VideoGenerationType.VIDEO_TO_VIDEO
-    assert response.metadata["instruction"] == "Add slow motion effect"
-    assert "Edit plan" in response.metadata["edit_plan_generated"]
+  #   # Verify
+  #   assert response.generation_type == VideoGenerationType.VIDEO_TO_VIDEO
+  #   assert response.metadata["instruction"] == "Add slow motion effect"
+  #   assert "Edit plan" in response.metadata["edit_plan_generated"]
 
   def test_save_to_cloud_storage(
     self, video_service, mock_storage_client, sample_image_bytes

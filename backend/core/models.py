@@ -1,7 +1,6 @@
 import uuid
 from datetime import UTC, datetime
 from enum import Enum
-
 from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
@@ -35,6 +34,7 @@ class ReportStatus(str, Enum):
 class CriterionRubric(BaseModel):
   """A record for storing a question, its choices, the ground truth answer, and justification."""
 
+  guideline_id: str
   criterion_id: str
   question: str
   gt_answer: str
@@ -121,7 +121,9 @@ class Campaign(BaseModel):
   name: str
   description: str
   asset_ids: list[str] = Field(default=[], description="List of asset group IDs")
-  assets: list[AssetGroup] = Field(default=[], description="Populated asset data (not stored)")
+  assets: list[AssetGroup] = Field(
+    default=[], description="Populated asset data (not stored)"
+  )
   guidelines: list[Guideline]
   created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
   last_updated: datetime = Field(default_factory=lambda: datetime.now(UTC))
@@ -156,15 +158,21 @@ class CampaignEvaluationResult(BaseModel):
 
 
 class Report(BaseModel):
+  """An evaluation report."""
+
   report_id: str = Field(..., description="Unique identifier for the report")
   campaign_id: str = Field(..., description="ID of the campaign being evaluated")
   status: ReportStatus
   progress: int = Field(default=0, description="Progress percentage (0-100)")
-  current_step: str = Field(default="", description="Description of current evaluation step")
+  current_step: str = Field(
+    default="", description="Description of current evaluation step"
+  )
   total_assets: int = Field(default=0, description="Total number of assets to evaluate")
   completed_assets: int = Field(default=0, description="Number of assets evaluated")
   result: CampaignEvaluationResult | None = None
-  error_message: str | None = Field(default=None, description="Error message if evaluation failed")
+  error_message: str | None = Field(
+    default=None, description="Error message if evaluation failed"
+  )
   created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
   updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 

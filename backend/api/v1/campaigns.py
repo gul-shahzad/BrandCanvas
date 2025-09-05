@@ -4,23 +4,22 @@ import uuid
 from datetime import UTC, datetime
 from functools import lru_cache
 
-from fastapi import APIRouter, HTTPException, status, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 
 from backend.core.auth import get_current_user
 from backend.core.config import settings
 from backend.core.models import (
   Campaign,
   CampaignCreateRequest,
-  CampaignStatus,
-  CampaignUpdateRequest,
-  CampaignStatusUpdateRequest,
   CampaignEvaluationResult,
+  CampaignStatus,
+  CampaignStatusUpdateRequest,
+  CampaignUpdateRequest,
   Report,
   ReportStatus,
 )
 from backend.core.storage import firestore_db, get_asset_group
-
-from .evaluator import Evaluator
+from backend.eval.service import EvalService
 
 logger = logging.getLogger(__name__)
 
@@ -65,10 +64,10 @@ async def list_campaigns(
     if "asset_ids" not in campaign_data:
       campaign_data["asset_ids"] = []
     campaign = Campaign(**campaign_data)
-    
+
     # Populate assets from asset_ids
     await _populate_campaign_assets(campaign)
-    
+
     campaigns.append(campaign)
   return campaigns
 
@@ -95,10 +94,10 @@ async def get_campaign(
   if "asset_ids" not in campaign_data:
     campaign_data["asset_ids"] = []
   campaign = Campaign(**campaign_data)
-  
+
   # Populate assets from asset_ids
   await _populate_campaign_assets(campaign)
-  
+
   return campaign
 
 
@@ -126,19 +125,15 @@ async def create_campaign(
     created_at=datetime.now(UTC),
     last_updated=datetime.now(UTC),
   )
-  
+
   # Save campaign with only asset_ids (not full asset data)
   campaign_data = campaign.model_dump(mode="json", exclude={"assets"})
-  
-  await (
-    firestore_db.collection("campaigns")
-    .document(campaign_id)
-    .set(campaign_data)
-  )
-  
+
+  await firestore_db.collection("campaigns").document(campaign_id).set(campaign_data)
+
   # Populate assets for the response
   await _populate_campaign_assets(campaign)
-  
+
   return campaign
 
 
@@ -166,13 +161,13 @@ async def update_campaign(
   if "asset_ids" not in campaign_data:
     campaign_data["asset_ids"] = []
   current_campaign = Campaign(**campaign_data)
-  
+
   update_data = campaign_update.model_dump(exclude_unset=True, exclude={"assets"})
 
   # Handle asset_ids updates
   if "asset_ids" in update_data:
     new_asset_ids = update_data["asset_ids"]
-    
+
     # Clear campaign_id from assets that were removed
     current_asset_ids = set(current_campaign.asset_ids)
     new_asset_ids_set = set(new_asset_ids)
@@ -201,7 +196,7 @@ async def update_campaign(
 
   update_data["campaign_version_id"] = str(uuid.uuid4())
   update_data["last_updated"] = datetime.now(UTC)
-  
+
   await doc_ref.update(update_data)
 
   updated_doc = await doc_ref.get()
@@ -210,10 +205,10 @@ async def update_campaign(
   if "asset_ids" not in updated_campaign_data:
     updated_campaign_data["asset_ids"] = []
   campaign = Campaign(**updated_campaign_data)
-  
+
   # Populate assets for the response
   await _populate_campaign_assets(campaign)
-  
+
   return campaign
 
 
@@ -223,8 +218,7 @@ async def update_campaign(
   response_model=Report,
 )
 async def evaluate_campaign(
-  campaign_id: str,
-  current_user: dict = Depends(get_current_user)
+  campaign_id: str, current_user: dict = Depends(get_current_user)
 ) -> Report:
   """Starts an asynchronous brand alignment evaluation on a set of assets against guidelines."""
   logger.info(f"Triggering evaluation for campaign {campaign_id}")
@@ -240,22 +234,22 @@ async def evaluate_campaign(
   if "asset_ids" not in campaign_data:
     campaign_data["asset_ids"] = []
   campaign = Campaign(**campaign_data)
-  
+
   # Populate assets before validation
   await _populate_campaign_assets(campaign)
-  
+
   # Validate campaign has assets and guidelines
   if not campaign.assets:
     raise HTTPException(
       status_code=status.HTTP_400_BAD_REQUEST,
-      detail="Campaign has no assets to evaluate"
+      detail="Campaign has no assets to evaluate",
     )
   if not campaign.guidelines:
     raise HTTPException(
       status_code=status.HTTP_400_BAD_REQUEST,
-      detail="Campaign has no guidelines to evaluate against"
+      detail="Campaign has no guidelines to evaluate against",
     )
-  
+
   # Create initial report with pending status
   report_id = str(uuid.uuid4())
   report = Report(
@@ -263,14 +257,18 @@ async def evaluate_campaign(
     campaign_id=campaign_id,
     status=ReportStatus.PENDING,
     total_assets=len(campaign.assets),
-    current_step="Initializing evaluation..."
+    current_step="Initializing evaluation...",
   )
-  await firestore_db.collection("reports").document(report_id).set(report.model_dump(mode="json"))
-  
+  await (
+    firestore_db.collection("reports")
+    .document(report_id)
+    .set(report.model_dump(mode="json"))
+  )
+
   # Start evaluation task in the background using asyncio.create_task
   # This runs truly asynchronously without blocking the server
   asyncio.create_task(run_evaluation_async(report_id, campaign))
-  
+
   return report
 
 
@@ -301,8 +299,7 @@ async def get_report(
   response_model=list[Report],
 )
 async def list_campaign_reports(
-  campaign_id: str, 
-  current_user: dict = Depends(get_current_user)
+  campaign_id: str, current_user: dict = Depends(get_current_user)
 ) -> list[Report]:
   """Lists all evaluation reports for a campaign."""
   logger.info(f"Listing reports for campaign {campaign_id}")
@@ -313,7 +310,7 @@ async def list_campaign_reports(
     report_data = doc.to_dict()
     if report_data:  # Ensure we have data
       reports.append(Report(**report_data))
-  
+
   # Sort by created_at in descending order (newest first)
   reports.sort(key=lambda r: r.created_at, reverse=True)
   return reports
@@ -376,10 +373,10 @@ async def update_campaign_status(
   if "asset_ids" not in campaign_data:
     campaign_data["asset_ids"] = []
   campaign = Campaign(**campaign_data)
-  
+
   # Populate assets for the response
   await _populate_campaign_assets(campaign)
-  
+
   return campaign
 
 
@@ -423,35 +420,47 @@ async def delete_campaign(
 async def run_evaluation_async(report_id: str, campaign: Campaign) -> None:
   """Run campaign evaluation asynchronously and update report status."""
   logger.info(f"Starting async evaluation for report {report_id}")
-  
+
   try:
     # Update status to IN_PROGRESS
-    await firestore_db.collection("reports").document(report_id).update({
-      "status": ReportStatus.IN_PROGRESS.value,
-      "current_step": "Starting evaluation...",
-      "updated_at": datetime.now(UTC)
-    })
-    
+    await (
+      firestore_db.collection("reports")
+      .document(report_id)
+      .update(
+        {
+          "status": ReportStatus.IN_PROGRESS.value,
+          "current_step": "Starting evaluation...",
+          "updated_at": datetime.now(UTC),
+        }
+      )
+    )
+
     # Get evaluator instance and event loop
     evaluator = get_campaign_evaluator()
     loop = asyncio.get_event_loop()
-    
+
     # Custom evaluate method with progress updates
     all_asset_evaluations = []
     total_assets = len(campaign.assets)
-    
+
     for idx, asset_group in enumerate(campaign.assets):
       asset_version = asset_group.active_version
-      
+
       # Update progress for each asset
       current_progress = int((idx / total_assets) * 100)
-      await firestore_db.collection("reports").document(report_id).update({
-        "progress": current_progress,
-        "current_step": f"Evaluating asset {idx + 1} of {total_assets}: {asset_group.name}",
-        "completed_assets": idx,
-        "updated_at": datetime.now(UTC)
-      })
-      
+      await (
+        firestore_db.collection("reports")
+        .document(report_id)
+        .update(
+          {
+            "progress": current_progress,
+            "current_step": f"Evaluating asset {idx + 1} of {total_assets}: {asset_group.name}",
+            "completed_assets": idx,
+            "updated_at": datetime.now(UTC),
+          }
+        )
+      )
+
       # Run the synchronous evaluate_asset method in a thread pool to avoid blocking
       try:
         asset_evaluation = await loop.run_in_executor(
@@ -461,60 +470,80 @@ async def run_evaluation_async(report_id: str, campaign: Campaign) -> None:
           asset_version.gcs_path,
           asset_version.source_prompt,
           campaign.guidelines,
-          campaign.additional_guidance
+          campaign.additional_guidance,
         )
         all_asset_evaluations.append(asset_evaluation)
       except Exception as e:
         logger.error(f"Error evaluating asset {asset_group.id}: {e}")
         # Continue with other assets even if one fails
         continue
-    
+
     # Calculate final scores
     if all_asset_evaluations:
       all_scores = [ae.final_score for ae in all_asset_evaluations]
       mean_score = sum(all_scores) / len(all_scores) if all_scores else 0
-      
+
       campaign_eval_result = CampaignEvaluationResult(
         campaign_id=campaign.campaign_id,
         mean_score=mean_score,
-        results=all_asset_evaluations
+        results=all_asset_evaluations,
       )
-      
+
       # Update report with completed status and results
-      await firestore_db.collection("reports").document(report_id).update({
-        "status": ReportStatus.COMPLETED.value,
-        "progress": 100,
-        "current_step": "Evaluation completed",
-        "completed_assets": total_assets,
-        "result": campaign_eval_result.model_dump(mode="json"),
-        "updated_at": datetime.now(UTC)
-      })
-      
+      await (
+        firestore_db.collection("reports")
+        .document(report_id)
+        .update(
+          {
+            "status": ReportStatus.COMPLETED.value,
+            "progress": 100,
+            "current_step": "Evaluation completed",
+            "completed_assets": total_assets,
+            "result": campaign_eval_result.model_dump(mode="json"),
+            "updated_at": datetime.now(UTC),
+          }
+        )
+      )
+
       logger.info(f"Evaluation completed for report {report_id}")
     else:
       # No successful evaluations
-      await firestore_db.collection("reports").document(report_id).update({
-        "status": ReportStatus.FAILED.value,
-        "error_message": "No assets could be evaluated successfully",
-        "updated_at": datetime.now(UTC)
-      })
-      
+      await (
+        firestore_db.collection("reports")
+        .document(report_id)
+        .update(
+          {
+            "status": ReportStatus.FAILED.value,
+            "error_message": "No assets could be evaluated successfully",
+            "updated_at": datetime.now(UTC),
+          }
+        )
+      )
+
   except Exception as e:
-    logger.error(f"Error during async evaluation for report {report_id}: {e}", exc_info=True)
+    logger.error(
+      f"Error during async evaluation for report {report_id}: {e}", exc_info=True
+    )
     try:
-      await firestore_db.collection("reports").document(report_id).update({
-        "status": ReportStatus.FAILED.value,
-        "error_message": str(e),
-        "updated_at": datetime.now(UTC)
-      })
+      await (
+        firestore_db.collection("reports")
+        .document(report_id)
+        .update(
+          {
+            "status": ReportStatus.FAILED.value,
+            "error_message": str(e),
+            "updated_at": datetime.now(UTC),
+          }
+        )
+      )
     except Exception as update_error:
       logger.error(f"Failed to update report status to FAILED: {update_error}")
 
 
 @lru_cache
-def get_campaign_evaluator() -> Evaluator:
-  """Dependency function that creates a single, cached instance of the Evaluator."""
-  return Evaluator(
+def get_campaign_evaluator() -> EvalService:
+  """Dependency function that creates a single, cached instance of the EvalService."""
+  return EvalService(
     project_id=settings.PROJECT_ID,
     location=settings.LOCATION,
     model_name=settings.MODEL,

@@ -1,3 +1,5 @@
+"""Eval service for multimdal evaluation using Gecko."""
+
 # Gecko multomodal eval module. Adapted from:
 # - https://colab.research.google.com/github/GoogleCloudPlatform/generative-ai/blob/main/gemini/evaluation/evaltask_approach/evaluate_images_with_gecko.ipynb
 # - https://colab.research.google.com/github/GoogleCloudPlatform/generative-ai/blob/main/gemini/evaluation/evaltask_approach/evaluate_videos_with_gecko.ipynb
@@ -17,7 +19,7 @@ from backend.core.models import (
   AssetEvaluation,
   Campaign,
   CampaignEvaluationResult,
-  Criterion,
+  Guideline,
   CriterionRubric,
   CriterionVerdict,
   GuidelineVerdict,
@@ -30,13 +32,13 @@ _VERDICT_REGEX = re.compile("Verdict:(.*)")
 _QUESTION_BLOCK_REGEX = re.compile("<question>(.*?)</question>", re.DOTALL)
 
 RUBRIC_GENERATION_PROMPT_TEMPLATE = """
-Given a description of a visual asset (image or video) and a specific brand criterion, generate precise multiple-choice questions that verify if the asset complies with the criterion based on its description.
+Given a description of a visual asset and a brand guideline with multiple criteria, generate precise multiple-choice questions that verify if the asset complies with each criterion.
 
-Your output must be a JSON object in the exact format shown in the example below. The `answer` must always be the lowercase letter of the correct choice.
+Your output must be a JSON object. For each question in the `qas` array, you must include the `criterion_id` it relates to from the input. The `answer` must always be the lowercase letter of the correct choice.
 
 ===
-BRAND CRITERION TO ENFORCE:
-{criterion}
+BRAND GUIDELINE CRITERIA TO ENFORCE:
+{criteria}
 
 ADDITIONAL GUIDANCE (e.g., negative prompts):
 {additional_guidance}
@@ -49,14 +51,14 @@ Answer:
   "keywords": "A {{1}}[close-up] of a {{2}}[luxurious] {{3}}[gold] {{4}}[watch] with a {{5}}[leather strap] on a {{6}}[man's wrist].",
   "qas": [
     {{
-      "question_id": 1,
+      "criterion_id": "cr-watch-material",
       "question": "What is the material of the watch case?",
       "choices": ["a) silver", "b) titanium", "c) gold", "d) ceramic"],
       "justification": "The watch is specified as being 'gold' ({{3}}).",
       "answer": "c"
     }},
     {{
-      "question_id": 2,
+      "criterion_id": "cr-strap-type",
       "question": "What is the strap made of?",
       "choices": ["a) metal links", "b) rubber", "c) nylon", "d) leather"],
       "justification": "The description states the watch has a 'leather strap' ({{5}}).",
@@ -89,7 +91,7 @@ Verdict: a|b|c|d
 """
 
 
-class Evaluator:
+class EvalService:
   def __init__(self, project_id: str, location: str, model_name: str):
     self.model_name = model_name
     vertexai.init(project=project_id, location=location)
@@ -107,10 +109,7 @@ class Evaluator:
     Evaluates a single visual asset against a set of guidelines.
     """
     logger.info(f"Processing asset: {asset_id} ({asset_uri})")
-    logger.info(f"Description: {description}")
-    logger.info(f"Number of guidelines: {len(guidelines)}")
 
-    # Check if description is empty
     if not description:
       logger.warning(
         f"Asset {asset_id} has no description/source_prompt. Using fallback."
@@ -123,33 +122,20 @@ class Evaluator:
       logger.error(f"Error loading asset from GCS: {e}")
       raise
 
-    # Step 1: Generate rubrics for every criterion across all guidelines
-    rubrics_by_guideline = defaultdict(list)
     all_rubrics_for_asset = []
     for guideline in guidelines:
-      logger.info(f"Processing guideline: {guideline.guideline_id} - {guideline.name}")
-      logger.info(
-        f"Number of criteria: {len(guideline.criteria) if guideline.criteria else 0}"
-)
+      logger.info(f"Generating rubrics for guideline: {guideline.guideline_id}")
       if not guideline.criteria:
         logger.warning(f"Guideline {guideline.guideline_id} has no criteria, skipping")
         continue
 
-      for criterion in guideline.criteria:
-        logger.info(f"Generating rubrics for criterion: {criterion.criterion_id}")
-        rubrics = self._generate_rubrics_for_criterion(
-          description, criterion, additional_guidance
-        )
-        logger.info(
-          f"Generated {len(rubrics)} rubrics for criterion {criterion.criterion_id}"
-)
-        # Map rubrics to their parent guideline
-        for rubric in rubrics:
-          rubric_with_ids = CriterionRubric(
-            guideline_id=guideline.guideline_id, **rubric.model_dump()
-          )
-          rubrics_by_guideline[guideline.guideline_id].append(rubric_with_ids)
-          all_rubrics_for_asset.append(rubric_with_ids)
+      rubrics = self._generate_rubrics_for_guideline(
+        description, guideline, additional_guidance
+      )
+      logger.info(
+        f"Generated {len(rubrics)} rubrics for guideline {guideline.guideline_id}"
+      )
+      all_rubrics_for_asset.extend(rubrics)
 
     if not all_rubrics_for_asset:
       logger.error(
@@ -161,6 +147,11 @@ class Evaluator:
         guideline_verdicts=[],
         final_score=0,
       )
+
+    # Group rubrics by guideline ID for later scoring
+    rubrics_by_guideline = defaultdict(list)
+    for rubric in all_rubrics_for_asset:
+      rubrics_by_guideline[rubric.guideline_id].append(rubric)
 
     # Step 2: Get verdicts for all rubrics in a single call
     verdicts = self._get_verdicts_for_rubrics(asset_part, all_rubrics_for_asset)
@@ -183,7 +174,9 @@ class Evaluator:
 
     # Step 4: Finalize the evaluation for the asset
     asset_final_score = np.mean(guideline_scores) if guideline_scores else 0
-    logger.info(f"Asset {asset_id} final score: {asset_final_score} guidelines_verdicts criterion: {guideline_verdicts}")
+    logger.info(
+      f"Asset {asset_id} final score: {asset_final_score} guidelines_verdicts: {guideline_verdicts}"
+    )
     return AssetEvaluation(
       asset_id=asset_id,
       description=description,
@@ -222,34 +215,35 @@ class Evaluator:
       results=all_asset_evaluations,
     )
 
-  def _generate_rubrics_for_criterion(
-    self, description: str, criterion: Criterion, additional_guidance: str
+  def _generate_rubrics_for_guideline(
+    self, description: str, guideline: Guideline, additional_guidance: str
   ) -> list[CriterionRubric]:
-    """Generates question rubrics for a single criterion."""
-    logger.debug(f"Starting rubric generation for criterion {criterion.criterion_id}")
+    """Generates question rubrics for a single guideline and all its criteria."""
+    logger.debug(f"Starting rubric generation for guideline {guideline.guideline_id}")
 
-    criterion_str = (
-      f"- {criterion.criterion_value} (Severity: {criterion.severity.value})"
+    criteria_str = "\n".join(
+      [
+        f"- {c.criterion_id}: {c.criterion_value} (Severity: {c.severity.value})"
+        for c in guideline.criteria
+      ]
     )
     prompt = RUBRIC_GENERATION_PROMPT_TEMPLATE.format(
-      criterion=criterion_str,
+      criteria=criteria_str,
       additional_guidance=additional_guidance or "None",
       prompt=description,
     )
 
-    logger.debug(f"Calling Vertex AI model for criterion {criterion.criterion_id}")
+    logger.debug(f"Calling Vertex AI model for guideline {guideline.guideline_id}")
     try:
       response = self.model.generate_content(
         prompt, generation_config={"temperature": 0.4, "max_output_tokens": 2048}
       )
       logger.debug(
-        f"Received response from model for criterion {criterion.criterion_id}"
+        f"Received response from model for guideline {guideline.guideline_id}"
       )
-      return self._parse_json_to_rubrics(response.text, criterion.criterion_id)
+      return self._parse_json_to_rubrics(response.text, guideline.guideline_id)
     except Exception as e:
-      logger.error(f"Error in _generate_rubrics_for_criterion: {e}")
-      logger.error(f"Criterion ID: {criterion.criterion_id}")
-      logger.error(f"Description length: {len(description)}")
+      logger.error(f"Error in _generate_rubrics_for_guideline: {e}")
       return []
 
   def _get_verdicts_for_rubrics(
@@ -269,7 +263,6 @@ class Evaluator:
         [asset_part, prompt],
         generation_config={"temperature": 0.4, "max_output_tokens": 2048},
       )
-      logger.debug(f"Received verdict response from model")
       logger.debug(f"Raw verdict response from model:\n{response.text}")
       return self._parse_rubric_results(response.text)
     except Exception as e:
@@ -295,23 +288,31 @@ class Evaluator:
 
   @staticmethod
   def _parse_json_to_rubrics(
-    json_response: str, criterion_id: str
+    json_response: str, guideline_id: str
   ) -> list[CriterionRubric]:
     """Parses JSON response into CriterionRubrics."""
     if "```json" in json_response:
       json_response = json_response.split("```json")[1].split("```")[0]
     try:
       data = json.loads(json_response)
-      return [
-        CriterionRubric(
-          criterion_id=criterion_id,
-          question=qa["question"],
-          gt_answer=qa["answer"],
-          answer_choices=qa["choices"],
-          justification=qa["justification"],
+      rubrics = []
+      for qa in data.get("qas", []):
+        if "criterion_id" not in qa:
+          logger.warning(
+            f"Skipping a QA rubric because it's missing 'criterion_id': {qa}"
+          )
+          continue
+        rubrics.append(
+          CriterionRubric(
+            guideline_id=guideline_id,
+            criterion_id=qa["criterion_id"],
+            question=qa["question"],
+            gt_answer=qa["answer"],
+            answer_choices=qa["choices"],
+            justification=qa["justification"],
+          )
         )
-        for qa in data.get("qas", [])
-      ]
+      return rubrics
     except (json.JSONDecodeError, KeyError) as e:
       logger.error(f"Error parsing JSON to Rubrics: {e}\nResponse:\n{json_response}")
       return []
