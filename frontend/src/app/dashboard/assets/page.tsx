@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import type { Asset, AssetGroup, Guideline, AssetEvaluation } from '@/lib/types';
 import { assetsAPI } from '@/lib/api/assets';
 import { guidelinesAPI } from '@/lib/api/guidelines';
+import { AssetModal } from '@/components/AssetModal';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import {
@@ -17,7 +18,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import Image from 'next/image';
-import { PlusCircle, Trash2, Tag, Folder, Sparkles, UploadCloud, X, Pencil, Loader2, Play, CheckCircle2, XCircle, Download } from 'lucide-react';
+import { PlusCircle, Tag, Folder, UploadCloud, X, Play } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -26,19 +27,6 @@ import {
   DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
-import { Separator } from '@/components/ui/separator';
-import { Progress } from '@/components/ui/progress';
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { useToast } from '@/hooks/use-toast';
 
 // Helper function to transform backend data into frontend format
@@ -67,19 +55,15 @@ const transformAssetGroupToAsset = (group: AssetGroup): Asset => {
 };
 
 export default function AssetsPage() {
+  const [assetGroups, setAssetGroups] = useState<AssetGroup[]>([]);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
-  const [editingAsset, setEditingAsset] = useState<Partial<Asset> | null>(null);
-  const [isDeleteAlertOpen, setIsDeleteAlertOpen] = useState(false);
+  const [selectedAssetGroup, setSelectedAssetGroup] = useState<AssetGroup | null>(null);
   const [filterTag, setFilterTag] = useState('');
   const [filterCategory, setFilterCategory] = useState('all');
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [guidelines, setGuidelines] = useState<Guideline[]>([]);
-  const [selectedGuidelineId, setSelectedGuidelineId] = useState<string>('');
-  const [isEvaluating, setIsEvaluating] = useState(false);
-  const [evaluationResult, setEvaluationResult] = useState<AssetEvaluation | null>(null);
   const { toast } = useToast();
 
   const fetchAssets = async () => {
@@ -87,9 +71,11 @@ export default function AssetsPage() {
       setIsLoading(true);
       setError(null);
       const data: AssetGroup[] = await assetsAPI.listAssetGroups();
+      setAssetGroups(data);
       setAssets(data.map(transformAssetGroupToAsset));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'An unknown error occurred');
+      setAssetGroups([]);
       setAssets([]);
     } finally {
       setIsLoading(false);
@@ -105,67 +91,31 @@ export default function AssetsPage() {
     try {
       const data = await guidelinesAPI.listGuidelines();
       setGuidelines(data);
-      if (data.length > 0) {
-        setSelectedGuidelineId(data[0].guideline_id);
-      }
     } catch (err) {
       console.error('Error fetching guidelines:', err);
     }
   };
 
   const handleSelectAsset = (asset: Asset) => {
-    setSelectedAsset(asset);
-    setEditingAsset({ ...asset });
-    setEvaluationResult((asset as any).evaluation ?? null);
-  };
-
-  const handleSaveChanges = async () => {
-    if (!editingAsset || !selectedAsset) return;
-
-    try {
-      const updatedGroup: AssetGroup = await assetsAPI.updateAssetGroup(selectedAsset.id, {
-        name: editingAsset.name || '',
-        category: editingAsset.category || editingAsset.campaign || '',
-      });
-      const updatedAsset = transformAssetGroupToAsset(updatedGroup);
-
-      setAssets(assets.map(a => (a.id === updatedAsset.id ? updatedAsset : a)));
-      setSelectedAsset(null);
-      setEditingAsset(null);
-      toast({
-        title: "Success",
-        description: "Asset updated successfully.",
-      });
-    } catch (err) {
-      toast({
-        title: "Error",
-        description: err instanceof Error ? err.message : 'An unknown error occurred',
-        variant: "destructive",
-      });
+    // Find the corresponding AssetGroup
+    const assetGroup = assetGroups.find(ag => ag.id === asset.id);
+    if (assetGroup) {
+      setSelectedAssetGroup(assetGroup);
     }
   };
 
-  const handleDeleteAsset = async () => {
-    if (!selectedAsset) return;
+  const handleAssetUpdate = (updatedAssetGroup: AssetGroup) => {
+    // Update both assetGroups and assets arrays
+    setAssetGroups(assetGroups.map(ag => ag.id === updatedAssetGroup.id ? updatedAssetGroup : ag));
+    const updatedAsset = transformAssetGroupToAsset(updatedAssetGroup);
+    setAssets(assets.map(a => a.id === updatedAsset.id ? updatedAsset : a));
+  };
 
-    try {
-      await assetsAPI.deleteAssetGroup(selectedAsset.id);
-
-      setAssets(assets.filter(a => a.id !== selectedAsset.id));
-      setSelectedAsset(null);
-      setEditingAsset(null);
-      setIsDeleteAlertOpen(false);
-      toast({
-        title: "Success",
-        description: "Asset deleted successfully.",
-      });
-    } catch (err) {
-      toast({
-        title: "Error",
-        description: err instanceof Error ? err.message : 'An unknown error occurred',
-        variant: "destructive",
-      });
-    }
+  const handleAssetDelete = (assetId: string) => {
+    // Remove from both arrays
+    setAssetGroups(assetGroups.filter(ag => ag.id !== assetId));
+    setAssets(assets.filter(a => a.id !== assetId));
+    setSelectedAssetGroup(null);
   };
 
 
@@ -177,102 +127,6 @@ export default function AssetsPage() {
     return tagMatch && categoryMatch;
   });
 
-  const handleScoreAsset = async () => {
-    if (!selectedAsset || !selectedGuidelineId) {
-      toast({
-        title: "Error",
-        description: "Please select a guideline before running the evaluation.",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    setIsEvaluating(true);
-    setEvaluationResult(null);
-
-    try {
-      const selectedGuideline = guidelines.find(g => g.guideline_id === selectedGuidelineId);
-      if (!selectedGuideline) {
-        throw new Error('Selected guideline not found');
-      }
-
-      const result = await assetsAPI.evaluateAsset(
-        selectedAsset.id,
-        [selectedGuideline],
-        '' // Additional guidance can be added later if needed
-      );
-
-      setEvaluationResult(result);
-      
-      // Update the selected asset with the evaluation score
-      const newScore = result.final_score;
-      const guidelineVerdict = result.guideline_verdicts.find(v => v.guideline_id === selectedGuidelineId);
-      
-      const updatedAsset = {
-        ...selectedAsset,
-        alignmentScore: {
-          score: newScore,
-          justification: guidelineVerdict ? 
-            `Evaluated against ${selectedGuideline.name}. Mean score: ${(guidelineVerdict.mean_score * 100).toFixed(1)}%` :
-            `Overall score: ${(newScore * 100).toFixed(1)}%`,
-          guidelineId: selectedGuidelineId,
-        },
-        evaluation: result,
-      };
-
-      setSelectedAsset(updatedAsset as Asset);
-      setAssets(assets.map(a => a.id === (updatedAsset as Asset).id ? (updatedAsset as Asset) : a));
-
-      toast({
-        title: "Evaluation Complete",
-        description: `Asset scored ${(newScore * 100).toFixed(1)}% against the selected guideline.`,
-      });
-    } catch (err) {
-      toast({
-        title: "Evaluation Failed",
-        description: err instanceof Error ? err.message : 'An error occurred during evaluation',
-        variant: "destructive",
-      });
-    } finally {
-      setIsEvaluating(false);
-    }
-  };
-
-  const handleDownloadAsset = async () => {
-    if (!selectedAsset) return;
-
-    try {
-      // Extract filename from the asset name or URL
-      const fileExtension = selectedAsset.gcs_path.split('.').pop() || 'png';
-      const fileName = `${selectedAsset.name.replace(/[^a-zA-Z0-9]/g, '_')}.${fileExtension}`;
-
-      // Create a temporary anchor element to trigger download
-      const response = await fetch(selectedAsset.url);
-      const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-      
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = fileName;
-      document.body.appendChild(anchor);
-      anchor.click();
-      
-      // Cleanup
-      document.body.removeChild(anchor);
-      window.URL.revokeObjectURL(url);
-
-      toast({
-        title: "Download Started",
-        description: `Downloading ${fileName}`,
-      });
-    } catch (err) {
-      toast({
-        title: "Download Failed",
-        description: err instanceof Error ? err.message : 'Failed to download asset',
-        variant: "destructive",
-      });
-    }
-  };
 
   return (
     <>
@@ -417,210 +271,15 @@ export default function AssetsPage() {
           }}
         />
 
-        {selectedAsset && editingAsset && (
-          <Dialog open={!!selectedAsset} onOpenChange={(open) => {
-            if (!open) {
-              setSelectedAsset(null);
-              setEditingAsset(null);
-              setEvaluationResult(null);
-            }
-          }}>
-            <DialogContent className="max-w-4xl flex flex-col">
-              <DialogHeader>
-                <DialogTitle className="font-headline text-2xl flex items-center">
-                  <Pencil className="h-6 w-6 mr-3 text-muted-foreground" />
-                  Edit Asset
-                </DialogTitle>
-                <DialogDescription>
-                  Modify the details and alignment score for your asset.
-                </DialogDescription>
-              </DialogHeader>
-              <Separator />
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6 flex-1 overflow-y-auto pr-2">
-                <div className="md:col-span-2 relative bg-muted/30 rounded-lg">
-                  {(selectedAsset.gcs_path.endsWith('.mp4') || selectedAsset.gcs_path.endsWith('.webm')) ? (
-                    <video
-                      src={selectedAsset.url}
-                      controls
-                      autoPlay
-                      loop
-                      className="w-full object-contain rounded-md"
-                      style={{ objectPosition: 'top' }}
-                    />
-                  ) : (
-                    <Image src={selectedAsset.url} alt={selectedAsset.name} fill sizes="(max-width: 768px) 100vw, 66vw" className="object-contain rounded-md" style={{ objectPosition: 'top' }}/>
-                  )}
-                </div>
-                <div className="space-y-6">
-                  <div>
-                    <h4 className="font-semibold mb-2 flex items-center"><Pencil className="mr-2 h-4 w-4 text-muted-foreground" /> Name</h4>
-                    <Input
-                      value={editingAsset.name || ''}
-                      onChange={(e) => setEditingAsset({ ...editingAsset, name: e.target.value })}
-                    />
-                  </div>
-                  <div>
-                    <h4 className="font-semibold mb-2 flex items-center"><Folder className="mr-2 h-4 w-4 text-muted-foreground" /> Category</h4>
-                    <Input
-                      value={editingAsset.category || editingAsset.campaign || ''}
-                      onChange={(e) => setEditingAsset({ ...editingAsset, category: e.target.value, campaign: e.target.value, tags: [e.target.value] })}
-                    />
-                  </div>
-                  <div>
-                    <h4 className="font-semibold mb-2 flex items-center"><Tag className="mr-2 h-4 w-4 text-muted-foreground" /> Tags</h4>
-                    <Input
-                      value={(editingAsset.tags || []).join(', ')}
-                      onChange={(e) => setEditingAsset({ ...editingAsset, tags: e.target.value.split(',').map(t => t.trim()) })}
-                      placeholder="Add tags, comma separated"
-                    />
-                    <p className="text-xs text-muted-foreground mt-1">The first tag is used as the category.</p>
-                  </div>
-                  <Separator />
-                  <div>
-                    <h4 className="font-semibold mb-2">Alignment Score</h4>
-                    <div className="space-y-4">
-                      <Select value={selectedGuidelineId} onValueChange={setSelectedGuidelineId}>
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select Guideline..." />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {guidelines.length === 0 ? (
-                            <SelectItem value="none" disabled>No guidelines available</SelectItem>
-                          ) : (
-                            guidelines.map(guideline => (
-                              <SelectItem key={guideline.guideline_id} value={guideline.guideline_id}>
-                                {guideline.name}
-                              </SelectItem>
-                            ))
-                          )}
-                        </SelectContent>
-                      </Select>
-                      <Button 
-                        onClick={handleScoreAsset} 
-                        className="w-full" 
-                        disabled={isEvaluating || guidelines.length === 0}
-                      >
-                        {isEvaluating ? (
-                          <>
-                            <Loader2 className="mr-2 h-4 w-4 animate-spin" /> 
-                            Evaluating...
-                          </>
-                        ) : (
-                          <>
-                            <Sparkles className="mr-2 h-4 w-4" /> 
-                            Run Alignment Check
-                          </>
-                        )}
-                      </Button>
-                      {isEvaluating && (
-                        <Card className="border-blue-200 bg-blue-50/50">
-                          <CardContent className="p-4">
-                            <div className="flex items-center space-x-3">
-                              <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
-                              <div>
-                                <p className="text-sm font-medium text-blue-900">Evaluating asset...</p>
-                                <p className="text-xs text-blue-700">This may take a moment</p>
-                              </div>
-                            </div>
-                          </CardContent>
-                        </Card>
-                      )}
-                      {selectedAsset.alignmentScore && !isEvaluating && (
-                        <Card>
-                          <CardContent className="p-4 space-y-3">
-                            <div className="flex items-center justify-between">
-                              <span className="font-bold text-lg">Score: {Math.round(selectedAsset.alignmentScore.score * 100)}%</span>
-                              <Progress value={selectedAsset.alignmentScore.score * 100} className="w-2/3" />
-                            </div>
-                            <p className="text-sm text-muted-foreground">{selectedAsset.alignmentScore.justification}</p>
-                          </CardContent>
-                        </Card>
-                      )}
-                    </div>
-                  </div>
-                </div>
-                {evaluationResult && evaluationResult.guideline_verdicts && evaluationResult.guideline_verdicts.length > 0 && (
-                  <div className="md:col-span-3">
-                    <Card>
-                      <CardHeader>
-                        <CardTitle>Detailed Evaluation Results</CardTitle>
-                      </CardHeader>
-                      <CardContent className="max-h-[400px] overflow-y-auto">
-                        <Accordion type="single" collapsible className="w-full">
-                          {evaluationResult.guideline_verdicts.map((guidelineVerdict, index) => {
-                            const guideline = guidelines.find(g => g.guideline_id === guidelineVerdict.guideline_id);
-                            return (
-                              <AccordionItem value={`item-${index}`} key={guidelineVerdict.guideline_id}>
-                                <AccordionTrigger>
-                                  <div className="flex justify-between items-center w-full pr-4">
-                                    <span className="font-semibold text-left">{guideline ? guideline.name : 'Unknown Guideline'}</span>
-                                    <div className="flex items-center gap-2">
-                                      <span className="text-sm text-muted-foreground">Mean Score:</span>
-                                      <Badge variant={guidelineVerdict.mean_score > 0.8 ? 'default' : 'destructive'}>
-                                        {Math.round(guidelineVerdict.mean_score * 100)}%
-                                      </Badge>
-                                    </div>
-                                  </div>
-                                </AccordionTrigger>
-                                <AccordionContent>
-                                  <ul className="space-y-3 pt-2">
-                                    {guidelineVerdict.verdicts.map((verdict, vIndex) => (
-                                      <li key={vIndex} className="flex items-start p-4 border rounded-lg bg-muted/50">
-                                        <div className="space-y-2 flex-1">
-                                          <p className="font-semibold leading-snug">{verdict.question}</p>
-                                          <div className="text-sm text-muted-foreground space-y-1">
-                                            <p><strong>Verdit:</strong> {verdict.verdict}</p>
-                                            <p><strong>Justification:</strong> {verdict.justification}</p>
-                                          </div>
-                                        </div>
-                                      </li>
-                                    ))}
-                                  </ul>
-                                </AccordionContent>
-                              </AccordionItem>
-                            );
-                          })}
-                        </Accordion>
-                      </CardContent>
-                    </Card>
-                  </div>
-                )}
-              </div>
-              <DialogFooter className="!justify-between">
-                <div className="flex gap-2">
-                  <Button variant="destructive" onClick={() => setIsDeleteAlertOpen(true)}>
-                    <Trash2 className="mr-2 h-4 w-4" />
-                    Delete Asset
-                  </Button>
-                  <Button variant="outline" onClick={handleDownloadAsset}>
-                    <Download className="mr-2 h-4 w-4" />
-                    Download
-                  </Button>
-                </div>
-                <div className="flex gap-2">
-                  <Button variant="outline" onClick={() => setSelectedAsset(null)}>Close</Button>
-                  <Button onClick={handleSaveChanges}>Save Changes</Button>
-                </div>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-        )}
+        <AssetModal
+          asset={selectedAssetGroup}
+          guidelines={guidelines}
+          onClose={() => setSelectedAssetGroup(null)}
+          onAssetUpdate={handleAssetUpdate}
+          onAssetDelete={handleAssetDelete}
+          isEditMode={true}
+        />
       </div>
-      <AlertDialog open={isDeleteAlertOpen} onOpenChange={setIsDeleteAlertOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This action cannot be undone. This will permanently delete the asset
-              and all its versions from storage.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDeleteAsset}>Continue</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </>
   );
 }

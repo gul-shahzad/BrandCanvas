@@ -4,7 +4,9 @@ import { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import { Campaign, CampaignStatus, AssetGroup, Guideline } from '@/lib/types';
 import { campaignsAPI } from '@/lib/api/campaigns';
+import { guidelinesAPI } from '@/lib/api/guidelines';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { AssetModal } from '@/components/AssetModal';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import Image from 'next/image';
@@ -88,11 +90,14 @@ export default function CampaignDetailPage() {
   const [isEvaluationModalOpen, setIsEvaluationModalOpen] = useState(false);
   const [latestReport, setLatestReport] = useState<any>(null);
   const [activeEvaluationStatus, setActiveEvaluationStatus] = useState<'idle' | 'running' | 'completed'>('idle');
+  const [selectedAsset, setSelectedAsset] = useState<AssetGroup | null>(null);
+  const [allGuidelines, setAllGuidelines] = useState<Guideline[]>([]);
 
   useEffect(() => {
     if (campaignId) {
       fetchCampaign();
       fetchLatestReport();
+      fetchAllGuidelines();
     }
   }, [campaignId]);
 
@@ -152,6 +157,15 @@ export default function CampaignDetailPage() {
     } catch (error) {
       // Silent fail - reports are optional
       console.log('No reports found for campaign');
+    }
+  };
+
+  const fetchAllGuidelines = async () => {
+    try {
+      const data = await guidelinesAPI.listGuidelines();
+      setAllGuidelines(data);
+    } catch (error) {
+      console.error('Error fetching guidelines:', error);
     }
   };
 
@@ -778,13 +792,20 @@ export default function CampaignDetailPage() {
               );
               
               return (
-                <Card key={assetGroup.id} className="overflow-hidden hover:shadow-lg transition-shadow group relative">
+                <Card 
+                  key={assetGroup.id} 
+                  className="overflow-hidden hover:shadow-lg transition-shadow group relative cursor-pointer" 
+                  onClick={() => setSelectedAsset(assetGroup)}
+                >
                   {campaign.campaign_status === CampaignStatus.DRAFT && (
                     <Button
                       className="absolute top-2 right-2 z-10 h-6 w-6 p-0 bg-red-500 hover:bg-red-600"
                       variant="destructive"
                       size="icon"
-                      onClick={() => handleRemoveAsset(assetGroup.id)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRemoveAsset(assetGroup.id);
+                      }}
                       disabled={removingAssetId === assetGroup.id}
                       title="Remove from campaign"
                     >
@@ -998,6 +1019,23 @@ export default function CampaignDetailPage() {
         onEvaluationComplete={handleEvaluationComplete}
         onEvaluationFailed={handleEvaluationFailed}
         campaignName={campaign?.name}
+      />
+      
+      {/* Asset Modal */}
+      <AssetModal
+        asset={selectedAsset}
+        guidelines={allGuidelines}
+        onClose={() => setSelectedAsset(null)}
+        onAssetUpdate={(updatedAsset) => {
+          // Update the asset in the campaign
+          if (campaign) {
+            const updatedAssets = campaign.assets?.map(a => 
+              a.id === updatedAsset.id ? updatedAsset : a
+            );
+            setCampaign({ ...campaign, assets: updatedAssets });
+          }
+        }}
+        isEditMode={false}
       />
     </div>
   );
