@@ -123,7 +123,9 @@ class EvalService:
     vertexai.init(project=project_id, location=location)
     self.model = GenerativeModel(self.model_name)
 
-  async def evaluate_asset_simple(self, asset_group: AssetGroup, guideline: Guideline) -> AssetEvaluation:
+  async def evaluate_asset_simple(
+    self, asset_group: AssetGroup, guideline: Guideline
+  ) -> AssetEvaluation:
     """Simple wrapper for evaluating a single asset against a single guideline."""
     # Convert to the format expected by the main evaluate_asset method
     result = self.evaluate_asset(
@@ -131,7 +133,7 @@ class EvalService:
       asset_uri=asset_group.active_version.gcs_path,
       description=asset_group.active_version.source_prompt or asset_group.name,
       guidelines=[guideline],
-      additional_guidance=""
+      additional_guidance="",
     )
     return result
 

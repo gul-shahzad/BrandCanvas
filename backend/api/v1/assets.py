@@ -23,7 +23,9 @@ router = APIRouter(
 class UpdateAssetGroupRequest(BaseModel):
   name: str
   category: str
-  tags: list[str] = Field(default_factory=list, description="Tags for organizing and searching assets")
+  tags: list[str] = Field(
+    default_factory=list, description="Tags for organizing and searching assets"
+  )
 
 
 # --- API Endpoints ---
@@ -74,7 +76,9 @@ class CreateAssetFromGCSRequest(BaseModel):
   prompt: str
   gcs_path: str
   thumbnail_gcs_path: str | None = None
-  tags: list[str] = Field(default_factory=list, description="Tags for organizing and searching assets")
+  tags: list[str] = Field(
+    default_factory=list, description="Tags for organizing and searching assets"
+  )
 
 
 @router.post(
@@ -153,24 +157,18 @@ async def delete_asset_group(
   """
   Deletes an AssetGroup from both Storage and Firestore.
   """
-  # Get the asset group first to access its versions
+  # Get the asset group first to verify it exists
   asset_group = await storage.get_asset_group(asset_group_id)
   if not asset_group:
     raise HTTPException(status_code=404, detail="Asset group not found")
 
-  # Delete all versions from storage
-  for version in asset_group.versions:
-    storage.delete_asset_file(version.gcs_path)
-    # Delete thumbnail if it exists
-    if version.thumbnail_url:
-      storage.delete_asset_file(version.thumbnail_url)
-
-  # Delete the metadata from Firestore
+  # Delete the asset group (this handles both Firestore and GCS cleanup)
   await storage.delete_asset_group(asset_group_id)
 
 
 class EvaluateAssetRequest(BaseModel):
-  guideline_id: str
+  guidelines: list[Guideline]
+  additional_guidance: str = ""
 
 
 @router.post("/{asset_group_id}/evaluate", response_model=AssetEvaluation)
@@ -180,21 +178,26 @@ async def evaluate_asset(
   current_user: dict = Depends(get_current_user),
 ):
   """
-  Evaluates an asset against a specific guideline.
+  Evaluates an asset against guidelines.
   """
   # Get the asset group
   asset_group = await storage.get_asset_group(asset_group_id)
   if not asset_group:
     raise HTTPException(status_code=404, detail="Asset group not found")
 
-  # Get the guideline
-  guideline = await storage.get_guideline(request.guideline_id)
-  if not guideline:
-    raise HTTPException(status_code=404, detail="Guideline not found")
+  # Validate that we have at least one guideline
+  if not request.guidelines:
+    raise HTTPException(status_code=400, detail="At least one guideline is required")
 
-  # Evaluate the asset
+  # Evaluate the asset using the eval service
   eval_service = get_eval_service()
-  evaluation = await eval_service.evaluate_asset_simple(asset_group, guideline)
+  evaluation = eval_service.evaluate_asset(
+    asset_id=asset_group.id,
+    asset_uri=asset_group.active_version.gcs_path,
+    description=asset_group.active_version.source_prompt or asset_group.name,
+    guidelines=request.guidelines,
+    additional_guidance=request.additional_guidance,
+  )
 
   # Store the evaluation result
   asset_group.evaluation_score = evaluation
@@ -207,6 +210,7 @@ async def evaluate_asset(
 def get_eval_service() -> EvalService:
   """Returns a singleton instance of the evaluation service."""
   return EvalService(
-    gemini_api_key=settings.gemini_api_key,
-    model_id=settings.eval_model_id,
+    project_id=settings.PROJECT_ID,
+    location=settings.LOCATION,
+    model_name=settings.MODEL,
   )
