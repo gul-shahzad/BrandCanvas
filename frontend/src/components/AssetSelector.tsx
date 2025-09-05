@@ -39,16 +39,28 @@ export function AssetSelector({
       // Check if the category matches exactly or if it's empty/undefined (show all in that case)
       if (!assetTypes || assetTypes.length === 0) return true;
       
-      // Check exact match
+      // For IMAGE filtering, be very inclusive
+      if (assetTypes.includes('IMAGE')) {
+        // Include if category is IMAGE (any case)
+        if (asset.category?.toUpperCase() === 'IMAGE') return true;
+        
+        // Include if category is empty/undefined (likely legacy images)
+        if (!asset.category || asset.category === '') return true;
+        
+        // Exclude only if explicitly VIDEO or LINKEDIN_POST
+        const upperCategory = asset.category?.toUpperCase();
+        if (upperCategory === 'VIDEO' || upperCategory === 'LINKEDIN_POST') return false;
+        
+        // Include everything else as potentially an image
+        return true;
+      }
+      
+      // For other asset types, check exact match
       if (assetTypes.includes(asset.category)) return true;
       
-      // For backward compatibility, also check case-insensitive match
+      // Also check case-insensitive match
       const categoryUpper = asset.category?.toUpperCase();
       if (categoryUpper && assetTypes.includes(categoryUpper)) return true;
-      
-      // If filtering for IMAGE, also include assets without a proper category
-      // (they're likely images from before categories were enforced)
-      if (assetTypes.includes('IMAGE') && (!asset.category || asset.category === '')) return true;
       
       return false;
     });
@@ -71,7 +83,6 @@ export function AssetSelector({
       });
     }
 
-    console.log(`Filtered ${filtered.length} assets from ${assets.length} total`);
     setFilteredAssets(filtered);
   }, [assets, searchQuery, assetTypes]);
 
@@ -80,9 +91,6 @@ export function AssetSelector({
       setLoading(true);
       setError(null);
       const data = await assetsAPI.listAssetGroups();
-      console.log('Fetched assets:', data);
-      console.log('Asset categories:', data.map(a => ({ name: a.name, category: a.category })));
-      console.log('Filtering for asset types:', assetTypes);
       setAssets(data);
     } catch (err) {
       console.error('Error fetching assets:', err);
