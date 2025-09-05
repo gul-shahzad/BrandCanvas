@@ -12,7 +12,14 @@ from collections import defaultdict
 
 import numpy as np
 import vertexai
-from vertexai.generative_models import GenerativeModel, Part
+from vertexai.generative_models import (
+  GenerationConfig,
+  GenerativeModel,
+  HarmBlockThreshold,
+  HarmCategory,
+  Part,
+  SafetySetting,
+)
 
 from backend.core.models import (
   AssetEvaluation,
@@ -115,6 +122,17 @@ Question: repeat the original question
 Verdict: Yes|No
 </question>
 """
+
+DEFAULT_GENERATION_CONFIG = GenerationConfig(
+  temperature=0.1,
+)
+
+DEFAULT_SAFETY_CONFIG = [
+  SafetySetting(category=HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT, threshold=HarmBlockThreshold.BLOCK_ONLY_HIGH),
+  SafetySetting(category=HarmCategory.HARM_CATEGORY_HARASSMENT, threshold=HarmBlockThreshold.BLOCK_ONLY_HIGH),
+  SafetySetting(category=HarmCategory.HARM_CATEGORY_HATE_SPEECH, threshold=HarmBlockThreshold.BLOCK_ONLY_HIGH),
+  SafetySetting(category=HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT, threshold=HarmBlockThreshold.BLOCK_ONLY_HIGH),
+]
 
 
 class EvalService:
@@ -253,7 +271,11 @@ class EvalService:
 
     logger.debug(f"Calling Vertex AI model for guideline {guideline.guideline_id}")
     try:
-      response = self.model.generate_content(prompt, generation_config={"temperature": 0.1, "max_output_tokens": 2048})
+      response = self.model.generate_content(
+        prompt,
+        generation_config=DEFAULT_GENERATION_CONFIG,
+        safety_settings=DEFAULT_SAFETY_CONFIG,
+      )
       logger.debug(f"Received response from model for guideline {guideline.guideline_id}")
       return self._parse_json_to_rubrics(response.text, guideline)
     except Exception as e:
@@ -268,7 +290,8 @@ class EvalService:
     try:
       response = self.model.generate_content(
         [asset_part, prompt],
-        generation_config={"temperature": 0.1, "max_output_tokens": 2048},
+        generation_config=DEFAULT_GENERATION_CONFIG,
+        safety_settings=DEFAULT_SAFETY_CONFIG,
       )
       logger.debug(f"Raw verdict response from model:\n{response.text}")
       return self._parse_rubric_results(response.text)
