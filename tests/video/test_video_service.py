@@ -200,7 +200,7 @@ class TestVideoService:
     mock_genai_client.models.generate_videos.return_value = mock_operation
 
     # Mock get_guideline_criteria
-    video_service.get_guideline_criteria = AsyncMock(
+    video_service.guideline_service.get_guideline_criteria = AsyncMock(
       return_value=[
         {"name": "Color Palette", "description": "Use blue and white colors"},
         {"name": "Logo Placement", "description": "Logo in bottom right"},
@@ -220,7 +220,7 @@ class TestVideoService:
     # Verify
     assert response.metadata["guideline_ids"] == ["guideline1", "guideline2"]
     # Verify brand alignment prompt was built
-    video_service.get_guideline_criteria.assert_called()
+    video_service.guideline_service.get_guideline_criteria.assert_called()
 
   @pytest.mark.asyncio
   async def test_generate_with_negative_prompt(self, video_service, mock_genai_client):
@@ -287,7 +287,8 @@ class TestVideoService:
     assert status.operation_id == "operation-123"
     assert status.done is True
     assert len(status.video_uris) == 1
-    assert "/api/v1/video/stream/" in status.video_uris[0]
+    assert "/api/v1/videos/" in status.video_uris[0]
+    assert "/stream" in status.video_uris[0]
     assert status.metadata["status"] == "completed"
 
     # Verify operation was removed from cache

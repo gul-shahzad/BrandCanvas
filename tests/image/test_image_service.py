@@ -86,6 +86,7 @@ async def test_generate_text_to_image(mock_image_service):
     aspect_ratio=AspectRatio.LANDSCAPE,
     number_of_images=2,
     output_format=ImageFormat.PNG,
+    language="en",
   )
 
   # Mock the generate_images response
@@ -108,7 +109,7 @@ async def test_generate_text_to_image(mock_image_service):
 
   assert response.generation_type == ImageGenerationType.TEXT_TO_IMAGE
   assert len(response.images) == 2
-  assert all(isinstance(img, Image) for img in response.images)
+  assert all(isinstance(img, str) for img in response.images)  # Images are returned as base64 data URLs
 
 
 @pytest.mark.asyncio
@@ -145,10 +146,11 @@ async def test_generate_with_guidelines(mock_image_service):
     aspect_ratio=AspectRatio.SQUARE,
     resolution=ImageResolution.RESOLUTION_1K,
     guideline_ids=["guideline_1", "guideline_2"],
+    language="en",
   )
 
-  # Mock the guideline criteria retrieval
-  mock_image_service.get_guideline_criteria = AsyncMock(
+  # Mock the guideline criteria retrieval through guideline_service
+  mock_image_service.guideline_service.get_guideline_criteria = AsyncMock(
     side_effect=[
       [
         {
@@ -190,7 +192,7 @@ async def test_generate_with_guidelines(mock_image_service):
   assert response.metadata["guideline_ids"] == ["guideline_1", "guideline_2"]
 
   # Verify that get_guideline_criteria was called for each guideline
-  assert mock_image_service.get_guideline_criteria.call_count == 2
+  assert mock_image_service.guideline_service.get_guideline_criteria.call_count == 2
 
 
 class TestRetryLogic:

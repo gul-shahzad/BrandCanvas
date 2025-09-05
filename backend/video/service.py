@@ -173,7 +173,7 @@ class VideoService:
       return base_prompt
 
     # Build enhanced prompt with brand constraints
-    enhanced_prompt = f"{BrandAlignmentPrompts.BRAND_COMPLIANCE_EDITOR}\n\n"
+    enhanced_prompt = f"{BrandAlignmentPrompts.BRAND_ASSESSMENT}\n\n"
     enhanced_prompt += f"Original request: {base_prompt}\n\n"
     enhanced_prompt += "Brand Guidelines to follow:\n"
 

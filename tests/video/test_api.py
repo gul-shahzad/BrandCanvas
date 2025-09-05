@@ -79,8 +79,21 @@ def create_mock_video_service():
 
 @pytest.fixture
 def test_client():
-  """Create a test client with properly mocked video service."""
+  """Create a test client with properly mocked video service and authentication."""
   from backend.main import app
+  from backend.core.auth import get_current_user
+
+  # Mock authentication to bypass Firebase auth
+  async def mock_get_current_user():
+    return {
+      "uid": "test-user-123",
+      "email": "test@example.com",
+      "email_verified": True,
+      "name": "Test User"
+    }
+
+  # Override the authentication dependency
+  app.dependency_overrides[get_current_user] = mock_get_current_user
 
   # Mock the entire video service initialization
   with patch("backend.api.v1.video.VideoService") as mock_service_class:
@@ -91,6 +104,8 @@ def test_client():
     with patch("backend.api.v1.video.video_service", mock_service):
       with TestClient(app) as client:
         yield client
+        # Clean up overrides after test
+        app.dependency_overrides.clear()
 
 
 @pytest.fixture
@@ -211,7 +226,7 @@ class TestVideoGenerationEndpoints:
     # Mock is already set up in fixture
 
     # Make request
-    response = test_client.get("/api/v1/video/status/test-operation-123")
+    response = test_client.get("/api/v1/videos/status/test-operation-123")
 
     # Verify response
     assert response.status_code == status.HTTP_200_OK
@@ -230,7 +245,7 @@ class TestVideoGenerationEndpoints:
       )
 
       # Make request inside the with block
-      response = test_client.get("/api/v1/videos/operations/test-operation-123")
+      response = test_client.get("/api/v1/videos/status/test-operation-123")
 
       # Verify response
       assert response.status_code == status.HTTP_200_OK
@@ -250,7 +265,7 @@ class TestVideoGenerationEndpoints:
       )
 
       # Make request inside the with block
-      response = test_client.get("/api/v1/videos/operations/test-operation-123")
+      response = test_client.get("/api/v1/videos/status/test-operation-123")
 
       # Verify response
       assert response.status_code == status.HTTP_200_OK
