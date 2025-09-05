@@ -2,20 +2,21 @@
 """Test to verify the audio flag is properly passed to Veo API."""
 
 import asyncio
-from unittest.mock import MagicMock, patch, call
-from backend.video.models import (
-  VideoGenerationRequest,
-  AspectRatio,
-  VideoResolution,
-  VideoFormat,
-)
-from backend.video.service import VideoService
+from unittest.mock import MagicMock, patch
+
 from backend.video.config import (
-  VideoServiceConfig,
   ModelConfig,
   SafetyConfig,
   StorageConfig,
+  VideoServiceConfig,
 )
+from backend.video.models import (
+  AspectRatio,
+  VideoFormat,
+  VideoGenerationRequest,
+  VideoResolution,
+)
+from backend.video.service import VideoService
 
 
 async def test_audio_flag_in_config():
@@ -56,12 +57,8 @@ async def test_audio_flag_in_config():
     config_arg = call_args.kwargs["config"]
 
     # Verify generate_audio is False
-    assert hasattr(config_arg, "generate_audio"), (
-      "Config should have generate_audio attribute"
-    )
-    assert config_arg.generate_audio == False, (
-      f"generate_audio should be False, got {config_arg.generate_audio}"
-    )
+    assert hasattr(config_arg, "generate_audio"), "Config should have generate_audio attribute"
+    assert config_arg.generate_audio == False, f"generate_audio should be False, got {config_arg.generate_audio}"
     print("✅ Audio correctly set to False in config")
 
     # Test 2: Audio ENABLED (True)
@@ -84,12 +81,8 @@ async def test_audio_flag_in_config():
     config_arg = call_args.kwargs["config"]
 
     # Verify generate_audio is True
-    assert hasattr(config_arg, "generate_audio"), (
-      "Config should have generate_audio attribute"
-    )
-    assert config_arg.generate_audio == True, (
-      f"generate_audio should be True, got {config_arg.generate_audio}"
-    )
+    assert hasattr(config_arg, "generate_audio"), "Config should have generate_audio attribute"
+    assert config_arg.generate_audio == True, f"generate_audio should be True, got {config_arg.generate_audio}"
     print("✅ Audio correctly set to True in config")
 
     # Test 3: Default value (should be True per model definition)
@@ -109,8 +102,8 @@ async def test_audio_flag_in_config():
 
 
 if __name__ == "__main__":
-  import sys
   import os
+  import sys
 
   sys.path.insert(0, "/Users/tanvisinghal/Documents/brand-aligner-2")
   os.environ["GOOGLE_CLOUD_PROJECT"] = "test-project"

@@ -41,21 +41,15 @@ class ImageFormat(str, Enum):
 
 class CloudStorageConfig(BaseModel):
   bucket_name: str = Field(..., description="GCS bucket name")
-  folder_path: str | None = Field(
-    "generated-images", description="Folder path within the bucket"
-  )
+  folder_path: str | None = Field("generated-images", description="Folder path within the bucket")
   make_public: bool = Field(False, description="Make the uploaded image public")
 
 
 class ImageServiceConfig(BaseModel):
   project_id: str = Field(..., description="Google Cloud project ID")
   location: str = Field("us-central1", description="Vertex AI location")
-  imagen_model: str = Field(
-    "imagen-4.0-generate-001", description="Imagen model version"
-  )
-  gemini_model: str = Field(
-    "gemini-2.5-flash-image-preview", description="Gemini model version"
-  )
+  imagen_model: str = Field("imagen-4.0-generate-001", description="Imagen model version")
+  gemini_model: str = Field("gemini-2.5-flash-image-preview", description="Gemini model version")
   default_temperature: float = Field(0.0, ge=0.0, le=1.0)
   default_top_p: float = Field(0.95, ge=0.0, le=1.0)
   max_output_tokens: int = Field(8192, gt=0)

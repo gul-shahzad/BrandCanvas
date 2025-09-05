@@ -40,9 +40,7 @@ image_service = ImageService(config, guideline_service)
   response_model=ImageGenerationResponse,
   status_code=status.HTTP_201_CREATED,
 )
-async def create_image(
-  request: ImageGenerationRequest, current_user: dict = Depends(get_current_user)
-):
+async def create_image(request: ImageGenerationRequest, current_user: dict = Depends(get_current_user)):
   """
   Generate a new image based on text prompt and optional images.
 

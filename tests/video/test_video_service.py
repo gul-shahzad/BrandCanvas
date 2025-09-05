@@ -1,12 +1,9 @@
 """Unit tests for video service functionality."""
 
 import base64
-import uuid
-from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from google.genai import types
 
 from backend.video.config import (
   ModelConfig,
@@ -21,7 +18,6 @@ from backend.video.models import (
   # VideoFormat,
   VideoGenerationRequest,
   VideoGenerationType,
-  VideoOperationStatus,
   VideoResolution,
 )
 from backend.video.service import VideoService
@@ -124,9 +120,7 @@ class TestVideoService:
     assert "A beautiful sunset over the ocean" in call_args.kwargs["prompt"]
 
   @pytest.mark.asyncio
-  async def test_generate_image_to_video_with_start_frame(
-    self, video_service, mock_genai_client, sample_image_bytes
-  ):
+  async def test_generate_image_to_video_with_start_frame(self, video_service, mock_genai_client, sample_image_bytes):
     """Test image-to-video generation with start frame."""
     # Setup mock operation
     mock_operation = MagicMock()
@@ -152,9 +146,7 @@ class TestVideoService:
     assert response.metadata["has_end_frame"] is False
 
   @pytest.mark.asyncio
-  async def test_generate_with_both_frames(
-    self, video_service, mock_genai_client, sample_image_bytes
-  ):
+  async def test_generate_with_both_frames(self, video_service, mock_genai_client, sample_image_bytes):
     """Test generation with both start and end frames."""
     # Setup mocks
     mock_operation = MagicMock()
@@ -165,9 +157,7 @@ class TestVideoService:
     mock_gemini_response = MagicMock()
     mock_gemini_response.candidates = [MagicMock()]
     mock_gemini_response.candidates[0].content.parts = [MagicMock()]
-    mock_gemini_response.candidates[0].content.parts[
-      0
-    ].text = "A detailed description of the end frame"
+    mock_gemini_response.candidates[0].content.parts[0].text = "A detailed description of the end frame"
     mock_genai_client.models.generate_content.return_value = mock_gemini_response
 
     # Create request with both frames
@@ -318,9 +308,7 @@ class TestVideoService:
     # Verify operation was removed from cache
     assert "operation-123" not in video_service.active_operations
 
-  def test_check_operation_status_none_generated_videos(
-    self, video_service, mock_genai_client
-  ):
+  def test_check_operation_status_none_generated_videos(self, video_service, mock_genai_client):
     """Test checking operation status when generated_videos is None."""
     # Setup mock operation
     mock_operation = MagicMock()
@@ -376,9 +364,7 @@ class TestVideoService:
   #   assert response.metadata["instruction"] == "Add slow motion effect"
   #   assert "Edit plan" in response.metadata["edit_plan_generated"]
 
-  def test_save_to_cloud_storage(
-    self, video_service, mock_storage_client, sample_image_bytes
-  ):
+  def test_save_to_cloud_storage(self, video_service, mock_storage_client, sample_image_bytes):
     """Test saving video to cloud storage."""
     # Setup mock bucket and blob
     mock_bucket = MagicMock()
@@ -403,9 +389,7 @@ class TestVideoService:
     mock_blob.upload_from_string.assert_called_once()
     mock_blob.make_public.assert_called_once()
 
-  def test_save_batch_to_cloud_storage(
-    self, video_service, mock_storage_client, sample_image_bytes
-  ):
+  def test_save_batch_to_cloud_storage(self, video_service, mock_storage_client, sample_image_bytes):
     """Test saving batch of videos to cloud storage."""
     from backend.video.models import VideoGenerationResponse
 
@@ -431,9 +415,7 @@ class TestVideoService:
     )
 
     # Save batch
-    updated_response = video_service.save_batch_to_cloud_storage(
-      response, config, "batch"
-    )
+    updated_response = video_service.save_batch_to_cloud_storage(response, config, "batch")
 
     # Verify
     assert len(updated_response.gcs_uris) == 2

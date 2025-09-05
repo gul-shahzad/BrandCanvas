@@ -12,8 +12,7 @@ LOGGING_CONFIG: dict[str, Any] = {
       "datefmt": "%Y-%m-%d %H:%M:%S",
     },
     "detailed": {
-      "format": "%(asctime)s - %(name)s - %(levelname)s - "
-      "%(funcName)s:%(lineno)d - %(message)s",
+      "format": "%(asctime)s - %(name)s - %(levelname)s - %(funcName)s:%(lineno)d - %(message)s",
       "datefmt": "%Y-%m-%d %H:%M:%S",
     },
   },

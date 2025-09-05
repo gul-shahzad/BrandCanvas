@@ -1,9 +1,14 @@
 """Unit tests for video models and configuration."""
 
-import base64
 import pytest
 from pydantic import ValidationError
 
+from backend.video.config import (
+  ModelConfig,
+  SafetyConfig,
+  StorageConfig,
+  VideoServiceConfig,
+)
 from backend.video.models import (
   AspectRatio,
   CloudStorageConfig,
@@ -14,12 +19,6 @@ from backend.video.models import (
   VideoGenerationType,
   VideoOperationStatus,
   VideoResolution,
-)
-from backend.video.config import (
-  ModelConfig,
-  SafetyConfig,
-  StorageConfig,
-  VideoServiceConfig,
 )
 
 

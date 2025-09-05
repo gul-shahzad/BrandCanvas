@@ -215,9 +215,7 @@ async def update_guideline(
   doc = await guideline_ref.get()
 
   if not doc.exists:
-    raise HTTPException(
-      status_code=status.HTTP_404_NOT_FOUND, detail="Guideline not found"
-    )
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Guideline not found")
 
   guideline = Guideline.model_validate(doc.to_dict())
 
@@ -225,9 +223,7 @@ async def update_guideline(
   if update_request.file:
     file_content = base64.b64decode(update_request.file.content)
     file_uri = await _upload_file_to_gcs(file_content, update_request.file.filename)
-    parsed_guideline = await _extract_guideline_from_doc(
-      file_uri, update_request.file.mime_type
-    )
+    parsed_guideline = await _extract_guideline_from_doc(file_uri, update_request.file.mime_type)
 
     guideline.criteria = parsed_guideline.criteria
     guideline.file_uri = file_uri
@@ -258,9 +254,7 @@ async def update_guideline(
   status_code=status.HTTP_200_OK,
   response_model=list[Criterion],
 )
-async def get_guideline_criteria(
-  guideline_id: str, current_user: dict = Depends(get_current_user)
-) -> list[Criterion]:
+async def get_guideline_criteria(guideline_id: str, current_user: dict = Depends(get_current_user)) -> list[Criterion]:
   """
   Retrieves all criteria for a specific guideline.
 
@@ -280,15 +274,11 @@ async def get_guideline_criteria(
 
   if not doc.exists:
     logger.warning(f"Guideline with ID '{guideline_id}' not found.")
-    raise HTTPException(
-      status_code=status.HTTP_404_NOT_FOUND, detail="Guideline not found"
-    )
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Guideline not found")
 
   try:
     guideline = Guideline.model_validate(doc.to_dict())
-    logger.debug(
-      f"Found {len(guideline.criteria)} criteria for guideline '{guideline_id}'."
-    )
+    logger.debug(f"Found {len(guideline.criteria)} criteria for guideline '{guideline_id}'.")
     return guideline.criteria
   except Exception as e:
     logger.error(f"Error validating guideline data for ID '{guideline_id}': {e}")
@@ -302,9 +292,7 @@ async def get_guideline_criteria(
   "/{guideline_id}",
   status_code=status.HTTP_200_OK,
 )
-async def delete_guideline(
-  guideline_id: str, current_user: dict = Depends(get_current_user)
-):
+async def delete_guideline(guideline_id: str, current_user: dict = Depends(get_current_user)):
   """
   Deletes a guideline document from the Firestore database.
 

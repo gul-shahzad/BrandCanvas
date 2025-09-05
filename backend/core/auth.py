@@ -54,14 +54,10 @@ class FirebaseAuth:
       return decoded_token
     except auth.ExpiredIdTokenError as e:
       logger.warning(f"Expired ID token: {e}")
-      raise HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has expired"
-      ) from e
+      raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has expired") from e
     except auth.InvalidIdTokenError as e:
       logger.warning(f"Invalid ID token: {e}")
-      raise HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid authentication token"
-      ) from e
+      raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid authentication token") from e
     except Exception as e:
       logger.error(f"Error verifying token: {e}")
       raise HTTPException(

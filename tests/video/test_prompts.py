@@ -1,11 +1,9 @@
 """Unit tests for video generation prompts."""
 
-import pytest
-
 from backend.video.prompts import (
-  VideoGenerationPrompts,
   BrandAlignmentPrompts,
   # build_edit_prompt,
+  VideoGenerationPrompts,
 )
 
 
@@ -14,10 +12,7 @@ class TestVideoGenerationPrompts:
 
   def test_negative_prompt_prefix(self):
     """Test negative prompt prefix constant."""
-    assert (
-      VideoGenerationPrompts.NEGATIVE_PROMPT_PREFIX
-      == "Avoid the following in the video: "
-    )
+    assert VideoGenerationPrompts.NEGATIVE_PROMPT_PREFIX == "Avoid the following in the video: "
 
   def test_text_to_video_prefix(self):
     """Test text-to-video prefix."""
@@ -161,9 +156,7 @@ class TestPromptIntegration:
     main_prompt = "Create a serene landscape video"
     negative_items = "people, cars, buildings"
 
-    full_prompt = (
-      f"{main_prompt}\n{VideoGenerationPrompts.NEGATIVE_PROMPT_PREFIX}{negative_items}"
-    )
+    full_prompt = f"{main_prompt}\n{VideoGenerationPrompts.NEGATIVE_PROMPT_PREFIX}{negative_items}"
 
     assert main_prompt in full_prompt
     assert negative_items in full_prompt

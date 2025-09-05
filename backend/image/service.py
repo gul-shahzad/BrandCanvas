@@ -58,9 +58,7 @@ def _is_vertex_retryable_error(exception):
     # ClientError includes 429 (RESOURCE_EXHAUSTED) status
     # Retry on quota exceeded and rate limiting errors
     if hasattr(exception, "status_code"):
-      return exception.status_code in [429, 503, 504] or "Quota exceeded" in str(
-        exception
-      )
+      return exception.status_code in [429, 503, 504] or "Quota exceeded" in str(exception)
     return False
 
   if isinstance(exception, ServerError):
@@ -112,9 +110,7 @@ def storage_retry(
 class ImageService:
   """Async service for image generation and editing using Google's Gen AI models."""
 
-  def __init__(
-    self, config: ImageServiceConfig, guideline_service: GuidelineService | None = None
-  ):
+  def __init__(self, config: ImageServiceConfig, guideline_service: GuidelineService | None = None):
     self.config = config
     self.model_config = config.model_config
     self.safety_config = config.safety_config
@@ -204,9 +200,7 @@ class ImageService:
     if request.negative_prompt:
       logger.debug("ImageGenerationRequest contains negative prompt")
       parts.append(
-        types.Part.from_text(
-          text=f"{ImageGenerationPrompts.NEGATIVE_PROMPT_PREFIX}{request.negative_prompt}"
-        )
+        types.Part.from_text(text=f"{ImageGenerationPrompts.NEGATIVE_PROMPT_PREFIX}{request.negative_prompt}")
       )
 
     if not request.images:
@@ -225,9 +219,7 @@ class ImageService:
         text_parts.append(part.text)
     return " ".join(text_parts)
 
-  async def _build_brand_aligned_prompt(
-    self, base_prompt: str, guideline_ids: list[str] | None
-  ) -> str:
+  async def _build_brand_aligned_prompt(self, base_prompt: str, guideline_ids: list[str] | None) -> str:
     """
     Enhance prompt with brand guideline constraints.
 
@@ -256,9 +248,7 @@ class ImageService:
 
     for criterion in all_criteria:
       # Example: 'Logo Usage: Images should always have the official...'
-      constraint = (
-        f"{criterion.get('name', '')}: {criterion.get('criterion_value', '')}"
-      )
+      constraint = f"{criterion.get('name', '')}: {criterion.get('criterion_value', '')}"
 
       if criterion.get("severity") == "BLOCKER":
         blocker_constraints.append(constraint)
@@ -277,9 +267,7 @@ class ImageService:
       enhanced_prompt += "\n\nIMPORTANT (Should Follow):\n"
       enhanced_prompt += "\n".join(warning_constraints)
 
-    enhanced_prompt += (
-      "\n\nEnsure the generated image adheres to these brand guidelines."
-    )
+    enhanced_prompt += "\n\nEnsure the generated image adheres to these brand guidelines."
 
     return enhanced_prompt
 
@@ -367,10 +355,7 @@ class ImageService:
         )
 
       if len(response.generated_images) != request.number_of_images:
-        logger.warning(
-          f"Generated {len(response.generated_images)} images, "
-          f"requested {request.number_of_images}"
-        )
+        logger.warning(f"Generated {len(response.generated_images)} images, requested {request.number_of_images}")
 
       # Process generated images
       logger.info(f"Response has {len(response.generated_images)} images")
@@ -401,9 +386,7 @@ class ImageService:
             logger.info("Successfully extracted image bytes from image_bytes attribute")
           else:
             # Fallback methods if image_bytes is not available
-            logger.warning(
-              "Image object doesn't have image_bytes, trying other methods"
-            )
+            logger.warning("Image object doesn't have image_bytes, trying other methods")
 
             # Check if it's already a string (base64)
             if isinstance(image_attr, str):
@@ -433,9 +416,7 @@ class ImageService:
                   elif "data" in img_dict:
                     image_data = img_dict["data"]
                   else:
-                    logger.error(
-                      f"Could not find image data in Image object dict: {img_dict.keys()}"
-                    )
+                    logger.error(f"Could not find image data in Image object dict: {img_dict.keys()}")
                 else:
                   logger.error("Image object has no known method to extract data")
               except Exception as e:
@@ -460,9 +441,7 @@ class ImageService:
 
             # Create blob path
             ext = "png" if "png" in request.output_mime_type else "jpeg"
-            blob_path = (
-              f"generated-images/text-to-image/{timestamp}_{unique_id}/image_{i}.{ext}"
-            )
+            blob_path = f"generated-images/text-to-image/{timestamp}_{unique_id}/image_{i}.{ext}"
             blob = bucket.blob(blob_path)
 
             # Decode base64 and upload
@@ -478,9 +457,7 @@ class ImageService:
             else:
               image_bytes = base64_data
 
-            blob.upload_from_string(
-              image_bytes, content_type=request.output_mime_type or "image/png"
-            )
+            blob.upload_from_string(image_bytes, content_type=request.output_mime_type or "image/png")
 
             gcs_uri = f"gs://{settings.GCS_BUCKET_NAME}/{blob_path}"
             gcs_uris.append(gcs_uri)
@@ -489,9 +466,7 @@ class ImageService:
             # Create and save thumbnail
             try:
               thumbnail_bytes = self._create_thumbnail(image_bytes)
-              thumb_blob_path = (
-                f"image-thumbnails/text-to-image/{timestamp}_{unique_id}_thumb_{i}.jpeg"
-              )
+              thumb_blob_path = f"image-thumbnails/text-to-image/{timestamp}_{unique_id}_thumb_{i}.jpeg"
               thumb_blob = bucket.blob(thumb_blob_path)
               thumb_blob.upload_from_string(thumbnail_bytes, content_type="image/jpeg")
 
@@ -509,9 +484,7 @@ class ImageService:
         else:
           logger.error(f"Image {i} could not extract image data")
 
-      logger.info(
-        f"Successfully generated {len(image_data_list)} images, {len(gcs_uris)} saved to GCS"
-      )
+      logger.info(f"Successfully generated {len(image_data_list)} images, {len(gcs_uris)} saved to GCS")
 
       return ImageGenerationResponse(
         generation_type=ImageGenerationType.TEXT_TO_IMAGE,
@@ -573,9 +546,7 @@ class ImageService:
       )
 
       # Debug: Log response structure
-      logger.debug(
-        f"Response candidates count: {len(response.candidates) if response.candidates else 0}"
-      )
+      logger.debug(f"Response candidates count: {len(response.candidates) if response.candidates else 0}")
       if response.candidates:
         for idx, candidate in enumerate(response.candidates):
           logger.debug(
@@ -583,13 +554,9 @@ class ImageService:
           )
           if candidate.content and candidate.content.parts:
             for part_idx, part in enumerate(candidate.content.parts):
-              logger.debug(
-                f"  Part {part_idx} type: {type(part)}, has inline_data: {hasattr(part, 'inline_data')}"
-              )
+              logger.debug(f"  Part {part_idx} type: {type(part)}, has inline_data: {hasattr(part, 'inline_data')}")
               if hasattr(part, "text"):
-                logger.debug(
-                  f"  Part {part_idx} has text: {part.text[:100] if part.text else 'None'}..."
-                )
+                logger.debug(f"  Part {part_idx} has text: {part.text[:100] if part.text else 'None'}...")
 
       # Prepare for GCS saving
       timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -602,11 +569,7 @@ class ImageService:
 
       for i, candidate in enumerate(response.candidates):
         for part in candidate.content.parts:
-          if (
-            hasattr(part, "inline_data")
-            and part.inline_data
-            and hasattr(part.inline_data, "data")
-          ):
+          if hasattr(part, "inline_data") and part.inline_data and hasattr(part.inline_data, "data"):
             # Get image bytes and mime type
             image_bytes = part.inline_data.data
             mime_type = getattr(part.inline_data, "mime_type", "image/png")
@@ -641,9 +604,7 @@ class ImageService:
                 thumbnail_bytes = self._create_thumbnail(image_bytes)
                 thumb_blob_path = f"image-thumbnails/image-to-image/{timestamp}_{unique_id}_thumb_{i}.jpeg"
                 thumb_blob = bucket.blob(thumb_blob_path)
-                thumb_blob.upload_from_string(
-                  thumbnail_bytes, content_type="image/jpeg"
-                )
+                thumb_blob.upload_from_string(thumbnail_bytes, content_type="image/jpeg")
 
                 thumbnail_uri = f"gs://{settings.GCS_BUCKET_NAME}/{thumb_blob_path}"
                 thumbnail_uris.append(thumbnail_uri)
@@ -657,9 +618,7 @@ class ImageService:
       if not image_data_list:
         logger.warning("No images returned from Gemini model")
 
-      logger.info(
-        f"Successfully processed {len(image_data_list)} images, {len(gcs_uris)} saved to GCS"
-      )
+      logger.info(f"Successfully processed {len(image_data_list)} images, {len(gcs_uris)} saved to GCS")
 
       return ImageGenerationResponse(
         generation_type=ImageGenerationType.IMAGE_TO_IMAGE,
@@ -692,9 +651,7 @@ class ImageService:
 
     # Use brand compliance editor if guidelines are provided
     if guideline_ids:
-      preamble = types.Part.from_text(
-        text=BrandAlignmentPrompts.BRAND_COMPLIANCE_EDITOR
-      )
+      preamble = types.Part.from_text(text=BrandAlignmentPrompts.BRAND_COMPLIANCE_EDITOR)
     else:
       preamble = types.Part.from_text(text=ImageEditingPrompts.GENERAL_EDITOR_PREAMBLE)
     parts.append(preamble)
@@ -708,9 +665,7 @@ class ImageService:
       parts.append(image_part)
 
       if idx == 0 and len(images) > 1:
-        parts.append(
-          types.Part.from_text(text=ImageEditingPrompts.REFERENCE_IMAGE_CONTEXT)
-        )
+        parts.append(types.Part.from_text(text=ImageEditingPrompts.REFERENCE_IMAGE_CONTEXT))
 
     parts.append(types.Part.from_text(text=text_prompt))
 
@@ -720,16 +675,12 @@ class ImageService:
     """Get safety settings based on configuration."""
     if not self.safety_config.enable_safety_filters:
       return [
-        types.SafetySetting(
-          category=cat, threshold=self.safety_config.safety_threshold_disabled
-        )
+        types.SafetySetting(category=cat, threshold=self.safety_config.safety_threshold_disabled)
         for cat in self.safety_config.safety_categories
       ]
 
     return [
-      types.SafetySetting(
-        category=cat, threshold=self.safety_config.safety_threshold_enabled
-      )
+      types.SafetySetting(category=cat, threshold=self.safety_config.safety_threshold_enabled)
       for cat in self.safety_config.safety_categories
     ]
 
@@ -753,13 +704,9 @@ class ImageService:
 
     # Use brand compliance editor if guidelines are provided
     if guideline_ids:
-      preamble = types.Part.from_text(
-        text=BrandAlignmentPrompts.BRAND_COMPLIANCE_EDITOR
-      )
+      preamble = types.Part.from_text(text=BrandAlignmentPrompts.BRAND_COMPLIANCE_EDITOR)
     elif request.maintain_content:
-      preamble = types.Part.from_text(
-        text=ImageEditingPrompts.CONTENT_PRESERVING_EDITOR
-      )
+      preamble = types.Part.from_text(text=ImageEditingPrompts.CONTENT_PRESERVING_EDITOR)
     else:
       preamble = types.Part.from_text(text=ImageEditingPrompts.SIMPLE_EDITOR)
 
@@ -773,14 +720,10 @@ class ImageService:
           mime_type=request.reference_mime_type or "image/jpeg",
         )
       )
-      parts.append(
-        types.Part.from_text(text=ImageEditingPrompts.ORIGINAL_IMAGE_CONTEXT)
-      )
+      parts.append(types.Part.from_text(text=ImageEditingPrompts.ORIGINAL_IMAGE_CONTEXT))
 
     source_image_data = base64.b64decode(request.source_image)
-    parts.append(
-      types.Part.from_bytes(data=source_image_data, mime_type=request.source_mime_type)
-    )
+    parts.append(types.Part.from_bytes(data=source_image_data, mime_type=request.source_mime_type))
 
     if request.reference_image:
       parts.append(types.Part.from_text(text=ImageEditingPrompts.CURRENT_IMAGE_CONTEXT))
@@ -825,11 +768,7 @@ class ImageService:
       for i, candidate in enumerate(response.candidates):
         for part in candidate.content.parts:
           # Check for inline_data structure (same as in _generate_image_to_image)
-          if (
-            hasattr(part, "inline_data")
-            and part.inline_data
-            and hasattr(part.inline_data, "data")
-          ):
+          if hasattr(part, "inline_data") and part.inline_data and hasattr(part.inline_data, "data"):
             image_data = part.inline_data.data
             # Process image format if needed
             img = PILImage.open(io.BytesIO(image_data))
@@ -866,9 +805,7 @@ class ImageService:
 
               # Create blob path
               ext = format_str.lower()
-              blob_path = (
-                f"generated-images/image-edit/{timestamp}_{unique_id}/image_{i}.{ext}"
-              )
+              blob_path = f"generated-images/image-edit/{timestamp}_{unique_id}/image_{i}.{ext}"
               blob = bucket.blob(blob_path)
 
               # Upload processed image bytes
@@ -882,13 +819,9 @@ class ImageService:
               # Create and save thumbnail
               try:
                 thumbnail_bytes = self._create_thumbnail(processed_bytes)
-                thumb_blob_path = (
-                  f"image-thumbnails/image-edit/{timestamp}_{unique_id}_thumb_{i}.jpeg"
-                )
+                thumb_blob_path = f"image-thumbnails/image-edit/{timestamp}_{unique_id}_thumb_{i}.jpeg"
                 thumb_blob = bucket.blob(thumb_blob_path)
-                thumb_blob.upload_from_string(
-                  thumbnail_bytes, content_type="image/jpeg"
-                )
+                thumb_blob.upload_from_string(thumbnail_bytes, content_type="image/jpeg")
 
                 thumbnail_uri = f"gs://{settings.GCS_BUCKET_NAME}/{thumb_blob_path}"
                 thumbnail_uris.append(thumbnail_uri)
@@ -902,9 +835,7 @@ class ImageService:
       if not image_data_list:
         logger.warning("No images returned from Gemini model in edit_image")
 
-      logger.info(
-        f"Successfully edited {len(image_data_list)} image(s), {len(gcs_uris)} saved to GCS"
-      )
+      logger.info(f"Successfully edited {len(image_data_list)} image(s), {len(gcs_uris)} saved to GCS")
 
       return ImageGenerationResponse(
         generation_type=ImageGenerationType.IMAGE_TO_IMAGE,

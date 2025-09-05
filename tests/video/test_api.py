@@ -1,15 +1,15 @@
 """Unit tests for video generation API endpoints."""
 
 import base64
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
 
 from backend.video.models import (
-  VideoGenerationType,
   VideoGenerationResponse,
+  VideoGenerationType,
   VideoOperationStatus,
 )
 
@@ -67,9 +67,7 @@ def create_mock_video_service():
 
   # Mock the check_video_operation_status method
   def mock_check_status(operation_id):
-    return VideoOperationStatus(
-      operation_id=operation_id, done=False, metadata={"status": "processing"}
-    )
+    return VideoOperationStatus(operation_id=operation_id, done=False, metadata={"status": "processing"})
 
   mock_service.generate = mock_generate
   mock_service.check_video_operation_status = mock_check_status
@@ -80,8 +78,8 @@ def create_mock_video_service():
 @pytest.fixture
 def test_client():
   """Create a test client with properly mocked video service and authentication."""
-  from backend.main import app
   from backend.core.auth import get_current_user
+  from backend.main import app
 
   # Mock authentication to bypass Firebase auth
   async def mock_get_current_user():
@@ -140,9 +138,7 @@ class TestVideoGenerationEndpoints:
     assert data["generation_type"] == "text_to_video"
     assert data["metadata"]["status"] == "processing"
 
-  def test_generate_image_to_video_with_start_frame(
-    self, test_client, sample_image_base64
-  ):
+  def test_generate_image_to_video_with_start_frame(self, test_client, sample_image_base64):
     """Test image-to-video generation with start frame."""
     # Mock will be called automatically from fixture
 
@@ -304,9 +300,7 @@ class TestVideoGenerationEndpoints:
       )
 
       # Make request
-      response = test_client.get(
-        "/api/v1/videos/test-bucket/videos/nonexistent.mp4/stream"
-      )
+      response = test_client.get("/api/v1/videos/test-bucket/videos/nonexistent.mp4/stream")
 
       # Verify response - could be 404 or 500 depending on error handling
       assert response.status_code in [

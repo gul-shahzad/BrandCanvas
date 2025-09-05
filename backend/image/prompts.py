@@ -72,9 +72,7 @@ Check for:
 
 
 # Utility functions for prompt construction
-def build_edit_prompt(
-  instruction: str, maintain_content: bool = True, is_brand_alignment: bool = False
-) -> str:
+def build_edit_prompt(instruction: str, maintain_content: bool = True, is_brand_alignment: bool = False) -> str:
   """Build an appropriate editing prompt based on the context."""
   if is_brand_alignment:
     return f"{BrandAlignmentPrompts.BRAND_COMPLIANCE_EDITOR}\n\n{instruction}"

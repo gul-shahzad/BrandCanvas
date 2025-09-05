@@ -76,9 +76,7 @@ class GenerateVideoRequest(BaseModel):
   response_model=VideoGenerationResponse,
   status_code=status.HTTP_201_CREATED,
 )
-async def generate_video(
-  request: GenerateVideoRequest, current_user: dict = Depends(get_current_user)
-):
+async def generate_video(request: GenerateVideoRequest, current_user: dict = Depends(get_current_user)):
   """
   Create a new video based on text prompt and optional images.
 
@@ -150,9 +148,7 @@ async def generate_video(
 
     # Log if using frame images
     if start_frame_data or end_frame_data:
-      logger.info(
-        f"Video generation with frame images - Start: {bool(start_frame_data)}, End: {bool(end_frame_data)}"
-      )
+      logger.info(f"Video generation with frame images - Start: {bool(start_frame_data)}, End: {bool(end_frame_data)}")
 
     # Generate video using the service
     response = await video_service.generate(service_request)
@@ -172,9 +168,7 @@ async def generate_video(
 
 
 @router.get("/status/{operation_id:path}", response_model=VideoOperationStatus)
-async def check_video_status(
-  operation_id: str, current_user: dict = Depends(get_current_user)
-):
+async def check_video_status(operation_id: str, current_user: dict = Depends(get_current_user)):
   """
   Get the status of a video generation operation.
 
@@ -192,9 +186,7 @@ async def check_video_status(
 
 
 @router.get("/{video_path:path}/stream")
-async def get_video_stream(
-  video_path: str, current_user: dict = Depends(get_current_user)
-):
+async def get_video_stream(video_path: str, current_user: dict = Depends(get_current_user)):
   """
   Get a video stream from GCS.
 

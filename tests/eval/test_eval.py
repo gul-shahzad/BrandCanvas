@@ -4,7 +4,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from backend.core.models import (
-  AssetEvaluation,
   AssetGroup,
   AssetVersion,
   Campaign,
@@ -43,7 +42,7 @@ def create_mock_campaign(asset_count=1):
   for i in range(asset_count):
     mock_asset_version = AssetVersion(
       id=f"asset-version-id-{i + 1}",
-      source_prompt=f"A close-up of a gold watch on a man's wrist",
+      source_prompt="A close-up of a gold watch on a man's wrist",
       gcs_path=f"gs://bucket/asset-{i + 1}.jpg",
       url="https://example.com/asset.jpg",
       thumbnail_url="https://example.com/thumbnail.jpg",
@@ -75,9 +74,7 @@ def mock_eval_service():
     patch("backend.eval.service.GenerativeModel") as mock_model_class,
     patch("backend.eval.service.Part") as mock_part_class,
   ):
-    evaluator = EvalService(
-      project_id="test-project", location="us-central1", model_name="gemini-pro"
-    )
+    evaluator = EvalService(project_id="test-project", location="us-central1", model_name="gemini-pro")
     yield evaluator, mock_model_class, mock_part_class
 
 
@@ -123,9 +120,7 @@ def test_evaluate_asset_parses_and_enforces_blocker_rule(mock_eval_service):
   guideline_verdict = asset_evaluation.guideline_verdicts[0]
   assert guideline_verdict.mean_score == 1.0
 
-  blocker_verdict = next(
-    v for v in guideline_verdict.verdicts if v.criterion_id == "cr-logo-visible"
-  )
+  blocker_verdict = next(v for v in guideline_verdict.verdicts if v.criterion_id == "cr-logo-visible")
   assert blocker_verdict.gt_answer == "yes"
   assert blocker_verdict.verdict == "yes"
 
@@ -229,9 +224,7 @@ def test_evaluate_asset_no_rubrics_generated(mock_eval_service):
   mock_campaign = create_mock_campaign()
 
   mock_rubric_payload = {"qas": []}
-  mock_model_instance.generate_content.return_value = MagicMock(
-    text=json.dumps(mock_rubric_payload)
-  )
+  mock_model_instance.generate_content.return_value = MagicMock(text=json.dumps(mock_rubric_payload))
 
   result = evaluator.evaluate_asset(
     asset_id="asset-id-1",

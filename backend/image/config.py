@@ -16,9 +16,7 @@ class ModelConfig:
   gemini_temperature: float = 0.3
   gemini_top_p: float = 0.9
   gemini_max_output_tokens: int = 8192
-  gemini_response_modalities: list[str] = field(
-    default_factory=lambda: ["TEXT", "IMAGE"]
-  )
+  gemini_response_modalities: list[str] = field(default_factory=lambda: ["TEXT", "IMAGE"])
 
 
 @dataclass

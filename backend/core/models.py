@@ -80,14 +80,10 @@ class AssetGroup(BaseModel):
   id: str = Field(..., description="Unique identifier for the asset group")
   name: str
   category: str
-  tags: list[str] = Field(
-    default_factory=list, description="Tags associated with the asset"
-  )
+  tags: list[str] = Field(default_factory=list, description="Tags associated with the asset")
   active_version: AssetVersion
   versions: list[AssetVersion] = []
-  campaign_id: str | None = Field(
-    default=None, description="ID of the campaign this asset is assigned to"
-  )
+  campaign_id: str | None = Field(default=None, description="ID of the campaign this asset is assigned to")
   evaluation_score: AssetEvaluation | None = None
   created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
   last_updated: datetime = Field(default_factory=lambda: datetime.now(UTC))
@@ -123,9 +119,7 @@ class Campaign(BaseModel):
   name: str
   description: str
   asset_ids: list[str] = Field(default=[], description="List of asset group IDs")
-  assets: list[AssetGroup] = Field(
-    default=[], description="Populated asset data (not stored)"
-  )
+  assets: list[AssetGroup] = Field(default=[], description="Populated asset data (not stored)")
   guidelines: list[Guideline]
   created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
   last_updated: datetime = Field(default_factory=lambda: datetime.now(UTC))
@@ -166,15 +160,11 @@ class Report(BaseModel):
   campaign_id: str = Field(..., description="ID of the campaign being evaluated")
   status: ReportStatus
   progress: int = Field(default=0, description="Progress percentage (0-100)")
-  current_step: str = Field(
-    default="", description="Description of current evaluation step"
-  )
+  current_step: str = Field(default="", description="Description of current evaluation step")
   total_assets: int = Field(default=0, description="Total number of assets to evaluate")
   completed_assets: int = Field(default=0, description="Number of assets evaluated")
   result: CampaignEvaluationResult | None = None
-  error_message: str | None = Field(
-    default=None, description="Error message if evaluation failed"
-  )
+  error_message: str | None = Field(default=None, description="Error message if evaluation failed")
   created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
   updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
@@ -187,12 +177,8 @@ class ImageGenerationType(str, Enum):
 
 class ImageGenerationRequest(BaseModel):
   prompt: str = Field(..., description="Text prompt for image generation")
-  images: list[str] | None = Field(
-    None, description="Base64 encoded images for image-to-image generation"
-  )
-  image_mime_types: list[str] | None = Field(
-    None, description="MIME types for the input images"
-  )
+  images: list[str] | None = Field(None, description="Base64 encoded images for image-to-image generation")
+  image_mime_types: list[str] | None = Field(None, description="MIME types for the input images")
   aspect_ratio: str = Field(
     "1:1",
     description="Aspect ratio for generated image (only for Imagen text-to-image)",
@@ -201,15 +187,9 @@ class ImageGenerationRequest(BaseModel):
     "1024x1024",
     description="Output resolution (only for Imagen text-to-image)",
   )
-  number_of_images: int = Field(
-    1, ge=1, le=8, description="Number of images to generate (1-8)"
-  )
-  negative_prompt: str | None = Field(
-    None, description="What to avoid in the generated image"
-  )
-  output_mime_type: str = Field(
-    "image/jpeg", description="MIME type of generated image (for Imagen)"
-  )
+  number_of_images: int = Field(1, ge=1, le=8, description="Number of images to generate (1-8)")
+  negative_prompt: str | None = Field(None, description="What to avoid in the generated image")
+  output_mime_type: str = Field("image/jpeg", description="MIME type of generated image (for Imagen)")
   person_generation: str = Field("allow_all", description="Person generation policy")
   safety_filter_level: str = Field("block_few", description="Safety filter level")
   add_watermark: bool = Field(True, description="Add watermark to generated images")
@@ -219,24 +199,16 @@ class ImageGenerationRequest(BaseModel):
     le=100.0,
     description="Controls prompt adherence (higher = more adherence)",
   )
-  language: str | None = Field(
-    None, description="Language of the text prompt (e.g., 'en', 'es')"
-  )
+  language: str | None = Field(None, description="Language of the text prompt (e.g., 'en', 'es')")
   output_compression_quality: int | None = Field(
     None,
     ge=1,
     le=100,
     description="JPEG compression quality (1-100, only for JPEG output)",
   )
-  enhance_prompt: bool = Field(
-    False, description="Whether to use prompt rewriting logic"
-  )
-  output_format: str = Field(
-    "image/png", description="Output format for generated images (for Gemini edits)"
-  )
-  guideline_ids: list[str] | None = Field(
-    None, description="Guideline identifiers for aligned image generation"
-  )
+  enhance_prompt: bool = Field(False, description="Whether to use prompt rewriting logic")
+  output_format: str = Field("image/png", description="Output format for generated images (for Gemini edits)")
+  guideline_ids: list[str] | None = Field(None, description="Guideline identifiers for aligned image generation")
 
   @field_validator("images")
   @classmethod
@@ -258,35 +230,23 @@ class ImageGenerationRequest(BaseModel):
 class ImageGenerationResponse(BaseModel):
   generation_type: ImageGenerationType
   images: list[Any] = Field(..., description="List of generated images")
-  gcs_uris: list[str] | None = Field(
-    None, description="Google Cloud Storage URIs if images were saved"
-  )
-  thumbnail_uris: list[str] | None = Field(
-    None, description="Google Cloud Storage URIs for thumbnails"
-  )
-  metadata: dict[str, Any] = Field(
-    default_factory=dict, description="Additional metadata about the generation"
-  )
+  gcs_uris: list[str] | None = Field(None, description="Google Cloud Storage URIs if images were saved")
+  thumbnail_uris: list[str] | None = Field(None, description="Google Cloud Storage URIs for thumbnails")
+  metadata: dict[str, Any] = Field(default_factory=dict, description="Additional metadata about the generation")
 
 
 class ImageEditRequest(BaseModel):
   instruction: str = Field(..., description="Editing instruction")
   source_image: str = Field(..., description="Base64 encoded source image")
   source_mime_type: str = Field("image/jpeg", description="MIME type of source image")
-  reference_image: str | None = Field(
-    None, description="Base64 encoded reference image for multi-step edits"
-  )
-  reference_mime_type: str | None = Field(
-    None, description="MIME type of reference image"
-  )
+  reference_image: str | None = Field(None, description="Base64 encoded reference image for multi-step edits")
+  reference_mime_type: str | None = Field(None, description="MIME type of reference image")
   maintain_content: bool = Field(
     True,
     description="Preserve original objects, only modify style/lighting/colors",
   )
   output_format: str = Field("image/png", description="Output format for edited image")
-  guideline_ids: list[str] | None = Field(
-    None, description="Guideline identifiers for aligned image editing"
-  )
+  guideline_ids: list[str] | None = Field(None, description="Guideline identifiers for aligned image editing")
 
 
 class FilePayload(BaseModel):

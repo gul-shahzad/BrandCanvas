@@ -34,9 +34,7 @@ logger = logging.getLogger(__name__)
 
 
 class VideoService:
-  def __init__(
-    self, config: VideoServiceConfig, guideline_service: GuidelineService | None = None
-  ):
+  def __init__(self, config: VideoServiceConfig, guideline_service: GuidelineService | None = None):
     self.config = config
     self.model_config = config.model_config
     self.safety_config = config.safety_config
@@ -65,9 +63,7 @@ class VideoService:
     # Guideline service for brand alignment (with fallback for backward compatibility)
     self.guideline_service = guideline_service or GuidelineService()
 
-  def _extract_video_thumbnail(
-    self, video_bytes: bytes, time_offset: float = 1.0
-  ) -> bytes:
+  def _extract_video_thumbnail(self, video_bytes: bytes, time_offset: float = 1.0) -> bytes:
     """
     Extract a thumbnail from a video at a specified time offset.
 
@@ -91,8 +87,15 @@ class VideoService:
 
       try:
         # Use ffmpeg to extract a frame at the specified time
+        # Try to find ffmpeg in common locations
+        ffmpeg_path = "ffmpeg"
+        for path in ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"]:
+          if os.path.exists(path):
+            ffmpeg_path = path
+            break
+
         cmd = [
-          "ffmpeg",
+          ffmpeg_path,
           "-i",
           temp_video_path,
           "-ss",
@@ -146,9 +149,7 @@ class VideoService:
       # Return empty bytes as last resort
       return b""
 
-  async def _build_brand_aligned_prompt(
-    self, base_prompt: str, guideline_ids: list[str] | None
-  ) -> str:
+  async def _build_brand_aligned_prompt(self, base_prompt: str, guideline_ids: list[str] | None) -> str:
     """
     Enhance prompt with brand guideline constraints for video generation.
 
@@ -197,9 +198,7 @@ class VideoService:
     """Generates a video based on the provided request."""
     # Enhance prompt with brand guidelines if provided
     if request.guideline_ids:
-      request.prompt = await self._build_brand_aligned_prompt(
-        request.prompt, request.guideline_ids
-      )
+      request.prompt = await self._build_brand_aligned_prompt(request.prompt, request.guideline_ids)
 
     parts = self._build_parts_from_request(request)
     generation_type = self._determine_generation_type(request)
@@ -209,16 +208,12 @@ class VideoService:
     else:
       return self._generate_image_to_video(parts, request)
 
-  def _determine_generation_type(
-    self, request: VideoGenerationRequest
-  ) -> VideoGenerationType:
+  def _determine_generation_type(self, request: VideoGenerationRequest) -> VideoGenerationType:
     if request.start_frame or request.end_frame:
       return VideoGenerationType.IMAGE_TO_VIDEO
     return VideoGenerationType.TEXT_TO_VIDEO
 
-  def _build_parts_from_request(
-    self, request: VideoGenerationRequest
-  ) -> list[types.Part]:
+  def _build_parts_from_request(self, request: VideoGenerationRequest) -> list[types.Part]:
     parts = []
     parts.append(types.Part.from_text(text=request.prompt))
     if request.start_frame:
@@ -237,9 +232,7 @@ class VideoService:
       )
     if request.negative_prompt:
       parts.append(
-        types.Part.from_text(
-          text=f"{VideoGenerationPrompts.NEGATIVE_PROMPT_PREFIX}{request.negative_prompt}"
-        )
+        types.Part.from_text(text=f"{VideoGenerationPrompts.NEGATIVE_PROMPT_PREFIX}{request.negative_prompt}")
       )
     return parts
 
@@ -254,18 +247,10 @@ class VideoService:
       return [types.SafetySetting(category=cat, threshold="OFF") for cat in categories]
 
     return [
-      types.SafetySetting(
-        category="HARM_CATEGORY_HATE_SPEECH", threshold="BLOCK_ONLY_HIGH"
-      ),
-      types.SafetySetting(
-        category="HARM_CATEGORY_DANGEROUS_CONTENT", threshold="BLOCK_ONLY_HIGH"
-      ),
-      types.SafetySetting(
-        category="HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold="BLOCK_ONLY_HIGH"
-      ),
-      types.SafetySetting(
-        category="HARM_CATEGORY_HARASSMENT", threshold="BLOCK_ONLY_HIGH"
-      ),
+      types.SafetySetting(category="HARM_CATEGORY_HATE_SPEECH", threshold="BLOCK_ONLY_HIGH"),
+      types.SafetySetting(category="HARM_CATEGORY_DANGEROUS_CONTENT", threshold="BLOCK_ONLY_HIGH"),
+      types.SafetySetting(category="HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold="BLOCK_ONLY_HIGH"),
+      types.SafetySetting(category="HARM_CATEGORY_HARASSMENT", threshold="BLOCK_ONLY_HIGH"),
     ]
 
   def _generate_text_to_video(
@@ -292,22 +277,16 @@ class VideoService:
 
       # Log if we're mapping an unsupported aspect ratio
       if request.aspect_ratio == AspectRatio.SQUARE:
-        logger.info(
-          f"Mapping {request.aspect_ratio.value} aspect ratio to 16:9 as Veo doesn't support square videos"
-        )
+        logger.info(f"Mapping {request.aspect_ratio.value} aspect ratio to 16:9 as Veo doesn't support square videos")
 
       # Configure output GCS URI using the same bucket as images
       # Use the actual GCS bucket from settings
       timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
       unique_id = uuid.uuid4().hex[:8]
-      output_gcs_uri = (
-        f"gs://{settings.GCS_BUCKET_NAME}/generated-videos/{timestamp}_{unique_id}"
-      )
+      output_gcs_uri = f"gs://{settings.GCS_BUCKET_NAME}/generated-videos/{timestamp}_{unique_id}"
 
       # Generate video using Veo 3.0
-      logger.info(
-        f"Starting video generation with Veo 3.0 for prompt: {prompt[:100]}..."
-      )
+      logger.info(f"Starting video generation with Veo 3.0 for prompt: {prompt[:100]}...")
       logger.info(f"Output will be saved to: {output_gcs_uri}")
 
       # Veo 3.0 supports 5-8 seconds duration, but some projects may only allow 8 seconds
@@ -315,9 +294,7 @@ class VideoService:
       duration = 8  # Currently only 8 seconds is allowed for this project
       if request.duration_seconds:
         # Log the requested duration but use 8 for now
-        logger.info(
-          f"Requested duration: {request.duration_seconds}s (using 8s due to project limitations)"
-        )
+        logger.info(f"Requested duration: {request.duration_seconds}s (using 8s due to project limitations)")
         duration = 8
 
       # Map our resolution enum to Veo's resolution format
@@ -393,9 +370,7 @@ class VideoService:
         # For operations not in cache, we need to get them differently
         # The first time we check an operation that wasn't created in this session
         # we won't have the operation object, so return a processing status
-        logger.info(
-          f"Operation {operation_id} not in cache, returning processing status"
-        )
+        logger.info(f"Operation {operation_id} not in cache, returning processing status")
         return VideoOperationStatus(
           operation_id=operation_id,
           done=False,
@@ -430,9 +405,7 @@ class VideoService:
             and hasattr(operation.result, "generated_videos")
             and operation.result.generated_videos is not None
           ):
-            logger.info(
-              f"Found {len(operation.result.generated_videos)} generated videos"
-            )
+            logger.info(f"Found {len(operation.result.generated_videos)} generated videos")
             for idx, video in enumerate(operation.result.generated_videos):
               if hasattr(video, "video") and hasattr(video.video, "uri"):
                 gcs_uri = video.video.uri
@@ -459,33 +432,23 @@ class VideoService:
                       thumbnail_bytes = self._extract_video_thumbnail(video_content)
 
                       # Save thumbnail to GCS
-                      thumbnail_blob_path = blob_path.replace(
-                        ".mp4", f"_thumbnail_{idx}.jpg"
-                      )
-                      thumbnail_blob_path = thumbnail_blob_path.replace(
-                        "generated-videos/", "video-thumbnails/"
-                      )
+                      thumbnail_blob_path = blob_path.replace(".mp4", f"_thumbnail_{idx}.jpg")
+                      thumbnail_blob_path = thumbnail_blob_path.replace("generated-videos/", "video-thumbnails/")
                       thumbnail_blob = bucket.blob(thumbnail_blob_path)
-                      thumbnail_blob.upload_from_string(
-                        thumbnail_bytes, content_type="image/jpeg"
-                      )
+                      thumbnail_blob.upload_from_string(thumbnail_bytes, content_type="image/jpeg")
 
                       thumbnail_gcs_uri = f"gs://{bucket_name}/{thumbnail_blob_path}"
                       thumbnail_uris.append(thumbnail_gcs_uri)
                       logger.info(f"Thumbnail saved to GCS: {thumbnail_gcs_uri}")
 
                       # Also create base64 thumbnail for immediate display
-                      thumbnail_base64 = base64.b64encode(thumbnail_bytes).decode(
-                        "utf-8"
-                      )
+                      thumbnail_base64 = base64.b64encode(thumbnail_bytes).decode("utf-8")
                       thumbnail_data_url = f"data:image/jpeg;base64,{thumbnail_base64}"
                     except Exception as e:
                       logger.error(f"Error extracting/saving thumbnail: {e}")
                       # Use placeholder thumbnail if extraction fails
                       placeholder_bytes = self._create_placeholder_thumbnail()
-                      thumbnail_base64 = base64.b64encode(placeholder_bytes).decode(
-                        "utf-8"
-                      )
+                      thumbnail_base64 = base64.b64encode(placeholder_bytes).decode("utf-8")
                       thumbnail_data_url = f"data:image/jpeg;base64,{thumbnail_base64}"
                       thumbnail_uris.append(None)  # No GCS URI for placeholder
 
@@ -505,9 +468,7 @@ class VideoService:
                   video_uris.append(gcs_uri)
                   thumbnail_uris.append(None)  # No thumbnail for non-GCS URIs
           else:
-            logger.warning(
-              f"Operation completed but no videos found in result. Result: {operation.result}"
-            )
+            logger.warning(f"Operation completed but no videos found in result. Result: {operation.result}")
 
           # Clean up from cache
           del self.active_operations[operation_id]
@@ -572,14 +533,11 @@ class VideoService:
 
       # Log if we're mapping an unsupported aspect ratio
       if request.aspect_ratio == AspectRatio.SQUARE:
-        logger.info(
-          f"Mapping {request.aspect_ratio.value} aspect ratio to 16:9 for image-to-video"
-        )
+        logger.info(f"Mapping {request.aspect_ratio.value} aspect ratio to 16:9 for image-to-video")
 
       # Log frame status
       logger.info(
-        f"Image-to-video generation - Start frame: {bool(request.start_frame)}, "
-        f"End frame: {bool(request.end_frame)}"
+        f"Image-to-video generation - Start frame: {bool(request.start_frame)}, End frame: {bool(request.end_frame)}"
       )
 
       # Configure output GCS URI
@@ -603,9 +561,7 @@ class VideoService:
       logger.info(
         f"Starting image-to-video generation with Veo 3.0 - Start frame: {bool(request.start_frame)}, End frame: {bool(request.end_frame)}"
       )
-      logger.info(
-        f"Configuration: duration={duration}s, resolution={resolution}, aspect_ratio={veo_aspect_ratio}"
-      )
+      logger.info(f"Configuration: duration={duration}s, resolution={resolution}, aspect_ratio={veo_aspect_ratio}")
       logger.info(f"Output will be saved to: {output_gcs_uri}")
 
       # Prepare the image parts for Veo
@@ -679,9 +635,7 @@ class VideoService:
           if gemini_response and gemini_response.candidates:
             # Extract text from the first candidate
             end_frame_description = gemini_response.candidates[0].content.parts[0].text
-            logger.info(
-              f"Gemini analysis of end frame: {end_frame_description[:200]}..."
-            )
+            logger.info(f"Gemini analysis of end frame: {end_frame_description[:200]}...")
 
             # Create an enhanced prompt with the analyzed end frame description
             prompt = (
@@ -750,9 +704,7 @@ class VideoService:
           image=conditioning_image,  # Pass the image for conditioning
           config=config,
         )
-        logger.info(
-          f"Image-to-video generation with conditioning image and prompt: {prompt[:100]}..."
-        )
+        logger.info(f"Image-to-video generation with conditioning image and prompt: {prompt[:100]}...")
       else:
         # Fallback to text-only if no valid images
         operation = self.genai_client.models.generate_videos(
@@ -766,9 +718,7 @@ class VideoService:
       operation_id = operation.name
       self.active_operations[operation_id] = operation
 
-      logger.info(
-        f"Image-to-video generation started with operation ID: {operation_id}"
-      )
+      logger.info(f"Image-to-video generation started with operation ID: {operation_id}")
 
       # Return operation info for polling
       return VideoGenerationResponse(

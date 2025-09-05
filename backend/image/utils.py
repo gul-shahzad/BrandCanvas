@@ -6,9 +6,7 @@ from pathlib import Path
 from google.genai import types
 
 
-def make_part_from_file(
-  file_path: str | Path, mime_type: str | None = None
-) -> types.Part:
+def make_part_from_file(file_path: str | Path, mime_type: str | None = None) -> types.Part:
   """
   Create a Part object from a local image file.
 
@@ -56,10 +54,7 @@ def make_part_from_file(
       mime_type = extension_to_mime.get(file_extension)
 
       if mime_type is None:
-        raise ValueError(
-          f"Could not determine MIME type for file: {file_path}. "
-          f"Please provide mime_type explicitly."
-        )
+        raise ValueError(f"Could not determine MIME type for file: {file_path}. Please provide mime_type explicitly.")
 
   # Read the file and create Part
   with open(file_path, "rb") as f:
@@ -92,9 +87,7 @@ def make_part_from_gcs_uri(gcs_uri: str, mime_type: str | None = None) -> types.
   """
   # Validate GCS URI format
   if not gcs_uri.startswith("gs://"):
-    raise ValueError(
-      f"Invalid GCS URI format: {gcs_uri}. GCS URIs must start with 'gs://'"
-    )
+    raise ValueError(f"Invalid GCS URI format: {gcs_uri}. GCS URIs must start with 'gs://'")
 
   # Extract the path component after the bucket
   try:
@@ -127,10 +120,7 @@ def make_part_from_gcs_uri(gcs_uri: str, mime_type: str | None = None) -> types.
       mime_type = extension_to_mime.get(file_extension)
 
       if mime_type is None:
-        raise ValueError(
-          f"Could not determine MIME type for GCS URI: {gcs_uri}. "
-          f"Please provide mime_type explicitly."
-        )
+        raise ValueError(f"Could not determine MIME type for GCS URI: {gcs_uri}. Please provide mime_type explicitly.")
 
   return types.Part.from_uri(file_uri=gcs_uri, mime_type=mime_type)
 

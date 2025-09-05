@@ -1,4 +1,5 @@
 indent-width = 2
+line-length = 120
 
 [lint]
 select = [
@@ -27,3 +28,9 @@ line-ending = "auto"
 [lint.per-file-ignores]
 "__init__.py" = ["E402"]
 "**/{tests,docs,tools}/*" = ["E402"]
+"backend/api/v1/*.py" = ["B008", "B904"]  # FastAPI uses function calls in defaults, HTTP exceptions
+"backend/core/auth.py" = ["B008"]  # FastAPI dependencies
+"tests/**/*.py" = ["E501", "E712", "F841"]  # Long lines, True/False comparisons, unused variables in tests
+"backend/eval/service.py" = ["E501"]  # Long lines in prompts
+"backend/image/service.py" = ["E501"]  # Long lines in logging
+"backend/video/service.py" = ["E501", "F841"]  # Long lines and unused variables

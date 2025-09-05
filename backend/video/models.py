@@ -33,13 +33,9 @@ class VideoFormat(str, Enum):
 class VideoGenerationRequest(BaseModel):
   prompt: str = Field(..., description="Text prompt for video generation")
   start_frame: str | None = Field(None, description="Base64 encoded start frame image")
-  start_frame_mime_type: str | None = Field(
-    None, description="MIME type for the start frame image"
-  )
+  start_frame_mime_type: str | None = Field(None, description="MIME type for the start frame image")
   end_frame: str | None = Field(None, description="Base64 encoded end frame image")
-  end_frame_mime_type: str | None = Field(
-    None, description="MIME type for the end frame image"
-  )
+  end_frame_mime_type: str | None = Field(None, description="MIME type for the end frame image")
   aspect_ratio: AspectRatio = Field(
     AspectRatio.LANDSCAPE,
     description="Aspect ratio for generated video",
@@ -48,53 +44,33 @@ class VideoGenerationRequest(BaseModel):
     VideoResolution.RESOLUTION_HD,
     description="Output resolution for the video",
   )
-  duration_seconds: int = Field(
-    10, ge=1, le=60, description="Duration of the generated video in seconds (1-60)"
-  )
-  negative_prompt: str | None = Field(
-    None, description="What to avoid in the generated video"
-  )
+  duration_seconds: int = Field(10, ge=1, le=60, description="Duration of the generated video in seconds (1-60)")
+  negative_prompt: str | None = Field(None, description="What to avoid in the generated video")
   add_watermark: bool = Field(True, description="Add watermark to generated video")
   include_audio: bool = Field(True, description="Include audio in the generated video")
-  guideline_ids: list[str] | None = Field(
-    None, description="Guideline identifiers for aligned video generation"
-  )
+  guideline_ids: list[str] | None = Field(None, description="Guideline identifiers for aligned video generation")
 
 
 class VideoGenerationResponse(BaseModel):
   generation_type: VideoGenerationType
   operation_id: str | None = Field(None, description="Operation ID for polling status")
-  videos: list[str] = Field(
-    default_factory=list, description="Base64 encoded generated videos"
-  )
-  video_formats: list[str] = Field(
-    default_factory=list, description="Format of each generated video"
-  )
-  gcs_uris: list[str] | None = Field(
-    None, description="Google Cloud Storage URIs if videos were saved"
-  )
-  metadata: dict[str, Any] = Field(
-    default_factory=dict, description="Additional metadata about the generation"
-  )
+  videos: list[str] = Field(default_factory=list, description="Base64 encoded generated videos")
+  video_formats: list[str] = Field(default_factory=list, description="Format of each generated video")
+  gcs_uris: list[str] | None = Field(None, description="Google Cloud Storage URIs if videos were saved")
+  metadata: dict[str, Any] = Field(default_factory=dict, description="Additional metadata about the generation")
 
 
 class VideoOperationStatus(BaseModel):
   operation_id: str = Field(..., description="Operation ID")
   done: bool = Field(..., description="Whether the operation is complete")
-  video_uris: list[str] | None = Field(
-    None, description="Video URIs if operation is complete"
-  )
+  video_uris: list[str] | None = Field(None, description="Video URIs if operation is complete")
   error: str | None = Field(None, description="Error message if operation failed")
-  metadata: dict[str, Any] = Field(
-    default_factory=dict, description="Additional metadata about the operation"
-  )
+  metadata: dict[str, Any] = Field(default_factory=dict, description="Additional metadata about the operation")
 
 
 class CloudStorageConfig(BaseModel):
   bucket_name: str = Field(..., description="GCS bucket name")
-  folder_path: str | None = Field(
-    "generated-videos", description="Folder path within the bucket"
-  )
+  folder_path: str | None = Field("generated-videos", description="Folder path within the bucket")
   make_public: bool = Field(False, description="Make the uploaded video public")
 
 

@@ -15,9 +15,7 @@ from backend.core.models import AssetGroup, AssetVersion
 logger = logging.getLogger(__name__)
 
 # --- GCS Client ---
-source_credentials, project_id = default(
-  scopes=["https://www.googleapis.com/auth/cloud-platform"]
-)
+source_credentials, project_id = default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
 
 impersonated_creds = impersonated_credentials.Credentials(
   source_credentials=source_credentials,
@@ -26,9 +24,7 @@ impersonated_creds = impersonated_credentials.Credentials(
 )
 
 
-storage_client = storage.Client(
-  project=settings.PROJECT_ID, credentials=impersonated_creds
-)
+storage_client = storage.Client(project=settings.PROJECT_ID, credentials=impersonated_creds)
 bucket = storage_client.bucket(settings.GCS_BUCKET_NAME)
 
 # --- Firestore Client ---
@@ -112,11 +108,7 @@ async def get_asset_group(asset_group_id: str) -> AssetGroup | None:
       signed_url = get_signed_url(version.gcs_path)
       version.url = signed_url
       # Generate thumbnail URL from thumbnail path if available
-      version.thumbnail_url = (
-        get_signed_url(version.thumbnail_gcs_path)
-        if version.thumbnail_gcs_path
-        else signed_url
-      )
+      version.thumbnail_url = get_signed_url(version.thumbnail_gcs_path) if version.thumbnail_gcs_path else signed_url
 
     # Ensure the active version also has a fresh URL
     if asset_group.active_version:
@@ -128,9 +120,7 @@ async def get_asset_group(asset_group_id: str) -> AssetGroup | None:
           break
     return asset_group
   except ValidationError as e:
-    logger.error(
-      f"Failed to validate AssetGroup data from Firestore for {asset_group_id}: {e}"
-    )
+    logger.error(f"Failed to validate AssetGroup data from Firestore for {asset_group_id}: {e}")
     return None
 
 
@@ -242,9 +232,7 @@ def create_asset_version_in_gcs(
     thumbnail_url=signed_url,
   )
 
-  metadata_to_set = new_version.model_dump(
-    exclude={"url", "thumbnail_url"}, exclude_none=True
-  )
+  metadata_to_set = new_version.model_dump(exclude={"url", "thumbnail_url"}, exclude_none=True)
   for key, value in metadata_to_set.items():
     metadata_to_set[key] = str(value)
 
@@ -270,9 +258,7 @@ def create_asset_version_from_gcs_path(
   signed_url = get_signed_url(gcs_path)
 
   # Generate thumbnail URL - use thumbnail path if provided, otherwise use main asset URL
-  thumbnail_url = (
-    get_signed_url(thumbnail_gcs_path) if thumbnail_gcs_path else signed_url
-  )
+  thumbnail_url = get_signed_url(thumbnail_gcs_path) if thumbnail_gcs_path else signed_url
 
   # Create the AssetVersion model
   new_version = AssetVersion(
@@ -315,9 +301,7 @@ def create_asset_version_from_upload(
     thumbnail_url=signed_url,
   )
 
-  metadata_to_set = new_version.model_dump(
-    exclude={"url", "thumbnail_url"}, exclude_none=True
-  )
+  metadata_to_set = new_version.model_dump(exclude={"url", "thumbnail_url"}, exclude_none=True)
   for key, value in metadata_to_set.items():
     metadata_to_set[key] = str(value)
 

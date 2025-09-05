@@ -101,24 +101,18 @@ async def test_generate_text_to_image(mock_image_service):
   mock_response.generated_images = [mock_image1, mock_image2]
 
   # Mock the actual async API call
-  mock_image_service.imagen_client.aio.models.generate_images = AsyncMock(
-    return_value=mock_response
-  )
+  mock_image_service.imagen_client.aio.models.generate_images = AsyncMock(return_value=mock_response)
 
   response = await mock_image_service.generate(request)
 
   assert response.generation_type == ImageGenerationType.TEXT_TO_IMAGE
   assert len(response.images) == 2
-  assert all(
-    isinstance(img, str) for img in response.images
-  )  # Images are returned as base64 data URLs
+  assert all(isinstance(img, str) for img in response.images)  # Images are returned as base64 data URLs
 
 
 @pytest.mark.asyncio
 async def test_save_to_cloud_storage(mock_image_service):
-  config = CloudStorageConfig(
-    bucket_name="test-bucket", folder_path="images", make_public=False
-  )
+  config = CloudStorageConfig(bucket_name="test-bucket", folder_path="images", make_public=False)
 
   image_data = base64.b64encode(b"fake_image_data").decode()
 
@@ -129,13 +123,9 @@ async def test_save_to_cloud_storage(mock_image_service):
 
   # Mock the executor run
   with patch("asyncio.get_event_loop") as mock_loop:
-    mock_loop.return_value.run_in_executor = AsyncMock(
-      return_value="gs://test-bucket/images/test_image.png"
-    )
+    mock_loop.return_value.run_in_executor = AsyncMock(return_value="gs://test-bucket/images/test_image.png")
 
-    result = await mock_image_service.save_to_cloud_storage(
-      image_data, config, "test_image.png"
-    )
+    result = await mock_image_service.save_to_cloud_storage(image_data, config, "test_image.png")
 
   assert result == "gs://test-bucket/images/test_image.png"
 
@@ -183,9 +173,7 @@ async def test_generate_with_guidelines(mock_image_service):
   mock_response.generated_images = [mock_image1]
 
   # Mock the actual async API call
-  mock_image_service.imagen_client.aio.models.generate_images = AsyncMock(
-    return_value=mock_response
-  )
+  mock_image_service.imagen_client.aio.models.generate_images = AsyncMock(return_value=mock_response)
 
   response = await mock_image_service.generate(request)
 
@@ -277,9 +265,7 @@ class TestRetryLogic:
     mock_response = MagicMock()
     mock_response.generated_images = [mock_image]
 
-    with patch.object(
-      service.imagen_client.aio.models, "generate_images", new_callable=AsyncMock
-    ) as mock_gen:
+    with patch.object(service.imagen_client.aio.models, "generate_images", new_callable=AsyncMock) as mock_gen:
       mock_gen.side_effect = [
         exceptions.ServiceUnavailable("Service unavailable"),
         exceptions.ServiceUnavailable("Service unavailable"),

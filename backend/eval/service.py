@@ -123,9 +123,7 @@ class EvalService:
     vertexai.init(project=project_id, location=location)
     self.model = GenerativeModel(self.model_name)
 
-  async def evaluate_asset_simple(
-    self, asset_group: AssetGroup, guideline: Guideline
-  ) -> AssetEvaluation:
+  async def evaluate_asset_simple(self, asset_group: AssetGroup, guideline: Guideline) -> AssetEvaluation:
     """Simple wrapper for evaluating a single asset against a single guideline."""
     # Convert to the format expected by the main evaluate_asset method
     result = self.evaluate_asset(
@@ -169,18 +167,12 @@ class EvalService:
         logger.warning(f"Guideline {guideline.guideline_id} has no criteria, skipping")
         continue
 
-      rubrics = self._generate_rubrics_for_guideline(
-        source_prompt, guideline, additional_guidance
-      )
-      logger.info(
-        f"Generated {len(rubrics)} rubrics for guideline {guideline.guideline_id}"
-      )
+      rubrics = self._generate_rubrics_for_guideline(source_prompt, guideline, additional_guidance)
+      logger.info(f"Generated {len(rubrics)} rubrics for guideline {guideline.guideline_id}")
       all_rubrics_for_asset.extend(rubrics)
 
     if not all_rubrics_for_asset:
-      logger.error(
-        f"No rubrics generated for asset {asset_id}. Returning empty evaluation."
-      )
+      logger.error(f"No rubrics generated for asset {asset_id}. Returning empty evaluation.")
       return AssetEvaluation(
         asset_id=asset_id,
         description=source_prompt,
@@ -199,9 +191,7 @@ class EvalService:
     guideline_verdicts = []
     guideline_scores = []
     for guideline_id, rubrics in rubrics_by_guideline.items():
-      mean_score, criterion_verdicts = self._compute_guideline_verdict(
-        rubrics, verdicts
-      )
+      mean_score, criterion_verdicts = self._compute_guideline_verdict(rubrics, verdicts)
       guideline_verdicts.append(
         GuidelineVerdict(
           guideline_id=guideline_id,
@@ -213,9 +203,7 @@ class EvalService:
 
     # Step 4: Finalize the evaluation for the asset
     asset_final_score = np.mean(guideline_scores) if guideline_scores else 0
-    logger.info(
-      f"Asset {asset_id} final score: {asset_final_score} guidelines_verdicts: {guideline_verdicts}"
-    )
+    logger.info(f"Asset {asset_id} final score: {asset_final_score} guidelines_verdicts: {guideline_verdicts}")
     return AssetEvaluation(
       asset_id=asset_id,
       description=source_prompt,
@@ -240,11 +228,7 @@ class EvalService:
       )
       all_asset_evaluations.append(asset_evaluation)
 
-    campaign_mean_score = (
-      np.mean([res.final_score for res in all_asset_evaluations])
-      if all_asset_evaluations
-      else 0
-    )
+    campaign_mean_score = np.mean([res.final_score for res in all_asset_evaluations]) if all_asset_evaluations else 0
     logger.info(f"Overall campaign mean score: {campaign_mean_score}")
     return CampaignEvaluationResult(
       campaign_id=campaign.campaign_id,
@@ -259,10 +243,7 @@ class EvalService:
     logger.debug(f"Starting rubric generation for guideline {guideline.guideline_id}")
 
     criteria_str = "\n".join(
-      [
-        f"- {c.criterion_id} (Severity: {c.severity.name}): {c.criterion_value}"
-        for c in guideline.criteria
-      ]
+      [f"- {c.criterion_id} (Severity: {c.severity.name}): {c.criterion_value}" for c in guideline.criteria]
     )
     prompt = RUBRIC_GENERATION_PROMPT_TEMPLATE.format(
       criteria=criteria_str,
@@ -272,20 +253,14 @@ class EvalService:
 
     logger.debug(f"Calling Vertex AI model for guideline {guideline.guideline_id}")
     try:
-      response = self.model.generate_content(
-        prompt, generation_config={"temperature": 0.1, "max_output_tokens": 2048}
-      )
-      logger.debug(
-        f"Received response from model for guideline {guideline.guideline_id}"
-      )
+      response = self.model.generate_content(prompt, generation_config={"temperature": 0.1, "max_output_tokens": 2048})
+      logger.debug(f"Received response from model for guideline {guideline.guideline_id}")
       return self._parse_json_to_rubrics(response.text, guideline)
     except Exception as e:
       logger.error(f"Error in _generate_rubrics_for_guideline: {e}")
       return []
 
-  def _get_verdicts_for_rubrics(
-    self, asset_part: Part, rubrics: list[CriterionRubric]
-  ) -> dict[str, str]:
+  def _get_verdicts_for_rubrics(self, asset_part: Part, rubrics: list[CriterionRubric]) -> dict[str, str]:
     """Gets the AI's answers to the questions based on the visual asset."""
     rubrics_str = "\n".join([f"<question>{r.question}</question>" for r in rubrics])
     prompt = RUBRIC_VALIDATOR_PROMPT_TEMPLATE.format(rubrics=rubrics_str)
@@ -314,21 +289,15 @@ class EvalService:
 
       score = 1.0 if verdict == gt_answer else 0.0
       scores.append(score)
-      criterion_verdicts.append(
-        CriterionVerdict(**rubric.model_dump(), verdict=verdict)
-      )
+      criterion_verdicts.append(CriterionVerdict(**rubric.model_dump(), verdict=verdict))
 
     mean_score = np.mean(scores) if scores else 0
     return mean_score, criterion_verdicts
 
   @staticmethod
-  def _parse_json_to_rubrics(
-    json_response: str, guideline: Guideline
-  ) -> list[CriterionRubric]:
+  def _parse_json_to_rubrics(json_response: str, guideline: Guideline) -> list[CriterionRubric]:
     """Parses JSON response and enforces BLOCKER logic."""
-    clean_json_response = (
-      json_response.strip().replace("```json", "").replace("```", "")
-    )
+    clean_json_response = json_response.strip().replace("```json", "").replace("```", "")
     severity_map = {c.criterion_id: c.severity for c in guideline.criteria}
 
     try:
@@ -355,9 +324,7 @@ class EvalService:
         )
       return rubrics
     except (json.JSONDecodeError, KeyError) as e:
-      logger.error(
-        f"Error parsing JSON to Rubrics: {e}\nResponse:\n{clean_json_response}"
-      )
+      logger.error(f"Error parsing JSON to Rubrics: {e}\nResponse:\n{clean_json_response}")
       return []
 
   @staticmethod

@@ -77,17 +77,13 @@ async def list_campaigns(
   status_code=status.HTTP_200_OK,
   response_model=Campaign,
 )
-async def get_campaign(
-  campaign_id: str, current_user: dict = Depends(get_current_user)
-) -> Campaign:
+async def get_campaign(campaign_id: str, current_user: dict = Depends(get_current_user)) -> Campaign:
   """Retrieves a single campaign by ID."""
   logger.info(f"Retrieving campaign {campaign_id}")
   doc_ref = firestore_db.collection("campaigns").document(campaign_id)
   doc = await doc_ref.get()
   if not doc.exists:
-    raise HTTPException(
-      status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
-    )
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found")
 
   campaign_data = doc.to_dict()
   # Ensure asset_ids field exists for backward compatibility
@@ -152,9 +148,7 @@ async def update_campaign(
   doc_ref = firestore_db.collection("campaigns").document(campaign_id)
   doc = await doc_ref.get()
   if not doc.exists:
-    raise HTTPException(
-      status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
-    )
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found")
 
   campaign_data = doc.to_dict()
   # Ensure asset_ids field exists for backward compatibility
@@ -217,17 +211,13 @@ async def update_campaign(
   status_code=status.HTTP_202_ACCEPTED,
   response_model=Report,
 )
-async def evaluate_campaign(
-  campaign_id: str, current_user: dict = Depends(get_current_user)
-) -> Report:
+async def evaluate_campaign(campaign_id: str, current_user: dict = Depends(get_current_user)) -> Report:
   """Starts an asynchronous brand alignment evaluation on a set of assets against guidelines."""
   logger.info(f"Triggering evaluation for campaign {campaign_id}")
   doc_ref = firestore_db.collection("campaigns").document(campaign_id)
   doc = await doc_ref.get()
   if not doc.exists:
-    raise HTTPException(
-      status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
-    )
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found")
 
   campaign_data = doc.to_dict()
   # Ensure asset_ids field exists
@@ -259,11 +249,7 @@ async def evaluate_campaign(
     total_assets=len(campaign.assets),
     current_step="Initializing evaluation...",
   )
-  await (
-    firestore_db.collection("reports")
-    .document(report_id)
-    .set(report.model_dump(mode="json"))
-  )
+  await firestore_db.collection("reports").document(report_id).set(report.model_dump(mode="json"))
 
   # Start evaluation task in the background using asyncio.create_task
   # This runs truly asynchronously without blocking the server
@@ -277,17 +263,13 @@ async def evaluate_campaign(
   status_code=status.HTTP_200_OK,
   response_model=Report,
 )
-async def get_report(
-  report_id: str, current_user: dict = Depends(get_current_user)
-) -> Report:
+async def get_report(report_id: str, current_user: dict = Depends(get_current_user)) -> Report:
   """Retrieves the evaluation report."""
   logger.info(f"Retrieving report {report_id}")
   doc_ref = firestore_db.collection("reports").document(report_id)
   doc = await doc_ref.get()
   if not doc.exists:
-    raise HTTPException(
-      status_code=status.HTTP_404_NOT_FOUND, detail="Report not found"
-    )
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Report not found")
 
   report = Report(**doc.to_dict())
   return report
@@ -298,9 +280,7 @@ async def get_report(
   status_code=status.HTTP_200_OK,
   response_model=list[Report],
 )
-async def list_campaign_reports(
-  campaign_id: str, current_user: dict = Depends(get_current_user)
-) -> list[Report]:
+async def list_campaign_reports(campaign_id: str, current_user: dict = Depends(get_current_user)) -> list[Report]:
   """Lists all evaluation reports for a campaign."""
   logger.info(f"Listing reports for campaign {campaign_id}")
   reports = []
@@ -327,15 +307,11 @@ async def update_campaign_status(
   current_user: dict = Depends(get_current_user),
 ) -> Campaign:
   """Updates the status of a campaign."""
-  logger.info(
-    f"Updating campaign {campaign_id} status to {status_update.campaign_status}"
-  )
+  logger.info(f"Updating campaign {campaign_id} status to {status_update.campaign_status}")
   doc_ref = firestore_db.collection("campaigns").document(campaign_id)
   doc = await doc_ref.get()
   if not doc.exists:
-    raise HTTPException(
-      status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
-    )
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found")
 
   campaign = Campaign(**doc.to_dict())
   current_status = campaign.campaign_status
@@ -384,17 +360,13 @@ async def update_campaign_status(
   "/{campaign_id}",
   status_code=status.HTTP_204_NO_CONTENT,
 )
-async def delete_campaign(
-  campaign_id: str, current_user: dict = Depends(get_current_user)
-) -> None:
+async def delete_campaign(campaign_id: str, current_user: dict = Depends(get_current_user)) -> None:
   """Deletes a campaign and clears campaign_id from associated assets."""
   logger.info(f"Deleting campaign {campaign_id}")
   doc_ref = firestore_db.collection("campaigns").document(campaign_id)
   doc = await doc_ref.get()
   if not doc.exists:
-    raise HTTPException(
-      status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
-    )
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found")
 
   campaign_data = doc.to_dict()
   # Ensure asset_ids field exists
@@ -521,9 +493,7 @@ async def run_evaluation_async(report_id: str, campaign: Campaign) -> None:
       )
 
   except Exception as e:
-    logger.error(
-      f"Error during async evaluation for report {report_id}: {e}", exc_info=True
-    )
+    logger.error(f"Error during async evaluation for report {report_id}: {e}", exc_info=True)
     try:
       await (
         firestore_db.collection("reports")

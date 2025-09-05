@@ -1,6 +1,6 @@
 import logging
 import uuid
-from datetime import datetime, UTC
+from datetime import UTC, datetime
 from functools import lru_cache
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
@@ -23,9 +23,7 @@ router = APIRouter(
 class UpdateAssetGroupRequest(BaseModel):
   name: str
   category: str
-  tags: list[str] = Field(
-    default_factory=list, description="Tags for organizing and searching assets"
-  )
+  tags: list[str] = Field(default_factory=list, description="Tags for organizing and searching assets")
 
 
 # --- API Endpoints ---
@@ -76,17 +74,11 @@ class CreateAssetFromGCSRequest(BaseModel):
   prompt: str
   gcs_path: str
   thumbnail_gcs_path: str | None = None
-  tags: list[str] = Field(
-    default_factory=list, description="Tags for organizing and searching assets"
-  )
+  tags: list[str] = Field(default_factory=list, description="Tags for organizing and searching assets")
 
 
-@router.post(
-  "/from-gcs", response_model=AssetGroup, status_code=status.HTTP_201_CREATED
-)
-async def create_asset_from_gcs(
-  request: CreateAssetFromGCSRequest, current_user: dict = Depends(get_current_user)
-):
+@router.post("/from-gcs", response_model=AssetGroup, status_code=status.HTTP_201_CREATED)
+async def create_asset_from_gcs(request: CreateAssetFromGCSRequest, current_user: dict = Depends(get_current_user)):
   """
   Creates a new AssetGroup from a file already in Google Cloud Storage.
   """
@@ -151,9 +143,7 @@ async def update_asset_group(
 
 
 @router.delete("/{asset_group_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_asset_group(
-  asset_group_id: str, current_user: dict = Depends(get_current_user)
-):
+async def delete_asset_group(asset_group_id: str, current_user: dict = Depends(get_current_user)):
   """
   Deletes an AssetGroup from both Storage and Firestore.
   """

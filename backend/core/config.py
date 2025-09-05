@@ -48,9 +48,7 @@ class Settings(BaseSettings):
   HOST: str = Field(default="0.0.0.0", validation_alias="HOST")
   PORT: int = Field(default=8000, validation_alias="PORT")
 
-  GCS_BUCKET_NAME: str = Field(
-    default="emea-north-fsa-brand-aligner-assets", validation_alias="GCS_BUCKET_NAME"
-  )
+  GCS_BUCKET_NAME: str = Field(default="emea-north-fsa-brand-aligner-assets", validation_alias="GCS_BUCKET_NAME")
 
   GCS_SIGNER_SERVICE_ACCOUNT_EMAIL: str = Field(
     default=f"brand-aligner-sa@{PROJECT_ID}.iam.gserviceaccount.com",
