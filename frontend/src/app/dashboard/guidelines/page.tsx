@@ -7,13 +7,23 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { PlusCircle, Upload, Pencil, X } from 'lucide-react';
+import { PlusCircle, Upload, Pencil, X, Trash2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { guidelinesAPI, GuidelineCreateRequest, GuidelineUpdateRequest } from '@/lib/api/guidelines';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Category as CategoryEnum } from '@/lib/types';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 
 export default function GuidelinesPage() {
   const [guidelines, setGuidelines] = useState<Guideline[]>([]);
@@ -81,8 +91,7 @@ export default function GuidelinesPage() {
                 <div>
                   <CardTitle>{guideline.name}</CardTitle>
                   <div className="flex flex-wrap gap-2 mt-2">
-                    {guideline.applicable_categories.map(cat => <Badge key={cat} variant="outline">{cat}</Badge>)}
-                  </div>
+                    {guideline.applicable_categories.map(cat => <Badge key={cat} variant="outline">{cat}</Badge>)}                  </div>
                 </div>
                 <Button variant="ghost" size="icon" onClick={() => setEditingGuideline(guideline)}>
                   <Pencil className="h-4 w-4" />
@@ -131,6 +140,10 @@ export default function GuidelinesPage() {
           setEditingGuideline(null);
           fetchGuidelines();
           alert("Guideline updated successfully.");
+        }}
+        onDeleteSuccess={() => {
+          setEditingGuideline(null);
+          fetchGuidelines();
         }}
       />
 
@@ -341,10 +354,11 @@ interface EditGuidelineDialogProps {
   isOpen: boolean;
   onClose: () => void;
   onUpdateSuccess: () => void;
+  onDeleteSuccess: () => void;
   guideline: Guideline | null;
 }
 
-function EditGuidelineDialog({ isOpen, onClose, onUpdateSuccess, guideline }: EditGuidelineDialogProps) {
+function EditGuidelineDialog({ isOpen, onClose, onUpdateSuccess, onDeleteSuccess, guideline }: EditGuidelineDialogProps) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [applicableCategories, setApplicableCategories] = useState<Set<Category>>(new Set());
@@ -352,6 +366,7 @@ function EditGuidelineDialog({ isOpen, onClose, onUpdateSuccess, guideline }: Ed
   const [isUpdating, setIsUpdating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isDeleteAlertOpen, setIsDeleteAlertOpen] = useState(false);
 
   useEffect(() => {
     if (guideline) {
@@ -438,92 +453,134 @@ function EditGuidelineDialog({ isOpen, onClose, onUpdateSuccess, guideline }: Ed
     }
   };
 
+  const handleDelete = async () => {
+    if (!guideline) return;
+
+    try {
+      await guidelinesAPI.deleteGuideline(guideline.guideline_id);
+      setIsDeleteAlertOpen(false);
+      onDeleteSuccess();
+      onClose();
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'An unknown error occurred';
+      alert(`Delete Failed: ${errorMessage}`);
+    }
+  };
+
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle className="font-headline text-2xl">Edit Guideline</DialogTitle>
-          <DialogDescription>
-            Update the details for your brand guideline. A new file upload will trigger a new evaluation.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="edit-name">Guideline Name</Label>
-            <Input id="edit-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g., 'Q4 Marketing Kit'" required />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="edit-description">Description</Label>
-            <Textarea id="edit-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="A brief description of the guideline." required />
-          </div>
-          <div className="space-y-2">
-            <Label>Applicable Categories</Label>
-            <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                    <Button variant="outline" className="w-full justify-start font-normal">
-                        <PlusCircle className="mr-2 h-4 w-4" />
-                        {applicableCategories.size > 0
-                            ? `${applicableCategories.size} categories selected`
-                            : 'Select categories...'}
-                    </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent className="w-[--radix-dropdown-menu-trigger-width]">
-                    <DropdownMenuLabel>Apply to Categories</DropdownMenuLabel>
-                    <DropdownMenuSeparator />
-                    {Object.values(CategoryEnum).map(cat => (
-                        <DropdownMenuCheckboxItem
-                            key={cat}
-                            checked={applicableCategories.has(cat)}
-                            onCheckedChange={() => handleCategoryToggle(cat)}
-                        >
-                            {cat}
-                        </DropdownMenuCheckboxItem>
-                    ))}
-                </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-          <div className="space-y-2">
-            <Label>Guideline File (Optional: upload to replace)</Label>
-            <div
-              className="relative border-2 border-dashed border-muted-foreground/30 rounded-lg p-6 text-center cursor-pointer hover:border-primary"
-              onClick={() => fileInputRef.current?.click()}
-              onDragOver={handleDragOver}
-              onDrop={handleDrop}
-            >
-              <input
-                type="file"
-                ref={fileInputRef}
-                onChange={handleFileChange}
-                className="hidden"
-                accept=".pdf,.txt,.md"
-              />
-              {file ? (
-                <>
-                  <p className="text-sm text-muted-foreground break-all">{file.name}</p>
-                  <Button variant="ghost" size="icon" className="absolute top-2 right-2" onClick={handleRemoveFile}>
-                    <X className="h-4 w-4" />
-                  </Button>
-                </>
-              ) : (
-                <div className="flex flex-col items-center gap-2 text-muted-foreground">
-                  <Upload className="h-10 w-10" />
-                  <span>Drag & drop a new file or click to select</span>
-                  <span className="text-xs">PDF, TXT, or MD up to 10MB</span>
-                </div>
-              )}
+    <>
+      <Dialog open={isOpen} onOpenChange={onClose}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="font-headline text-2xl">Edit Guideline</DialogTitle>
+            <DialogDescription>
+              Update the details for your brand guideline. A new file upload will trigger a new evaluation.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="edit-name">Guideline Name</Label>
+              <Input id="edit-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g., 'Q4 Marketing Kit'" required />
             </div>
-          </div>
-          {error && <p className="text-sm text-red-500">{error}</p>}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={isUpdating}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={isUpdating || !name || !description}>
-              {isUpdating ? 'Updating...' : 'Update Guideline'}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+            <div className="space-y-2">
+              <Label htmlFor="edit-description">Description</Label>
+              <Textarea id="edit-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="A brief description of the guideline." required />
+            </div>
+            <div className="space-y-2">
+              <Label>Applicable Categories</Label>
+              <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                      <Button variant="outline" className="w-full justify-start font-normal">
+                          <PlusCircle className="mr-2 h-4 w-4" />
+                          {applicableCategories.size > 0
+                              ? `${applicableCategories.size} categories selected`
+                              : 'Select categories...'}
+                      </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent className="w-[--radix-dropdown-menu-trigger-width]">
+                      <DropdownMenuLabel>Apply to Categories</DropdownMenuLabel>
+                      <DropdownMenuSeparator />
+                      {Object.values(CategoryEnum).map(cat => (
+                          <DropdownMenuCheckboxItem
+                              key={cat}
+                              checked={applicableCategories.has(cat)}
+                              onCheckedChange={() => handleCategoryToggle(cat)}
+                          >
+                              {cat}
+                          </DropdownMenuCheckboxItem>
+                      ))}
+                  </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+            <div className="space-y-2">
+              <Label>Guideline File (Optional: upload to replace)</Label>
+              <div
+                className="relative border-2 border-dashed border-muted-foreground/30 rounded-lg p-6 text-center cursor-pointer hover:border-primary"
+                onClick={() => fileInputRef.current?.click()}
+                onDragOver={handleDragOver}
+                onDrop={handleDrop}
+              >
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  onChange={handleFileChange}
+                  className="hidden"
+                  accept=".pdf,.txt,.md"
+                />
+                {file ? (
+                  <>
+                    <p className="text-sm text-muted-foreground break-all">{file.name}</p>
+                    <Button variant="ghost" size="icon" className="absolute top-2 right-2" onClick={handleRemoveFile}>
+                      <X className="h-4 w-4" />
+                    </Button>
+                  </>
+                ) : (
+                  <div className="flex flex-col items-center gap-2 text-muted-foreground">
+                    <Upload className="h-10 w-10" />
+                    <span>Drag & drop a new file or click to select</span>
+                    <span className="text-xs">PDF, TXT, or MD up to 10MB</span>
+                  </div>
+                )}
+              </div>
+            </div>
+            {error && <p className="text-sm text-red-500">{error}</p>}
+            <DialogFooter className="!justify-between">
+              <div>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  onClick={() => setIsDeleteAlertOpen(true)}
+                >
+                  <Trash2 className="mr-2 h-4 w-4" />
+                  Delete
+                </Button>
+              </div>
+              <div className="flex gap-2">
+                <Button type="button" variant="outline" onClick={onClose} disabled={isUpdating}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={isUpdating || !name || !description}>
+                  {isUpdating ? 'Updating...' : 'Update Guideline'}
+                </Button>
+              </div>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <AlertDialog open={isDeleteAlertOpen} onOpenChange={setIsDeleteAlertOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This action cannot be undone. This will permanently delete the guideline.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDelete}>Continue</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }

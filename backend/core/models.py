@@ -285,3 +285,23 @@ class ImageEditRequest(BaseModel):
   guideline_ids: list[str] | None = Field(
     None, description="Guideline identifiers for aligned image editing"
   )
+
+
+class FilePayload(BaseModel):
+  content: str  # base64 content
+  mime_type: str
+  filename: str
+
+
+class GuidelineCreatePayload(BaseModel):
+  name: str
+  description: str
+  applicable_categories: list[Category]
+  file: FilePayload
+
+
+class GuidelineUpdatePayload(BaseModel):
+  name: str | None = None
+  description: str | None = None
+  applicable_categories: list[Category] | None = None
+  file: FilePayload | None = None

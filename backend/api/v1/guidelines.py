@@ -1,14 +1,23 @@
+import base64
 import logging
 import uuid
+from typing import List, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from google import genai
 from google.cloud import storage
 from google.genai import types
+from pydantic import BaseModel
 
 from backend.core.auth import get_current_user
 from backend.core.config import settings
-from backend.core.models import Category, Criterion, Guideline
+from backend.core.models import (
+  Category,
+  Criterion,
+  Guideline,
+  GuidelineCreatePayload,
+  GuidelineUpdatePayload,
+)
 from backend.core.storage import firestore_db
 
 logger = logging.getLogger(__name__)
@@ -65,6 +74,67 @@ Now, analyze the provided document and generate the JSON.
 """
 
 
+async def _upload_file_to_gcs(file_content: bytes, filename: str) -> str:
+  """Uploads a file to GCS and returns the GCS URI."""
+  try:
+    storage_client = storage.Client(project=settings.PROJECT_ID)
+    bucket = storage_client.bucket(settings.GCS_BUCKET_NAME)
+    blob_name = f"guidelines/{uuid.uuid4()}/{filename}"
+    blob = bucket.blob(blob_name)
+    blob.upload_from_string(file_content)
+    file_uri = f"gs://{bucket.name}/{blob.name}"
+    logger.debug(f"Uploaded guideline file to GCS: {file_uri}")
+    return file_uri
+  except Exception as e:
+    logger.error(f"Failed to upload file to GCS: {e}")
+    raise HTTPException(
+      status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+      detail=f"Failed to upload file to GCS: {str(e)}",
+    ) from e
+
+
+async def _extract_guideline_from_doc(file_uri: str, mime_type: str) -> Guideline:
+  """Extracts structured guideline data from a document using Gemini."""
+  try:
+    client = genai.Client(
+      vertexai=True,
+      project=settings.PROJECT_ID,
+      location=settings.LOCATION,
+    )
+    category_enums = [cat.value for cat in Category]
+    prompt = GUIDELINE_EXTRACTION_PROMPT.format(categories=", ".join(category_enums))
+    guideline_file = types.Part.from_uri(file_uri=file_uri, mime_type=mime_type)
+    contents = types.Content(
+      role="user",
+      parts=[types.Part.from_text(text=prompt), guideline_file],
+    )
+
+    logger.debug("Sending document to Gemini for extraction...")
+    response = await client.aio.models.generate_content(
+      model="gemini-2.5-flash",
+      contents=contents,
+      config={
+        "response_mime_type": "application/json",
+        "response_schema": Guideline,
+      },
+    )
+    if not response.parsed:
+      raise HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail="Failed to extract guideline criteria from document.",
+      )
+
+    parsed_guideline = Guideline.model_validate(response.parsed)
+    logger.debug("Successfully extracted guideline data from Gemini.")
+    return parsed_guideline
+  except Exception as e:
+    logger.error(f"Error during Gemini processing: {e}")
+    raise HTTPException(
+      status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+      detail=f"Failed to process document with AI: {str(e)}",
+    ) from e
+
+
 @router.get(
   "",
   status_code=status.HTTP_200_OK,
@@ -102,102 +172,86 @@ async def list_guidelines(
   response_model=Guideline,
 )
 async def create_guideline(
-  name: str = Form(...),
-  description: str = Form(...),
-  applicable_categories: list[Category] = Form(...),
-  uploadedFile: UploadFile = File(...),
+  request: GuidelineCreatePayload,
   current_user: dict = Depends(get_current_user),
 ) -> Guideline:
   """
   Uploads a guideline document, parses it using AI, creates a Guideline object,
   and persists it in the Firestore database.
-
-  This function takes a file upload, saves it to GCS, then uses a generative
-  model to extract structured data from the document, constructs a Guideline
-  object, and saves it to Firestore.
-
-  The client should send this request as `multipart/form-data`.
-
-  Returns:
-      The created `Guideline` object after successfully saving it.
   """
-  logger.debug(f"Received request to create guideline: {name}")
+  logger.debug(f"Received request to create guideline: {request.name}")
 
-  # 1. Upload file to GCS
-  try:
-    storage_client = storage.Client(project=settings.PROJECT_ID)
-    bucket = storage_client.bucket(settings.GCS_BUCKET_NAME)
+  file_content = base64.b64decode(request.file.content)
+  file_uri = await _upload_file_to_gcs(file_content, request.file.filename)
 
-    # Read the content of the uploaded file directly.
-    file_content = await uploadedFile.read()
+  guideline = await _extract_guideline_from_doc(file_uri, request.file.mime_type)
 
-    blob_name = f"guidelines/{uuid.uuid4()}/{uploadedFile.filename}"
+  # Override with user-provided metadata
+  guideline.name = request.name
+  guideline.description = request.description
+  guideline.applicable_categories = request.applicable_categories
+  guideline.file_uri = file_uri
+  guideline.guideline_version_id = "1"
 
-    blob = bucket.blob(blob_name)
-    blob.upload_from_string(file_content)
-
-    file_uri = f"gs://{bucket.name}/{blob.name}"
-    logger.debug(f"Uploaded guideline file to GCS: {file_uri}")
-  except Exception as e:
-    logger.error(f"Failed to upload file to GCS: {e}")
-    raise HTTPException(
-      status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-      detail=f"Failed to upload file to GCS: {str(e)}",
-    ) from e
-
-  # 2. Use Gemini to extract structured data
-  try:
-    client = genai.Client(
-      vertexai=True,
-      project=settings.PROJECT_ID,
-      location=settings.LOCATION,
-    )
-
-    category_enums = [cat.value for cat in Category]
-    prompt = GUIDELINE_EXTRACTION_PROMPT.format(categories=", ".join(category_enums))
-    guideline_file = types.Part.from_uri(
-      file_uri=file_uri, mime_type=uploadedFile.content_type
-    )
-    contents = types.Content(
-      role="user",
-      parts=[types.Part.from_text(text=prompt), guideline_file],
-    )
-
-    logger.debug("Sending document to Gemini for extraction...")
-    response = await client.aio.models.generate_content(
-      model="gemini-2.5-flash",
-      contents=contents,
-      config={
-        "response_mime_type": "application/json",
-        "response_schema": Guideline,
-      },
-    )
-    if not response.parsed:
-      raise HTTPException(
-        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        detail="Failed to extract guideline criteria from document.",
-      )
-
-    # Use AI-extracted data but override with user-provided metadata
-    guideline: Guideline = Guideline.model_validate(response.parsed)
-    guideline.name = name
-    guideline.description = description
-    guideline.applicable_categories = applicable_categories
-    guideline.file_uri = file_uri
-    guideline.guideline_version_id = "1"
-    logger.debug("Successfully extracted guideline data from Gemini.")
-  except Exception as e:
-    logger.error(f"Error during Gemini processing: {e}")
-    raise HTTPException(
-      status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-      detail=f"Failed to process document with AI: {str(e)}",
-    ) from e
-
-  # 3. Persist to Firestore
+  # Persist to Firestore
   logger.debug(f"Creating guideline with id: {guideline.guideline_id}")
   guideline_ref = firestore_db.collection("guidelines").document(guideline.guideline_id)
   await guideline_ref.set(guideline.model_dump(mode="json"))
   logger.debug(f"Successfully created guideline: {guideline.guideline_id}")
+  return guideline
+
+
+@router.put(
+  "/{guideline_id}",
+  status_code=status.HTTP_200_OK,
+  response_model=Guideline,
+)
+async def update_guideline(
+  guideline_id: str,
+  update_request: GuidelineUpdatePayload,
+  current_user: dict = Depends(get_current_user),
+) -> Guideline:
+  logger.debug(f"Updating guideline with id: {guideline_id}")
+
+  guideline_ref = firestore_db.collection("guidelines").document(guideline_id)
+  doc = await guideline_ref.get()
+
+  if not doc.exists:
+    raise HTTPException(
+      status_code=status.HTTP_404_NOT_FOUND, detail="Guideline not found"
+    )
+
+  guideline = Guideline.model_validate(doc.to_dict())
+
+  # If a new file is provided, re-process it
+  if update_request.file:
+    file_content = base64.b64decode(update_request.file.content)
+    file_uri = await _upload_file_to_gcs(file_content, update_request.file.filename)
+    parsed_guideline = await _extract_guideline_from_doc(
+      file_uri, update_request.file.mime_type
+    )
+
+    guideline.criteria = parsed_guideline.criteria
+    guideline.file_uri = file_uri
+    # Increment version
+    try:
+      version = int(guideline.guideline_version_id)
+      guideline.guideline_version_id = str(version + 1)
+    except (ValueError, TypeError):
+      guideline.guideline_version_id = "2"
+
+  # Update other fields if provided
+  if update_request.name is not None:
+    guideline.name = update_request.name
+  if update_request.description is not None:
+    guideline.description = update_request.description
+  if update_request.applicable_categories is not None:
+    guideline.applicable_categories = update_request.applicable_categories
+
+  # Persist updated guideline to Firestore
+  await guideline_ref.set(guideline.model_dump(mode="json"))
+  logger.debug(f"Successfully updated guideline: {guideline.guideline_id}")
+
   return guideline
 
 

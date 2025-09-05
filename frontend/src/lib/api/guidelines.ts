@@ -37,7 +37,7 @@ export class GuidelinesAPIClient extends AuthenticatedAPIClient {
    * List all guidelines
    */
   async listGuidelines(): Promise<Guideline[]> {
-    const url = `${this.baseUrl}/api/v1/guidelines/`;  // Added trailing slash
+    const url = `${this.baseUrl}/api/v1/guidelines`;
     console.log('Attempting to fetch guidelines from:', url);
     
     try {
