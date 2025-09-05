@@ -3,13 +3,13 @@ import uuid
 from datetime import datetime, UTC
 from functools import lru_cache
 
-from fastapi import APIRouter, HTTPException, status, File, UploadFile, Form, Depends
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from pydantic import BaseModel
 
 from backend.core import storage
 from backend.core.auth import get_current_user
 from backend.core.config import settings
-from backend.core.models import AssetGroup, AssetEvaluation, Guideline
+from backend.core.models import AssetEvaluation, AssetGroup, Guideline
 from backend.eval.service import EvalService
 
 logger = logging.getLogger(__name__)
@@ -23,6 +23,7 @@ router = APIRouter(
 class UpdateAssetGroupRequest(BaseModel):
   name: str
   category: str
+  tags: list[str] = []
 
 
 # --- API Endpoints ---
@@ -31,6 +32,7 @@ async def upload_asset(
   file: UploadFile = File(...),
   name: str = Form(...),
   category: str = Form(...),
+  tags: str = Form(""),
   current_user: dict = Depends(get_current_user),
 ):
   """
@@ -47,11 +49,15 @@ async def upload_asset(
     file_content_type=file.content_type,
   )
 
+  # Parse tags from comma-separated string
+  parsed_tags = [tag.strip() for tag in tags.split(",") if tag.strip()] if tags else []
+
   # Create the asset group structure
   new_group = AssetGroup(
     id=group_id,
     name=name,
     category=category,
+    tags=parsed_tags,
     active_version=first_version,
     versions=[first_version],
   )
@@ -68,6 +74,7 @@ class CreateAssetFromGCSRequest(BaseModel):
   prompt: str
   gcs_path: str
   thumbnail_gcs_path: str | None = None
+  tags: list[str] = []
 
 
 @router.post(
@@ -94,6 +101,7 @@ async def create_asset_from_gcs(
     id=group_id,
     name=request.name,
     category=request.category,
+    tags=request.tags,
     active_version=first_version,
     versions=[first_version],
   )
@@ -131,6 +139,7 @@ async def update_asset_group(
 
   # Update the last_updated timestamp
   asset_group.last_updated = datetime.now(UTC)
+  asset_group.tags = request.tags
 
   await storage.save_asset_group(asset_group)
   return asset_group

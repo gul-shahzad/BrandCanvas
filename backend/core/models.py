@@ -80,6 +80,9 @@ class AssetGroup(BaseModel):
   id: str = Field(..., description="Unique identifier for the asset group")
   name: str
   category: str
+  tags: list[str] = Field(
+    default_factory=list, description="Tags associated with the asset"
+  )
   active_version: AssetVersion
   versions: list[AssetVersion] = []
   campaign_id: str | None = Field(

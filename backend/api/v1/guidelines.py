@@ -1,13 +1,11 @@
 import base64
 import logging
 import uuid
-from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from google import genai
 from google.cloud import storage
 from google.genai import types
-from pydantic import BaseModel
 
 from backend.core.auth import get_current_user
 from backend.core.config import settings

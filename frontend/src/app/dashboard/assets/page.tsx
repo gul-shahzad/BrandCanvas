@@ -41,7 +41,7 @@ const transformAssetGroupToAsset = (group: AssetGroup): Asset => {
     thumbnailUrl: group.active_version.thumbnail_url,
     category: group.category.toLowerCase(),
     gcs_path: group.active_version.gcs_path,
-    tags: [group.category],
+    tags: group.tags || [group.category],
     campaign: group.category,
     alignmentScore: evaluation
       ? {

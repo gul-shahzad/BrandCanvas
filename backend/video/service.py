@@ -5,14 +5,13 @@ import os
 import subprocess
 import tempfile
 import uuid
-from base64 import b64decode, b64encode
 from datetime import datetime
-from PIL import Image as PILImage
 
 from google import genai
 from google.cloud import storage
 from google.genai import types
 from google.genai.types import GenerateVideosConfig
+from PIL import Image as PILImage
 
 from backend.core.config import settings
 from backend.guideline.service import GuidelineService
@@ -27,8 +26,8 @@ from backend.video.models import (
   VideoResolution,
 )
 from backend.video.prompts import (
-  VideoGenerationPrompts,
   BrandAlignmentPrompts,
+  VideoGenerationPrompts,
 )
 
 logger = logging.getLogger(__name__)
@@ -494,7 +493,7 @@ class VideoService:
                     video_base64 = base64.b64encode(video_content).decode("utf-8")
                     data_url = f"data:video/mp4;base64,{video_base64}"
                     video_uris.append(data_url)
-                    logger.info(f"Video converted to base64 data URL")
+                    logger.info("Video converted to base64 data URL")
                   except Exception as e:
                     logger.error(f"Error downloading video from GCS: {e}")
                     # Fallback to proxy URL if download fails

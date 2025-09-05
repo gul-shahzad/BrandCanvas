@@ -14,6 +14,7 @@ export type AssetGroup = {
   id: string;
   name: string;
   category: string;
+  tags: string[];
   active_version: AssetVersion;
   versions: AssetVersion[];
   evaluation_score: AssetEvaluation;

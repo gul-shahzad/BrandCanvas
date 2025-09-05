@@ -1,8 +1,8 @@
 """Guideline service for managing brand guidelines and criteria."""
 
 import logging
+
 from backend.core.storage import firestore_db
-from backend.core.models import Guideline
 
 logger = logging.getLogger(__name__)
 

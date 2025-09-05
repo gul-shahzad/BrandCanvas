@@ -15,7 +15,6 @@ from backend.api.v1 import (
 from backend.core.config import settings
 from backend.core.logging import setup_logging
 
-
 setup_logging(settings.LOG_LEVEL)
 
 logger = logging.getLogger(__name__)

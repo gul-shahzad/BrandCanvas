@@ -1,29 +1,28 @@
 """Video generation API endpoints."""
 
 import logging
-from typing import Optional
 
-from fastapi import APIRouter, HTTPException, status, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from google.cloud import storage
 from pydantic import BaseModel
 
 from backend.core.auth import get_current_user
+from backend.core.config import settings
 from backend.guideline.service import GuidelineService
 from backend.video.config import (
-  VideoServiceConfig,
   ModelConfig,
   SafetyConfig,
   StorageConfig,
+  VideoServiceConfig,
 )
 from backend.video.models import (
+  AspectRatio,
   VideoGenerationRequest,
   VideoGenerationResponse,
   VideoOperationStatus,
-  AspectRatio,
   VideoResolution,
 )
 from backend.video.service import VideoService
-from backend.core.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -58,14 +57,14 @@ class GenerateVideoRequest(BaseModel):
   """Request model for video generation."""
 
   prompt: str
-  negative_prompt: Optional[str] = None
+  negative_prompt: str | None = None
   aspect_ratio: str = "16:9"
   resolution: str = "1080p"
   duration_seconds: int = 5
   include_audio: bool = False
-  start_frame: Optional[str] = None  # Base64 encoded image
-  end_frame: Optional[str] = None  # Base64 encoded image
-  guideline_ids: Optional[list[str]] = None  # Brand guideline IDs
+  start_frame: str | None = None  # Base64 encoded image
+  end_frame: str | None = None  # Base64 encoded image
+  guideline_ids: list[str] | None = None  # Brand guideline IDs
 
 
 # EditVideoRequest removed - video editing not implemented
