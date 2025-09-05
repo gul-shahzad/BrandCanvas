@@ -147,7 +147,7 @@ class TestPromptIntegration:
   def test_combining_prompts(self):
     """Test combining different prompt types."""
     base_prefix = VideoGenerationPrompts.TEXT_TO_VIDEO_PREFIX
-    brand_prompt = BrandAlignmentPrompts.BRAND_COMPLIANCE_EDITOR
+    brand_prompt = BrandAlignmentPrompts.BRAND_ASSESSMENT
 
     combined = f"{base_prefix}\n\n{brand_prompt}"
 
