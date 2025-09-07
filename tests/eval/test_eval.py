@@ -1,6 +1,7 @@
 import json
 from unittest.mock import MagicMock, patch
 
+import pandas as pd
 import pytest
 
 from backend.core.models import (
@@ -9,14 +10,15 @@ from backend.core.models import (
   Campaign,
   CampaignEvaluationResult,
   Criterion,
+  CriterionRubric,
   Guideline,
   Severity,
 )
-from backend.eval.service import EvalService
+from backend.eval.service import EvalService, _compute_scores_from_result, _parse_json_to_rubrics
 
 
 def create_mock_campaign(asset_count=1):
-  """Creates a mock Campaign object with test data reflecting new logic."""
+  """Creates a mock Campaign object with test data."""
   mock_blocker_criterion = Criterion(
     criterion_id="cr-logo-visible",
     name="Logo Visibility",
@@ -66,118 +68,115 @@ def create_mock_campaign(asset_count=1):
   )
 
 
+def create_mock_eval_result(rubrics, verdicts):
+  """Helper to create a mock EvalResult object with a metrics_table."""
+  mock_result = MagicMock()
+  mock_result.metrics_table = pd.DataFrame(
+    [
+      {
+        "rubrics_internal": rubrics,
+        "gecko_metric/verdicts": verdicts,
+      }
+    ]
+  )
+  return mock_result
+
+
 @pytest.fixture
 def mock_eval_service():
-  """Provides a mocked Evaluator instance for testing."""
+  """Provides a mocked EvalService instance for testing."""
   with (
     patch("backend.eval.service.vertexai.init"),
-    patch("backend.eval.service.GenerativeModel") as mock_model_class,
-    patch("backend.eval.service.Part") as mock_part_class,
+    patch("backend.eval.service.RubricBasedMetric") as mock_rubric_metric_class,
+    patch("backend.eval.service.EvalTask") as mock_eval_task_class,
   ):
+    mock_gecko_metric_instance = mock_rubric_metric_class.return_value
     evaluator = EvalService(project_id="test-project", location="us-central1", model_name="gemini-pro")
-    yield evaluator, mock_model_class, mock_part_class
+    yield evaluator, mock_gecko_metric_instance, mock_eval_task_class
 
 
 def test_evaluate_asset_with_na_verdict(mock_eval_service):
   """
   Tests that a verdict of 'N/A' is correctly excluded from the score calculation.
   """
-  evaluator, mock_model_class, _ = mock_eval_service
+  evaluator, mock_gecko_metric, mock_eval_task_class = mock_eval_service
   mock_campaign = create_mock_campaign()
-  mock_model_instance = mock_model_class.return_value
 
-  mock_rubric_payload = {
-    "qas": [
-      {"criterion_id": "cr-logo-visible", "question": "if logo, is it visible?", "answer": "yes"},
-      {"criterion_id": "cr-background-simple", "question": "is background simple?", "answer": "yes"},
-    ]
-  }
-  mock_verdict_text = """
-    <question>Question: if logo, is it visible?\nVerdict: N/A</question>
-    <question>Question: is background simple?\nVerdict: Yes</question>
-    """
-  mock_model_instance.generate_content.side_effect = [
-    MagicMock(text=json.dumps(mock_rubric_payload)),
-    MagicMock(text=mock_verdict_text),
+  mock_gecko_metric.generate_rubrics.return_value = pd.DataFrame([{"asset": "a", "prompt": "p"}])
+
+  dsg_rubrics = [CriterionRubric(criterion_id="dsg-1", question="is it a watch?", gt_answer="yes")]
+  bas_rubrics = [
+    CriterionRubric(criterion_id="bas-1", question="if logo, is it visible?", gt_answer="yes"),
+    CriterionRubric(criterion_id="bas-2", question="is background simple?", gt_answer="yes"),
+  ]
+
+  mock_eval_task_class.return_value.evaluate.side_effect = [
+    create_mock_eval_result(dsg_rubrics, {"is it a watch?": "yes"}),
+    create_mock_eval_result(
+      bas_rubrics,
+      {
+        "if logo, is it visible?": "n/a",
+        "is background simple?": "yes",
+      },
+    ),
   ]
 
   result = evaluator.evaluate(mock_campaign)
   asset_evaluation = result.results[0]
 
   assert asset_evaluation.final_score == 1.0
-  assert asset_evaluation.guideline_verdicts[0].mean_score == 1.0
-  assert len(asset_evaluation.guideline_verdicts[0].verdicts) == 2
-
-  na_verdict = next(v for v in asset_evaluation.guideline_verdicts[0].verdicts if v.verdict == "n/a")
-  assert na_verdict is not None
+  bas_verdict_group = next(v for v in asset_evaluation.guideline_verdicts if v.guideline_id == "gl-visual-identity")
+  assert bas_verdict_group.mean_score == 1.0
 
 
 def test_evaluate_asset_where_all_verdicts_are_na(mock_eval_service):
   """
-  Tests that if all verdicts for a guideline are N/A, the score is 0 and not an error.
+  Tests that if all verdicts for a guideline are N/A, the score is -1.0.
   """
-  evaluator, mock_model_class, _ = mock_eval_service
+  evaluator, mock_gecko_metric, mock_eval_task_class = mock_eval_service
   mock_campaign = create_mock_campaign()
-  mock_model_instance = mock_model_class.return_value
+  mock_gecko_metric.generate_rubrics.return_value = pd.DataFrame([{"asset": "a", "prompt": "p"}])
 
-  mock_rubric_payload = {"qas": [{"criterion_id": "cr-logo-visible", "question": "q1?", "answer": "yes"}]}
-  mock_verdict_text = "<question>Question: q1?\nVerdict: N/A</question>"
-  mock_model_instance.generate_content.side_effect = [
-    MagicMock(text=json.dumps(mock_rubric_payload)),
-    MagicMock(text=mock_verdict_text),
+  dsg_rubrics = [CriterionRubric(criterion_id="dsg-1", question="q1?", gt_answer="yes")]
+  bas_rubrics = [CriterionRubric(criterion_id="bas-1", question="q2?", gt_answer="yes")]
+  mock_eval_task_class.return_value.evaluate.side_effect = [
+    create_mock_eval_result(dsg_rubrics, {"q1?": "yes"}),
+    create_mock_eval_result(bas_rubrics, {"q2?": "n/a"}),
   ]
 
   result = evaluator.evaluate(mock_campaign)
   asset_evaluation = result.results[0]
+  bas_verdict_group = next(v for v in asset_evaluation.guideline_verdicts if v.guideline_id == "gl-visual-identity")
 
-  assert asset_evaluation.guideline_verdicts[0].mean_score == -1
-  assert asset_evaluation.final_score == -1
-  assert len(asset_evaluation.guideline_verdicts[0].verdicts) == 1
+  assert bas_verdict_group.mean_score == -1.0
+  assert asset_evaluation.final_score == 0.0  # avg(1.0, -1.0)
 
 
 def test_evaluate_asset_parses_and_enforces_blocker_rule(mock_eval_service):
   """
-  Tests that the parser correctly overrides a BLOCKER's gt_answer to 'yes',
-  even if the LLM mistakenly returns 'no'.
+  Tests that the scorer corrects a BLOCKER's gt_answer to 'yes' and scores correctly.
   """
-  evaluator, mock_model_class, _ = mock_eval_service
+  evaluator, mock_gecko_metric, mock_eval_task_class = mock_eval_service
   mock_campaign = create_mock_campaign()
-  mock_model_instance = mock_model_class.return_value
+  mock_gecko_metric.generate_rubrics.return_value = pd.DataFrame([{"asset": "a", "prompt": "p"}])
 
-  mock_rubric_payload = {
-    "qas": [
-      {
-        "criterion_id": "cr-logo-visible",  # This is a BLOCKER
-        "question": "Is the company logo clearly visible?",
-        "answer": "no",  # Incorrectly suggested by LLM
-        "justification": "A mistaken justification.",
-      },
-      {
-        "criterion_id": "cr-background-simple",  # This is a WARNING
-        "question": "Is the background simple?",
-        "answer": "yes",
-        "justification": "The background is simple.",
-      },
-    ]
-  }
-  mock_verdict_text = """
-    <question>Question: is the company logo clearly visible?\nVerdict: Yes</question>
-    <question>Question: is the background simple?\nVerdict: Yes</question>
-    """
-  mock_model_instance.generate_content.side_effect = [
-    MagicMock(text=json.dumps(mock_rubric_payload)),
-    MagicMock(text=mock_verdict_text),
+  bas_rubrics_from_llm = [
+    CriterionRubric(criterion_id="cr-logo-visible", question="Is the logo visible?", gt_answer="no"),
+    CriterionRubric(criterion_id="cr-background-simple", question="Is the background simple?", gt_answer="yes"),
   ]
+  verdicts = {"is the logo visible?": "yes", "is the background simple?": "yes"}
+  mock_eval_task_class.return_value.evaluate.return_value = create_mock_eval_result(bas_rubrics_from_llm, verdicts)
 
-  result = evaluator.evaluate(mock_campaign)
-  asset_evaluation = result.results[0]
+  score, guideline_verdicts = evaluator._run_evaluation_task(
+    prompt_template="",
+    prompt_params={},
+    asset_uri="",
+    guideline_id="gl-visual-identity",
+    guideline=mock_campaign.guidelines[0],
+  )
 
-  assert asset_evaluation.final_score == 1.0
-
-  guideline_verdict = asset_evaluation.guideline_verdicts[0]
-  assert guideline_verdict.mean_score == 1.0
-
-  blocker_verdict = next(v for v in guideline_verdict.verdicts if v.criterion_id == "cr-logo-visible")
+  assert score == 1.0
+  blocker_verdict = next(v for v in guideline_verdicts if v.criterion_id == "cr-logo-visible")
   assert blocker_verdict.gt_answer == "yes"
   assert blocker_verdict.verdict == "yes"
 
@@ -186,83 +185,51 @@ def test_evaluate_asset_with_blocker_failure(mock_eval_service):
   """
   Tests scoring when a BLOCKER criterion fails the verdict stage.
   """
-  evaluator, mock_model_class, _ = mock_eval_service
+  evaluator, mock_gecko_metric, mock_eval_task_class = mock_eval_service
   mock_campaign = create_mock_campaign()
-  mock_model_instance = mock_model_class.return_value
+  mock_gecko_metric.generate_rubrics.return_value = pd.DataFrame([{"asset": "a", "prompt": "p"}])
 
-  mock_rubric_payload = {
-    "qas": [
-      {
-        "criterion_id": "cr-logo-visible",
-        "question": "Is logo visible?",
-        "answer": "yes",
-      },
-      {
-        "criterion_id": "cr-background-simple",
-        "question": "Is background simple?",
-        "answer": "yes",
-      },
-    ]
-  }
-  mock_verdict_text = """
-    <question>Question: is logo visible?\nVerdict: No</question>
-    <question>Question: is background simple?\nVerdict: Yes</question>
-    """
-  mock_model_instance.generate_content.side_effect = [
-    MagicMock(text=json.dumps(mock_rubric_payload)),
-    MagicMock(text=mock_verdict_text),
+  dsg_rubrics = [CriterionRubric(criterion_id="dsg-1", question="is it a watch?", gt_answer="yes")]
+  bas_rubrics = [
+    CriterionRubric(criterion_id="cr-logo-visible", question="is logo visible?", gt_answer="yes"),
+    CriterionRubric(criterion_id="cr-background-simple", question="is background simple?", gt_answer="yes"),
+  ]
+  mock_eval_task_class.return_value.evaluate.side_effect = [
+    create_mock_eval_result(dsg_rubrics, {"is it a watch?": "yes"}),
+    create_mock_eval_result(bas_rubrics, {"is logo visible?": "no", "is background simple?": "yes"}),
   ]
 
   result = evaluator.evaluate(mock_campaign)
   asset_evaluation = result.results[0]
 
-  assert asset_evaluation.final_score == 0.5
-  assert asset_evaluation.guideline_verdicts[0].mean_score == 0.5
+  # DSG score = 1.0. BAS score = 0.5. Final = avg(1.0, 0.5) = 0.75
+  assert asset_evaluation.final_score == 0.75
+  bas_verdict_group = next(v for v in asset_evaluation.guideline_verdicts if v.guideline_id == "gl-visual-identity")
+  assert bas_verdict_group.mean_score == 0.5
 
 
 def test_evaluate_campaign_aggregates_results(mock_eval_service):
   """
-  Tests that the main 'evaluate' method correctly averages scores from multiple assets.
+  Tests that the 'evaluate' method correctly averages scores from multiple assets.
   """
-  evaluator, mock_model_class, _ = mock_eval_service
+  evaluator, mock_gecko_metric, mock_eval_task_class = mock_eval_service
   mock_campaign = create_mock_campaign(asset_count=2)
-  mock_model_instance = mock_model_class.return_value
+  mock_gecko_metric.generate_rubrics.return_value = pd.DataFrame([{"asset": "a", "prompt": "p"}])
 
-  rubrics_asset1 = MagicMock(
-    text=json.dumps(
-      {
-        "qas": [
-          {"criterion_id": "cr-logo-visible", "question": "Q1?", "answer": "yes"},
-          {"criterion_id": "cr-background-simple", "question": "Q2?", "answer": "yes"},
-        ]
-      }
-    )
+  asset1_dsg = create_mock_eval_result(
+    [CriterionRubric(criterion_id="dsg-1", question="A1Q1?", gt_answer="yes")], {"a1q1?": "yes"}
   )
-  verdicts_asset1 = MagicMock(
-    text="<question>Question: q1?\nVerdict: yes</question><question>Question: q2?\nVerdict: yes</question>"
+  asset1_bas = create_mock_eval_result(
+    [CriterionRubric(criterion_id="bas-1", question="A1Q2?", gt_answer="yes")], {"a1q2?": "yes"}
   )
-
-  rubrics_asset2 = MagicMock(
-    text=json.dumps(
-      {
-        "qas": [
-          {"criterion_id": "cr-logo-visible", "question": "Q3?", "answer": "yes"},
-          {"criterion_id": "cr-background-simple", "question": "Q4?", "answer": "yes"},
-        ]
-      }
-    )
+  asset2_dsg = create_mock_eval_result(
+    [CriterionRubric(criterion_id="dsg-2", question="A2Q1?", gt_answer="yes")], {"a2q1?": "yes"}
   )
-  verdicts_asset2 = MagicMock(
-    text="<question>Question: q3?\nVerdict: no</question><question>Question: q4?\nVerdict: yes</question>"
+  asset2_bas = create_mock_eval_result(
+    [CriterionRubric(criterion_id="bas-2", question="A2Q2?", gt_answer="yes")], {"a2q2?": "no"}
   )
 
-  mock_model_instance.generate_content.side_effect = [
-    rubrics_asset1,
-    verdicts_asset1,
-    rubrics_asset2,
-    verdicts_asset2,
-  ]
-
+  mock_eval_task_class.return_value.evaluate.side_effect = [asset1_dsg, asset1_bas, asset2_dsg, asset2_bas]
   result = evaluator.evaluate(mock_campaign)
 
   assert isinstance(result, CampaignEvaluationResult)
@@ -274,56 +241,79 @@ def test_evaluate_campaign_aggregates_results(mock_eval_service):
 
 def test_evaluate_asset_no_rubrics_generated(mock_eval_service):
   """
-  Tests the case where the model fails to generate any rubrics.
+  Tests the case where the EvalTask fails to generate any rubrics for a guideline.
   """
-  evaluator, mock_model_class, _ = mock_eval_service
-  mock_model_instance = mock_model_class.return_value
+  evaluator, mock_gecko_metric, mock_eval_task_class = mock_eval_service
   mock_campaign = create_mock_campaign()
+  mock_gecko_metric.generate_rubrics.return_value = pd.DataFrame([{"asset": "a", "prompt": "p"}])
 
-  mock_rubric_payload = {"qas": []}
-  mock_model_instance.generate_content.return_value = MagicMock(text=json.dumps(mock_rubric_payload))
+  dsg_rubrics = [CriterionRubric(criterion_id="dsg-1", question="q1?", gt_answer="yes")]
+  mock_eval_task_class.return_value.evaluate.side_effect = [
+    create_mock_eval_result(dsg_rubrics, {"q1?": "yes"}),
+    create_mock_eval_result([], {}),
+  ]
 
-  result = evaluator.evaluate_asset(
-    asset_id="asset-id-1",
-    asset_uri="gs://b/a.jpg",
-    description="desc",
-    guidelines=mock_campaign.guidelines,
-  )
+  result = evaluator.evaluate(mock_campaign)
+  asset_evaluation = result.results[0]
+  bas_verdict_group = next(v for v in asset_evaluation.guideline_verdicts if v.guideline_id == "gl-visual-identity")
 
-  assert result.final_score == 0
-  assert len(result.guideline_verdicts) == 0
-  mock_model_instance.generate_content.assert_called_once()
+  assert bas_verdict_group.mean_score == -1.0
+  assert asset_evaluation.final_score == 0.0
 
 
-def test_parser_handles_malformed_json(mock_eval_service):
+def test_compute_scores_from_result_logic():
   """
-  Tests the static parser method's resilience to bad JSON from the model.
+  Tests the _compute_scores_from_result function directly with various cases.
   """
-  evaluator, mock_model_class, _ = mock_eval_service
   mock_guideline = create_mock_campaign().guidelines[0]
 
+  rubrics = [
+    CriterionRubric(guideline_id="gl-id", criterion_id="cr-1", question="q1-correct", gt_answer="yes"),
+    CriterionRubric(guideline_id="gl-id", criterion_id="cr-2", question="q2-incorrect", gt_answer="yes"),
+    CriterionRubric(guideline_id="gl-id", criterion_id="cr-3", question="q3-na", gt_answer="yes"),
+    CriterionRubric(guideline_id="gl-id", criterion_id="cr-logo-visible", question="q4-blocker", gt_answer="no"),
+  ]
+  verdicts = {"q1-correct": "yes", "q2-incorrect": "no", "q3-na": "n/a", "q4-blocker": "yes"}
+  df = pd.DataFrame([{"rubrics_internal": rubrics, "gecko_metric/verdicts": verdicts}])
+
+  mean_score, criterion_verdicts = _compute_scores_from_result(df, mock_guideline)
+
+  assert mean_score == pytest.approx(2 / 3)
+  assert len(criterion_verdicts) == 4
+
+  blocker_verdict = next(v for v in criterion_verdicts if v.criterion_id == "cr-logo-visible")
+  assert blocker_verdict.gt_answer == "yes"
+  assert blocker_verdict.verdict == "yes"
+
+
+def test_parser_handles_malformed_json():
+  """Tests the parser's resilience to bad JSON from the model."""
   malformed_json_string = '{"qas": [{"criterion_id": "cr-1"}'
-  rubrics = EvalService._parse_json_to_rubrics(malformed_json_string, mock_guideline)
+  result = _parse_json_to_rubrics(malformed_json_string)
+  assert result["rubrics_internal"] == []
+  assert "Error" in result["questions"]
 
-  assert rubrics == []
 
-
-def test_parser_handles_missing_required_keys(mock_eval_service):
+def test_parser_handles_missing_required_keys():
   """
-  Tests that the parser skips rubrics that are missing required keys like 'criterion_id' or 'answer'.
+  Tests that the parser skips rubrics that are missing required keys.
   """
-  evaluator, mock_model_class, _ = mock_eval_service
-  mock_guideline = create_mock_campaign().guidelines[0]
-
   payload_with_missing_keys = {
     "qas": [
       {"criterion_id": "cr-valid", "question": "This one is good", "answer": "yes"},
-      {"question": "This one is bad, no id", "answer": "no"},
-      {"criterion_id": "cr-bad-2", "question": "This is bad, no answer"},
+      {"criterion_id": "cr-bad-1", "justification": "This one is bad, no question"},
     ]
   }
   json_string = json.dumps(payload_with_missing_keys)
-  rubrics = EvalService._parse_json_to_rubrics(json_string, mock_guideline)
+  result = _parse_json_to_rubrics(json_string)
 
-  assert len(rubrics) == 1
-  assert rubrics[0].criterion_id == "cr-valid"
+  assert len(result["rubrics_internal"]) == 0
+  assert "Error" in result["questions"]
+
+
+def test_parser_handles_empty_qas_list():
+  """Tests the parser with a valid JSON structure but an empty 'qas' list."""
+  json_string = '{"qas": []}'
+  result = _parse_json_to_rubrics(json_string)
+  assert result["rubrics_internal"] == []
+  assert result["questions"] == ""
