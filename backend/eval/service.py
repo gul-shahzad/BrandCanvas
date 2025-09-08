@@ -441,7 +441,7 @@ class EvalService:
           )
           for row in metrics_table.loc[row_index, "rubrics_internal"]
         ]
-        metrics_table.loc[row_index, "rubrics_internal"] = new_rubrics
+        metrics_table.at[row_index, "rubrics_internal"] = new_rubrics
 
       return _compute_scores_from_result(metrics_table, guideline)
     except Exception:
