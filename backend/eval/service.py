@@ -149,13 +149,6 @@ The "answer" for each question must be "yes", as it represents the ground truth 
 Your output must be a JSON object in the exact format shown in the example.
 
 ===
-**BRAND GUIDELINE CRITERIA TO ENFORCE:**
-{criteria}
-
-**ADDITIONAL GUIDANCE (e.g., negative prompts):**
-{additional_guidance}
-===
-
 **EXAMPLE:**
 
 **Brand Guideline Criteria to Enforce:**
