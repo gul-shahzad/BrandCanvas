@@ -410,6 +410,8 @@ class EvalService:
     rubric_gen_config = RubricGenerationConfig(
       prompt_template=prompt_template.format(**prompt_params),
       parsing_fn=_parse_json_to_rubrics,
+      # We can't pass a custom model to Vertex AI Eval at the moment due to a bug in library
+      # See cl/804266957
       # model=self.model_name,
     )
     self.gecko_metric.generation_config = rubric_gen_config

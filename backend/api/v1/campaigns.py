@@ -528,7 +528,7 @@ async def run_evaluation_async(report_id: str, campaign: Campaign) -> None:
       logger.error(f"Failed to update report status to FAILED: {update_error}")
 
 
-@lru_cache
+@lru_cache(maxsize=1)
 def get_campaign_evaluator() -> EvalService:
   """Dependency function that creates a single, cached instance of the EvalService."""
   return EvalService(
