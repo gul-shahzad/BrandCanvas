@@ -33,10 +33,10 @@ The core evaluation techniques include:
 """
 
 #  pylint: disable=logging-fstring-interpolation
+#  pylint: disable=broad-exception-caught
 
 import json
 import logging
-import mimetypes
 import re
 
 import numpy as np
@@ -245,7 +245,7 @@ def _parse_json_to_rubrics(json_response: str):
       "rubrics_internal": rubrics,
     }
   except (json.JSONDecodeError, KeyError) as e:
-    logger.error(f"Error parsing rubric generation JSON: {e}\nResponse:\n{clean_response}")
+    logger.exception(f"Error parsing rubric generation JSON: {clean_response}")
     return {"questions": f"Error: {e}", "rubrics_internal": []}
 
 
@@ -444,8 +444,8 @@ class EvalService:
         metrics_table.loc[row_index, "rubrics_internal"] = new_rubrics
 
       return _compute_scores_from_result(metrics_table, guideline)
-    except Exception as e:
-      logger.error(f"Error during EvalTask for guideline '{guideline_id}': {e}")
+    except Exception:
+      logger.exception("Error during EvalTask for guideline '{guideline_id}'")
       return 0.0, []
 
   def evaluate(self, campaign: Campaign) -> CampaignEvaluationResult:
