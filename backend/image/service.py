@@ -299,15 +299,29 @@ class ImageService:
     """
     Generate images from text using Imagen model.
 
+    When guidelines are provided, uses a two-step process:
+    1. Generate with Imagen (without guideline constraints)
+    2. Refine with Gemini for guideline alignment
+
     Uses async API with configurable retry logic.
     """
     prompt = self._extract_text_prompt(parts)
 
-    # Enhance prompt with brand guidelines if provided
-    prompt = await self._build_brand_aligned_prompt(prompt, request.guideline_ids)
+    # Store original prompt for potential two-step process
+    original_prompt = prompt
+
+    # For standard generation (no guidelines), enhance prompt with guidelines
+    # For two-step process (with guidelines), we'll use original prompt first
+    if not request.guideline_ids:
+      # No guidelines - use prompt as-is
+      prompt_for_imagen = prompt
+    else:
+      # Guidelines present - we'll use two-step process
+      # Step 1: Generate with Imagen using ONLY original prompt (no guidelines)
+      prompt_for_imagen = original_prompt
 
     try:
-      full_prompt = f"{ImageGenerationPrompts.TEXT_TO_IMAGE_PREFIX}{prompt}"
+      full_prompt = f"{ImageGenerationPrompts.TEXT_TO_IMAGE_PREFIX}{prompt_for_imagen}"
 
       logger.debug(f"Generating image with prompt: {full_prompt}")
 
@@ -346,7 +360,7 @@ class ImageService:
           images=[],
           metadata={
             "model": self.model_config.imagen_model,
-            "prompt": prompt,
+            "prompt": prompt_for_imagen,
             "aspect_ratio": request.aspect_ratio,
             "resolution": request.resolution,
             "guideline_ids": request.guideline_ids,
@@ -486,6 +500,50 @@ class ImageService:
 
       logger.info(f"Successfully generated {len(image_data_list)} images, {len(gcs_uris)} saved to GCS")
 
+      # If guidelines are provided, apply them using Gemini (Step 2)
+      if request.guideline_ids and image_data_list:
+        logger.info("Applying brand guidelines using Gemini image-to-image generation")
+
+        # Prepare the enhanced prompt with guidelines for Gemini
+        enhanced_prompt = await self._build_brand_aligned_prompt(original_prompt, request.guideline_ids)
+
+        # Convert Imagen output to format suitable for Gemini
+        # We'll use the first generated image as input (since Imagen may generate multiple)
+        # Note: For multiple images, we could process each one, but for now we'll focus on the first
+        gemini_parts = []
+
+        # Extract the base64 data from the first image
+        first_image = image_data_list[0]
+        if first_image.startswith("data:"):
+          # Extract mime type and base64 data from data URL
+          header, base64_data = first_image.split(",", 1)
+          mime_type = header.split(":")[1].split(";")[0]
+        else:
+          base64_data = first_image
+          mime_type = request.output_mime_type or "image/png"
+
+        # Decode base64 to bytes for Gemini
+        image_bytes = base64.b64decode(base64_data)
+        gemini_parts.append(types.Part.from_bytes(data=image_bytes, mime_type=mime_type))
+        gemini_parts.append(types.Part.from_text(text=enhanced_prompt))
+
+        # Call Gemini for guideline alignment
+        gemini_response = await self._generate_image_to_image(gemini_parts, request.guideline_ids)
+
+        # Return the Gemini-refined response with updated metadata
+        gemini_response.metadata.update(
+          {
+            "two_step_process": True,
+            "step1_model": self.model_config.imagen_model,
+            "step2_model": self.model_config.gemini_model,
+            "original_prompt": original_prompt,
+            "aspect_ratio": request.aspect_ratio,
+            "resolution": request.resolution,
+          }
+        )
+        return gemini_response
+
+      # No guidelines - return standard Imagen response
       return ImageGenerationResponse(
         generation_type=ImageGenerationType.TEXT_TO_IMAGE,
         images=image_data_list,
@@ -493,7 +551,7 @@ class ImageService:
         thumbnail_uris=thumbnail_uris,  # Include thumbnail URIs
         metadata={
           "model": self.model_config.imagen_model,
-          "prompt": prompt,
+          "prompt": prompt_for_imagen,
           "aspect_ratio": request.aspect_ratio,
           "resolution": request.resolution,
           "guideline_ids": request.guideline_ids,
