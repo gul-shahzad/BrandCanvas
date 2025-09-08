@@ -482,9 +482,3 @@ class EvalService:
       additional_guidance="",
     )
     return result
-
-
-def get_mime_type(file_path: str) -> str:
-  """Infers the MIME type from a file path."""
-  mime_type, _ = mimetypes.guess_type(file_path)
-  return mime_type or "application/octet-stream"
