@@ -4,7 +4,7 @@ import { Toaster } from '@/components/ui/toaster';
 import { AuthProvider } from '@/contexts/AuthContext';
 
 export const metadata: Metadata = {
-  title: 'BrandCanvas',
+  title: 'Brand Canvas',
   description: 'AI-powered brand asset management',
   ...(process.env.NODE_ENV === 'production' && {
     other: {
