@@ -404,7 +404,7 @@ export function AssetModal({
                         <AccordionItem value={`item-${index}`} key={guidelineVerdict.guideline_id}>
                           <AccordionTrigger>
                             <div className="flex justify-between items-center w-full pr-4">
-                              <span className="font-semibold text-left">{guideline ? guideline.name : 'Unknown Guideline'}</span>
+                              <span className="font-semibold text-left">{guideline ? guideline.name : 'Prompt Adherence and Quality'}</span>
                               <div className="flex items-center gap-2">
                                 <span className="text-sm text-muted-foreground">Mean Score:</span>
                                 <Badge variant={guidelineVerdict.mean_score > 0.8 ? 'default' : 'destructive'}>
