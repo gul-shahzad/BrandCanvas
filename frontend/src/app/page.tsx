@@ -34,7 +34,7 @@ export default function Home() {
       <main className="flex-1 flex flex-col items-center justify-center text-center p-4">
         <div className="max-w-3xl">
           <h1 className="text-5xl md:text-7xl font-headline font-bold tracking-tighter mb-4 bg-clip-text text-transparent bg-gradient-to-r from-primary via-accent to-primary">
-            Welcome to BrandForge
+            Welcome to BrandCanvas
           </h1>
           <p className="text-lg md:text-xl text-muted-foreground mb-8 max-w-2xl mx-auto">
             Your all-in-one solution for brand asset management. Leverage AI to
@@ -51,7 +51,7 @@ export default function Home() {
           <div className="absolute -inset-2 rounded-lg bg-gradient-to-r from-primary to-accent opacity-75 blur"></div>
           <Image
             src="https://picsum.photos/1200/600"
-            alt="BrandForge dashboard preview"
+            alt="BrandCanvas dashboard preview"
             data-ai-hint="dashboard application"
             width={1200}
             height={600}
@@ -60,7 +60,7 @@ export default function Home() {
         </div>
       </main>
       <footer className="p-4 text-center text-sm text-muted-foreground">
-        © {new Date().getFullYear()} BrandForge. All Rights Reserved.
+        © {new Date().getFullYear()} Google. All Rights Reserved.
       </footer>
     </div>
   );

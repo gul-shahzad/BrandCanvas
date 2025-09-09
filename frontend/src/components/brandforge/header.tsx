@@ -1,11 +1,16 @@
 'use client';
 
+import { useState } from 'react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Search } from 'lucide-react';
 import { Input } from '../ui/input';
 import { UserMenu } from '@/components/auth/UserMenu';
+import { Button } from '@/components/ui/button';
+import { FeedbackModal } from '@/components/feedback/feedback-modal';
 
 export function Header() {
+  const [isFeedbackModalOpen, setIsFeedbackModalOpen] = useState(false);
+
   return (
     <header className="sticky top-0 z-10 flex h-16 items-center gap-4 border-b bg-card/80 px-4 backdrop-blur-sm md:px-6">
       <SidebarTrigger className="md:hidden" />
@@ -19,7 +24,14 @@ export function Header() {
           />
         </div>
       </div>
+      <Button variant="ghost" onClick={() => setIsFeedbackModalOpen(true)}>
+        Send feedback
+      </Button>
       <UserMenu />
+      <FeedbackModal
+        isOpen={isFeedbackModalOpen}
+        onClose={() => setIsFeedbackModalOpen(false)}
+      />
     </header>
   );
 }

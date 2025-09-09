@@ -267,3 +267,11 @@ class GuidelineUpdatePayload(BaseModel):
   description: str | None = None
   applicable_categories: list[Category] | None = None
   file: FilePayload | None = None
+
+
+class Feedback(BaseModel):
+  """A user feedback entry."""
+
+  email: str | None = None
+  message: str
+  created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))

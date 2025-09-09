@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend.api.v1 import (
   assets,
   campaigns,
+  feedback,
   guidelines,
   health,
   image,
@@ -49,6 +50,7 @@ app.include_router(campaigns.reports_router, prefix="/api/v1")
 app.include_router(assets.router, prefix="/api/v1")
 app.include_router(image.router, prefix="/api/v1")
 app.include_router(video.router, prefix="/api/v1")
+app.include_router(feedback.router, prefix="/api/v1")
 
 
 @app.get("/")

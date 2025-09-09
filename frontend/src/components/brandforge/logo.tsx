@@ -7,10 +7,10 @@ export function Logo() {
     <Link
       href="/"
       className="flex items-center gap-2"
-      aria-label="BrandForge Home"
+      aria-label="BrandCanvas Home"
     >
-      <Image src={mainLogo} alt="BrandForge Logo" width={24} height={24} />
-      <span className="text-xl font-bold font-headline">BrandForge</span>
+      <Image src={mainLogo} alt="BrandCanvas Logo" width={24} height={24} />
+      <span className="text-xl font-bold font-headline">BrandCanvas</span>
     </Link>
   );
 }
