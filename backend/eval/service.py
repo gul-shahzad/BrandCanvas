@@ -199,11 +199,12 @@ Avoid showing any text other than the brand logo. Do not show the product in a b
 
 RUBRIC_VALIDATOR_PROMPT = """
 # Instructions
-Analyze the visual asset (image or video) below carefully. For each question, provide a verdict of "Yes", "No", or "N/A" (Not Applicable) based on the visual content.
+Analyze the visual asset (image or video) below carefully. For each question, provide a verdict of "Yes", "No", or "N/A" (Not Applicable) and a brief justification for your choice, based on the visual content.
 
 - "Yes" means the asset complies with the question's statement.
 - "No" means the asset does not comply.
 - "N/A" means the question is not applicable to the asset (e.g., a question about logo visibility for an image with no logo).
+- "Justification" should be a concise explanation (1-2 sentences) of why you chose the verdict.
 
 {rubrics}
 
@@ -211,16 +212,18 @@ Analyze the visual asset (image or video) below carefully. For each question, pr
 {response}
 
 # Output Format
-Provide your answer for each question in the following format. Do not repeat the question text.
+Provide your answer for each question in the following format.
 <question>
 Question: [Question Text]
 Verdict: [Yes|No|N/A]
+Justification: [Brief explanation for the verdict]
 </question>
 """
 
+_QUESTION_BLOCK_REGEX = re.compile(r"<question>(.*?)</question>", re.DOTALL)
+_QUESTION_REGEX = re.compile(r"Question:(.*?)Verdict:", re.DOTALL | re.IGNORECASE)
 _VERDICT_REGEX = re.compile(r"Verdict:\s*(Yes|No|N/A)", re.IGNORECASE)
-_QUESTION_REGEX = re.compile(r"Question:(.*?)Verdict:", re.DOTALL)
-_QUESTION_BLOCK_REGEX = re.compile("<question>(.*?)</question>", re.DOTALL)
+_JUSTIFICATION_REGEX = re.compile(r"Justification:(.*)", re.DOTALL | re.IGNORECASE)
 
 
 def _parse_json_to_rubrics(json_response: str):
@@ -235,7 +238,7 @@ def _parse_json_to_rubrics(json_response: str):
         criterion_id=qa.get("criterion_id", "unknown"),
         question=qa["question"],
         gt_answer=qa.get("answer", "yes").lower(),
-        justification=qa.get("justification", ""),
+        gt_justification=qa.get("justification", ""),
         guideline_id="",  # Will be populated later
       )
       rubrics.append(record)
@@ -250,17 +253,25 @@ def _parse_json_to_rubrics(json_response: str):
 
 
 def _parse_validator_results(results: list[str]):
-  """Custom parsing function for the rubric validation step (Yes/No/N/A)."""
+  """Custom parsing function for the rubric validation step."""
   verdicts = {}
   for result in results:
     question_blocks = _QUESTION_BLOCK_REGEX.findall(result)
     for block in question_blocks:
       question_match = _QUESTION_REGEX.search(block)
       verdict_match = _VERDICT_REGEX.search(block)
-      if question_match and verdict_match:
+      justification_match = _JUSTIFICATION_REGEX.search(block)
+
+      if question_match and verdict_match and justification_match:
         question = question_match.group(1).strip().lower()
         verdict = verdict_match.group(1).strip().lower()
-        verdicts[question] = verdict
+        justification = justification_match.group(1).strip()
+
+        verdicts[question] = {
+          "verdict": verdict,
+          "justification": justification,
+        }
+
   return {"verdicts": verdicts}
 
 
@@ -276,7 +287,9 @@ def _compute_scores_from_result(df: pd.DataFrame, guideline: Guideline | None = 
     rubrics = row.get("rubrics_internal", [])
 
     for rubric in rubrics:
-      verdict = verdicts.get(rubric.question.lower(), "no verdict")
+      verdict_dict = verdicts.get(rubric.question.lower(), {})
+      verdict = verdict_dict.get("verdict", "no verdict")
+      justification = verdict_dict.get("justification", rubric.gt_justification) # backwards compatibility
 
       gt_answer = rubric.gt_answer
       if severity_map.get(rubric.criterion_id) == Severity.BLOCKER:
@@ -288,8 +301,9 @@ def _compute_scores_from_result(df: pd.DataFrame, guideline: Guideline | None = 
           criterion_id=rubric.criterion_id,
           question=rubric.question,
           gt_answer=gt_answer,
-          justification=rubric.justification,
+          gt_justification=rubric.gt_justification,
           verdict=verdict,
+          justification=justification,
         )
       )
 
@@ -437,7 +451,7 @@ class EvalService:
             criterion_id=row.criterion_id,
             question=row.question,
             gt_answer=row.gt_answer,
-            justification=row.justification,
+            gt_justification=row.gt_justification,
           )
           for row in metrics_table.loc[row_index, "rubrics_internal"]
         ]

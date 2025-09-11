@@ -38,13 +38,14 @@ class CriterionRubric(BaseModel):
   criterion_id: str
   question: str
   gt_answer: str
-  justification: str = ""  # simplifies testing
+  gt_justification: str = ""  # simplifies testing
 
 
 class CriterionVerdict(CriterionRubric):
   """A criterion rubric extended with the model's verdict."""
 
   verdict: str
+  justification: str = ""  # simplifies testing
 
 
 class GuidelineVerdict(BaseModel):

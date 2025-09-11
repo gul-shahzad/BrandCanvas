@@ -111,12 +111,12 @@ def test_evaluate_asset_with_na_verdict(mock_eval_service):
   ]
 
   mock_eval_task_class.return_value.evaluate.side_effect = [
-    create_mock_eval_result(dsg_rubrics, {"is it a watch?": "yes"}),
+    create_mock_eval_result(dsg_rubrics, {"is it a watch?": {"verdict": "yes"}}),
     create_mock_eval_result(
       bas_rubrics,
       {
-        "if logo, is it visible?": "n/a",
-        "is background simple?": "yes",
+        "if logo, is it visible?": {"verdict": "n/a"},
+        "is background simple?": {"verdict": "yes"},
       },
     ),
   ]
@@ -140,8 +140,8 @@ def test_evaluate_asset_where_all_verdicts_are_na(mock_eval_service):
   dsg_rubrics = [CriterionRubric(criterion_id="dsg-1", question="q1?", gt_answer="yes")]
   bas_rubrics = [CriterionRubric(criterion_id="bas-1", question="q2?", gt_answer="yes")]
   mock_eval_task_class.return_value.evaluate.side_effect = [
-    create_mock_eval_result(dsg_rubrics, {"q1?": "yes"}),
-    create_mock_eval_result(bas_rubrics, {"q2?": "n/a"}),
+    create_mock_eval_result(dsg_rubrics, {"q1?": {"verdict": "yes"}}),
+    create_mock_eval_result(bas_rubrics, {"q2?": {"verdict": "n/a"}}),
   ]
 
   result = evaluator.evaluate(mock_campaign)
@@ -164,7 +164,7 @@ def test_evaluate_asset_parses_and_enforces_blocker_rule(mock_eval_service):
     CriterionRubric(criterion_id="cr-logo-visible", question="Is the logo visible?", gt_answer="no"),
     CriterionRubric(criterion_id="cr-background-simple", question="Is the background simple?", gt_answer="yes"),
   ]
-  verdicts = {"is the logo visible?": "yes", "is the background simple?": "yes"}
+  verdicts = {"is the logo visible?": {"verdict": "yes"}, "is the background simple?": {"verdict": "yes"}}
   mock_eval_task_class.return_value.evaluate.return_value = create_mock_eval_result(bas_rubrics_from_llm, verdicts)
 
   score, guideline_verdicts = evaluator._run_evaluation_task(
@@ -195,8 +195,10 @@ def test_evaluate_asset_with_blocker_failure(mock_eval_service):
     CriterionRubric(criterion_id="cr-background-simple", question="is background simple?", gt_answer="yes"),
   ]
   mock_eval_task_class.return_value.evaluate.side_effect = [
-    create_mock_eval_result(dsg_rubrics, {"is it a watch?": "yes"}),
-    create_mock_eval_result(bas_rubrics, {"is logo visible?": "no", "is background simple?": "yes"}),
+    create_mock_eval_result(dsg_rubrics, {"is it a watch?": {"verdict": "yes"}}),
+    create_mock_eval_result(
+      bas_rubrics, {"is logo visible?": {"verdict": "no"}, "is background simple?": {"verdict": "yes"}}
+    ),
   ]
 
   result = evaluator.evaluate(mock_campaign)
@@ -217,16 +219,16 @@ def test_evaluate_campaign_aggregates_results(mock_eval_service):
   mock_gecko_metric.generate_rubrics.return_value = pd.DataFrame([{"asset": "a", "prompt": "p"}])
 
   asset1_dsg = create_mock_eval_result(
-    [CriterionRubric(criterion_id="dsg-1", question="A1Q1?", gt_answer="yes")], {"a1q1?": "yes"}
+    [CriterionRubric(criterion_id="dsg-1", question="A1Q1?", gt_answer="yes")], {"a1q1?": {"verdict": "yes"}}
   )
   asset1_bas = create_mock_eval_result(
-    [CriterionRubric(criterion_id="bas-1", question="A1Q2?", gt_answer="yes")], {"a1q2?": "yes"}
+    [CriterionRubric(criterion_id="bas-1", question="A1Q2?", gt_answer="yes")], {"a1q2?": {"verdict": "yes"}}
   )
   asset2_dsg = create_mock_eval_result(
-    [CriterionRubric(criterion_id="dsg-2", question="A2Q1?", gt_answer="yes")], {"a2q1?": "yes"}
+    [CriterionRubric(criterion_id="dsg-2", question="A2Q1?", gt_answer="yes")], {"a2q1?": {"verdict": "yes"}}
   )
   asset2_bas = create_mock_eval_result(
-    [CriterionRubric(criterion_id="bas-2", question="A2Q2?", gt_answer="yes")], {"a2q2?": "no"}
+    [CriterionRubric(criterion_id="bas-2", question="A2Q2?", gt_answer="yes")], {"a2q2?": {"verdict": "no"}}
   )
 
   mock_eval_task_class.return_value.evaluate.side_effect = [asset1_dsg, asset1_bas, asset2_dsg, asset2_bas]
@@ -249,7 +251,7 @@ def test_evaluate_asset_no_rubrics_generated(mock_eval_service):
 
   dsg_rubrics = [CriterionRubric(criterion_id="dsg-1", question="q1?", gt_answer="yes")]
   mock_eval_task_class.return_value.evaluate.side_effect = [
-    create_mock_eval_result(dsg_rubrics, {"q1?": "yes"}),
+    create_mock_eval_result(dsg_rubrics, {"q1?": {"verdict": "yes"}}),
     create_mock_eval_result([], {}),
   ]
 
@@ -273,7 +275,12 @@ def test_compute_scores_from_result_logic():
     CriterionRubric(guideline_id="gl-id", criterion_id="cr-3", question="q3-na", gt_answer="yes"),
     CriterionRubric(guideline_id="gl-id", criterion_id="cr-logo-visible", question="q4-blocker", gt_answer="no"),
   ]
-  verdicts = {"q1-correct": "yes", "q2-incorrect": "no", "q3-na": "n/a", "q4-blocker": "yes"}
+  verdicts = {
+    "q1-correct": {"verdict": "yes"},
+    "q2-incorrect": {"verdict": "no"},
+    "q3-na": {"verdict": "n/a"},
+    "q4-blocker": {"verdict": "yes"},
+  }
   df = pd.DataFrame([{"rubrics_internal": rubrics, "gecko_metric/verdicts": verdicts}])
 
   mean_score, criterion_verdicts = _compute_scores_from_result(df, mock_guideline)
@@ -301,7 +308,7 @@ def test_parser_handles_missing_required_keys():
   payload_with_missing_keys = {
     "qas": [
       {"criterion_id": "cr-valid", "question": "This one is good", "answer": "yes"},
-      {"criterion_id": "cr-bad-1", "justification": "This one is bad, no question"},
+      {"criterion_id": "cr-bad-1", "gt_justification": "This one is bad, no question"},
     ]
   }
   json_string = json.dumps(payload_with_missing_keys)
