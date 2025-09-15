@@ -42,6 +42,7 @@ import re
 import numpy as np
 import pandas as pd
 import vertexai
+from vertexai.generative_models import GenerativeModel
 from vertexai.preview.evaluation import (
   CustomOutputConfig,
   EvalTask,
@@ -289,7 +290,7 @@ def _compute_scores_from_result(df: pd.DataFrame, guideline: Guideline | None = 
     for rubric in rubrics:
       verdict_dict = verdicts.get(rubric.question.lower(), {})
       verdict = verdict_dict.get("verdict", "no verdict")
-      justification = verdict_dict.get("justification", rubric.gt_justification) # backwards compatibility
+      justification = verdict_dict.get("justification", rubric.gt_justification)  # backwards compatibility
 
       gt_answer = rubric.gt_answer
       if severity_map.get(rubric.criterion_id) == Severity.BLOCKER:
@@ -417,9 +418,7 @@ class EvalService:
     rubric_gen_config = RubricGenerationConfig(
       prompt_template=prompt_template.format(**prompt_params),
       parsing_fn=_parse_json_to_rubrics,
-      # We can't pass a custom model to Vertex AI Eval at the moment due to a bug in library
-      # See cl/804266957
-      # model=self.model_name,
+      model=GenerativeModel(self.model_name),
     )
     self.gecko_metric.generation_config = rubric_gen_config
 
@@ -433,10 +432,10 @@ class EvalService:
       eval_task = EvalTask(
         dataset=eval_dataset_with_rubrics,
         metrics=[self.gecko_metric],
+        model=GenerativeModel(self.model_name),
       )
       logging.info("Running evaluation...")
       eval_result = eval_task.evaluate(
-        # model=self.model_name,
         response_column_name="asset",
       )
       logging.info("Evaluation results: %r", eval_result)
