@@ -432,12 +432,9 @@ class EvalService:
       eval_task = EvalTask(
         dataset=eval_dataset_with_rubrics,
         metrics=[self.gecko_metric],
-        model=GenerativeModel(self.model_name),
       )
       logging.info("Running evaluation...")
-      eval_result = eval_task.evaluate(
-        response_column_name="asset",
-      )
+      eval_result = eval_task.evaluate(response_column_name="asset")
       logging.info("Evaluation results: %r", eval_result)
 
       # Post-process results: tag rubrics with the correct guideline_id
