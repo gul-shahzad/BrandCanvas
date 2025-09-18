@@ -37,6 +37,7 @@ The core evaluation techniques include:
 
 import json
 import logging
+import mimetypes
 import re
 
 import numpy as np
@@ -423,9 +424,8 @@ class EvalService:
     self.gecko_metric.generation_config = rubric_gen_config
 
     try:
-      eval_dataset = pd.DataFrame(
-        [{"asset": asset_uri, "prompt": "placeholder"}],
-      )
+      generated_video_json_str = create_multimodal_json_string([asset_uri])
+      eval_dataset = pd.DataFrame([{"asset": generated_video_json_str}])
       logging.info("Generating rubrics...")
       eval_dataset_with_rubrics = self.gecko_metric.generate_rubrics(eval_dataset)
       logging.info("Rubrics generated: %r", eval_dataset_with_rubrics)
@@ -492,3 +492,31 @@ class EvalService:
       additional_guidance="",
     )
     return result
+
+
+def get_mime_type(file_path: str) -> str:
+  """Guesses the MIME type of a file based on its extension."""
+  mime_type, _ = mimetypes.guess_type(file_path)
+  if not mime_type:
+    if any(file_path.lower().endswith(ext) for ext in [".png"]):
+      return "image/png"
+    if any(file_path.lower().endswith(ext) for ext in [".jpg", ".jpeg"]):
+      return "image/jpeg"
+    if any(file_path.lower().endswith(ext) for ext in [".mp4", ".mov", ".avi"]):
+      return "video/mp4"
+    return "application/octet-stream"
+  return mime_type
+
+
+def create_multimodal_json_string(file_paths: list[str]) -> str:
+  """
+  Creates a JSON string conforming to the ContentMap.Contents protobuf
+  structure that the EvalTask expects.
+  """
+  parts_list = []
+  for path in file_paths:
+    parts_list.append({"file_data": {"file_uri": path, "mime_type": get_mime_type(path)}})
+
+  content_map_contents = {"contents": [{"parts": parts_list}]}
+
+  return json.dumps(content_map_contents)
