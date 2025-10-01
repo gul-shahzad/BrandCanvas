@@ -18,7 +18,7 @@ steps:
     id: 'push-image'
     waitFor: ['build-image']
 
-  # Apply Terraform to create/update all infrastructure
+  # Apply Terraform to create/update all infrastructure (except Cloud Run)
   - name: 'hashicorp/terraform:1.6'
     entrypoint: 'sh'
     args:
@@ -29,6 +29,47 @@ steps:
         terraform apply -auto-approve
     id: 'terraform-apply'
     waitFor: ['push-image']
+
+  # Deploy Cloud Run service
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    entrypoint: 'gcloud'
+    args:
+      - 'run'
+      - 'deploy'
+      - '{{SERVICE_NAME}}'
+      - '--image'
+      - 'gcr.io/{{PROJECT_ID}}/{{SERVICE_NAME}}:latest'
+      - '--region'
+      - '{{REGION}}'
+      - '--platform'
+      - 'managed'
+      - '--memory'
+      - '{{MEMORY}}'
+      - '--cpu'
+      - '{{CPU}}'
+      - '--timeout'
+      - '{{TIMEOUT}}'
+      - '--concurrency'
+      - '{{CONCURRENCY}}'
+      - '--max-instances'
+      - '{{MAX_INSTANCES}}'
+      - '--min-instances'
+      - '{{MIN_INSTANCES}}'
+      - '--port'
+      - '8080'
+      - '--allow-unauthenticated'
+      - '--set-env-vars'
+      - 'PROJECT_ID={{PROJECT_ID}}'
+      - '--set-env-vars'
+      - 'GCP_PROJECT={{PROJECT_ID}}'
+      - '--set-env-vars'
+      - 'ENVIRONMENT={{ENVIRONMENT}}'
+      - '--set-env-vars'
+      - '^@@@^ALLOWED_ORIGINS={{ALLOWED_ORIGINS}}'
+      - '--service-account'
+      - '{{SERVICE_ACCOUNT}}'
+    id: 'deploy-cloud-run'
+    waitFor: ['terraform-apply']
 
   # Extract Firebase config from Terraform outputs and update frontend
   - name: 'hashicorp/terraform:1.6'
@@ -75,7 +116,7 @@ steps:
         sed -i "s|PLACEHOLDER_BACKEND_URL|$${BACKEND_URL}|g" ../frontend/apphosting.yaml
         echo "✓ Updated frontend/apphosting.yaml with backend URL: $${BACKEND_URL}"
     id: 'update-frontend-configs'
-    waitFor: ['terraform-apply']
+    waitFor: ['deploy-cloud-run']
 
   # Deploy frontend to Firebase App Hosting
   - name: 'us-docker.pkg.dev/firebase-cli/us/firebase'

@@ -134,98 +134,8 @@ resource "google_service_account" "build_sa" {
 }
 
 # Cloud Run Service
-resource "google_cloud_run_v2_service" "backend" {
-  name     = var.backend_service_name
-  location = var.region
-
-  template {
-    service_account = google_service_account.runtime_sa.email
-
-    containers {
-      image = local.backend_image
-
-      resources {
-        limits = {
-          cpu    = var.backend_cpu
-          memory = var.backend_memory
-        }
-      }
-
-      env {
-        name  = "PROJECT_ID"
-        value = var.project_id
-      }
-
-      env {
-        name  = "GCP_PROJECT"
-        value = var.project_id
-      }
-
-      env {
-        name  = "ENVIRONMENT"
-        value = var.environment
-      }
-
-      env {
-        name  = "GCS_BUCKET_NAME"
-        value = google_storage_bucket.assets_bucket.name
-      }
-
-      env {
-        name  = "GCS_SIGNER_SERVICE_ACCOUNT_EMAIL"
-        value = google_service_account.runtime_sa.email
-      }
-
-      env {
-        name  = "LOCATION"
-        value = var.region
-      }
-
-      env {
-        name  = "MODEL"
-        value = var.ai_model
-      }
-
-      env {
-        name  = "ALLOWED_ORIGINS"
-        value = jsonencode(concat(
-          var.allowed_origins,
-          [
-            "https://${var.project_id}.firebaseapp.com",
-            "https://${var.project_id}--${var.project_id}.${var.region}.hosted.app"
-          ]
-        ))
-      }
-
-      ports {
-        container_port = 8080
-      }
-    }
-
-    scaling {
-      min_instance_count = var.backend_min_instances
-      max_instance_count = var.backend_max_instances
-    }
-
-    timeout = "${var.backend_timeout}s"
-    max_instance_request_concurrency = var.backend_concurrency
-  }
-
-  labels = local.labels
-
-  depends_on = [
-    time_sleep.wait_for_apis,
-    google_service_account.runtime_sa
-  ]
-}
-
-# Allow unauthenticated access to Cloud Run service
-resource "google_cloud_run_service_iam_member" "allow_unauthenticated" {
-  service  = google_cloud_run_v2_service.backend.name
-  location = google_cloud_run_v2_service.backend.location
-  role     = "roles/run.invoker"
-  member   = "allUsers"
-}
+# Note: Cloud Run service is deployed via cloudbuild.yaml after the Docker image is built
+# This avoids chicken-and-egg problem where Terraform would try to deploy a non-existent image
 
 # Outputs
 output "project_id" {
@@ -234,8 +144,13 @@ output "project_id" {
 }
 
 output "backend_url" {
-  description = "URL of the deployed backend service"
-  value       = google_cloud_run_v2_service.backend.uri
+  description = "URL of the deployed backend service (deterministic)"
+  value       = "https://${var.backend_service_name}-${data.google_project.project.number}.${var.region}.run.app"
+}
+
+# Get project number for constructing URLs
+data "google_project" "project" {
+  project_id = var.project_id
 }
 
 output "bucket_name" {
