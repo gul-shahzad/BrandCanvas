@@ -23,23 +23,16 @@ class Settings(BaseSettings):
     extra="ignore",
   )
 
-  PROJECT_ID: str = "brand-aligner-2"
-  LOCATION: str = "europe-west1"
-  MODEL: str = "gemini-2.5-flash"
-  VERSION: str = "0.1.0"
-  API_V1_STR: str = "/api/v1"
+  VERSION: str = "0.1.0"  # App Version
+
+  PROJECT_ID: str = Field(default="brand-aligner-2", validation_alias="PROJECT_ID")
+  LOCATION: str = Field(default="europe-west1", validation_alias="LOCATION")
+  EVALUATION_MODEL: str = Field(default="gemini-2.5-flash", validation_alias="EVALUATION_MODEL")
 
   DEBUG: bool = Field(default=False, validation_alias="DEBUG")
 
   ALLOWED_ORIGINS: list[str] = Field(
-    default=[
-      "http://localhost:3000",
-      "http://localhost:8000",
-      "http://localhost:9002",
-      "http://localhost:9003",
-      "https://brand-aligner-2.firebaseapp.com",
-      "https://brand-aligner-2--brand-aligner-2.europe-west4.hosted.app",
-    ],
+    default=["*"],  # Avoid using this default in production
     validation_alias="ALLOWED_ORIGINS",
   )
 
@@ -48,10 +41,13 @@ class Settings(BaseSettings):
   HOST: str = Field(default="0.0.0.0", validation_alias="HOST")
   PORT: int = Field(default=8000, validation_alias="PORT")
 
-  GCS_BUCKET_NAME: str = Field(default="emea-north-fsa-brand-aligner-assets", validation_alias="GCS_BUCKET_NAME")
+  GCS_BUCKET_NAME: str = Field(
+    default=f"{PROJECT_ID}-assets",
+    validation_alias="GCS_BUCKET_NAME",
+  )
 
   GCS_SIGNER_SERVICE_ACCOUNT_EMAIL: str = Field(
-    default=f"brand-aligner-sa@{PROJECT_ID}.iam.gserviceaccount.com",
+    default=f"brand-canvas-sa@{PROJECT_ID}.iam.gserviceaccount.com",
     validation_alias="GCS_SIGNER_SERVICE_ACCOUNT_EMAIL",
   )
 

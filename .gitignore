@@ -201,3 +201,11 @@ examples/output/
 generated-images/
 uploads/
 temp/
+
+# Backups
+*.backup.*
+
+# Generated files
+cloudbuild.yaml
+terraform/terraform.tfvars
+
