@@ -231,6 +231,14 @@ setup_gcloud() {
     exit 1
   fi
 
+  # Set quota project for Application Default Credentials
+  print_info "Setting quota project for ADC..."
+  if gcloud auth application-default set-quota-project "${PROJECT_ID}" 2>/dev/null; then
+    print_info "Quota project set successfully ✓"
+  else
+    print_warning "Could not set quota project. You may need to run: gcloud auth application-default login"
+  fi
+
   # Get project number
   print_info "Retrieving project number..."
   PROJECT_NUMBER=$(gcloud projects describe "${PROJECT_ID}" --format='value(projectNumber)')
@@ -241,54 +249,11 @@ setup_gcloud() {
   print_info "Project number: ${PROJECT_NUMBER} ✓"
 }
 
-# Enable required APIs
-enable_apis() {
-  print_info "Enabling required Google Cloud APIs..."
-
-  local apis=(
-    "cloudbuild.googleapis.com"
-    "run.googleapis.com"
-    "firestore.googleapis.com"
-    "storage.googleapis.com"
-    "aiplatform.googleapis.com"
-    "secretmanager.googleapis.com"
-    "iam.googleapis.com"
-    "firebase.googleapis.com"
-    "firebaseapphosting.googleapis.com"
-    "cloudresourcemanager.googleapis.com"
-    "serviceusage.googleapis.com"
-    "logging.googleapis.com"
-    "monitoring.googleapis.com"
-  )
-
-  for api in "${apis[@]}"; do
-    echo -n "  Enabling $api... "
-    if gcloud services enable "$api" --project="${PROJECT_ID}" 2>/dev/null; then
-      echo "✓"
-    else
-      echo "⚠ (may already be enabled)"
-    fi
-  done
-
-  print_info "API enablement completed ✓"
-}
-
-# Create service accounts
+# Create build service account (runtime SA is created by Terraform)
 create_service_accounts() {
-  print_info "Creating service accounts..."
+  print_info "Creating build service account..."
 
-  # Create runtime service account
-  if gcloud iam service-accounts describe "${RUNTIME_SA_EMAIL}" --project="${PROJECT_ID}" &>/dev/null; then
-    print_warning "Runtime service account ${RUNTIME_SA_EMAIL} already exists. Skipping creation."
-  else
-    print_info "Creating runtime service account ${RUNTIME_SA_EMAIL}..."
-    gcloud iam service-accounts create "${RUNTIME_SA_NAME}" \
-      --display-name="Brand Canvas Runtime Service Account" \
-      --project="${PROJECT_ID}"
-    print_info "Runtime service account created ✓"
-  fi
-
-  # Create build service account
+  # Create build service account (needed before Terraform runs)
   if gcloud iam service-accounts describe "${BUILD_SA_EMAIL}" --project="${PROJECT_ID}" &>/dev/null; then
     print_warning "Build service account ${BUILD_SA_EMAIL} already exists. Skipping creation."
   else
@@ -298,17 +263,20 @@ create_service_accounts() {
       --project="${PROJECT_ID}"
     print_info "Build service account created ✓"
   fi
+
+  print_info "Note: Runtime service account will be created by Terraform"
 }
 
 # Grant IAM permissions
 grant_iam_permissions() {
-  print_info "Granting IAM permissions..."
+  print_info "Granting IAM permissions to build service account..."
 
-  # Build service account permissions
+  # Build service account permissions (runtime SA permissions are managed by Terraform)
   local build_roles=(
     "roles/cloudbuild.builds.builder"
     "roles/run.admin"
     "roles/iam.serviceAccountUser"
+    "roles/iam.serviceAccountAdmin"
     "roles/storage.admin"
     "roles/firebase.admin"
     "roles/serviceusage.apiKeysAdmin"
@@ -327,30 +295,8 @@ grant_iam_permissions() {
     fi
   done
 
-  # Runtime service account permissions
-  local runtime_roles=(
-    "roles/storage.admin"
-    "roles/aiplatform.user"
-    "roles/datastore.user"
-    "roles/logging.logWriter"
-    "roles/monitoring.metricWriter"
-    "roles/iam.serviceAccountTokenCreator"
-  )
-
-  for role in "${runtime_roles[@]}"; do
-    echo -n "  Granting ${role} to runtime SA... "
-    if gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
-      --member="serviceAccount:${RUNTIME_SA_EMAIL}" \
-      --role="$role" \
-      --condition=None \
-      --quiet &>/dev/null; then
-      echo "✓"
-    else
-      echo "⚠ (may already be granted)"
-    fi
-  done
-
-  print_info "IAM permissions granted ✓"
+  print_info "Build SA IAM permissions granted ✓"
+  print_info "Note: Runtime SA permissions will be managed by Terraform"
 }
 
 # Create the state bucket
@@ -448,7 +394,7 @@ storage_location    = "${REGION//-*/}"  # Use multi-region location
 storage_class       = "STANDARD"
 
 # Firebase/Firestore location
-firebase_location = "${REGION//-*/}"
+firebase_location = "nam5"
 
 # CORS Allowed Origins
 allowed_origins = [
@@ -477,9 +423,6 @@ labels = {
 
 # Enable APIs automatically
 enable_apis = true
-
-# Docker image (leave empty to use default)
-# backend_image = "gcr.io/${PROJECT_ID}/${BACKEND_SERVICE_NAME}:latest"
 EOF
 
   print_info "Created terraform/terraform.tfvars with your configuration ✓"
@@ -738,11 +681,6 @@ main() {
   setup_gcloud
 
   echo
-  read -p "Enable required Google Cloud APIs? (y/n) " -n 1 -r
-  echo
-  if [[ $REPLY =~ ^[Yy]$ ]]; then
-    enable_apis
-  fi
 
   create_service_accounts
   grant_iam_permissions
@@ -794,13 +732,25 @@ main() {
   echo
   print_bold "MANUAL STEPS AFTER DEPLOYMENT:"
   echo
-  print_bold "1. Configure Firebase Authentication (Google Sign-In):"
+  print_bold "1. Deploy Frontend to Firebase App Hosting:"
+  print_bold "   The Cloud Build deployment will create infrastructure but skip frontend deployment."
+  print_bold "   After Cloud Build completes, deploy the frontend manually:"
+  echo
+  echo -e "   ${GREEN}cd frontend${NC}"
+  echo -e "   ${GREEN}firebase apphosting:backends:create \\${NC}"
+  echo -e "   ${GREEN}     --project=${PROJECT_ID} \\${NC}"
+  echo -e "   ${GREEN}     --location=${REGION} \\${NC}"
+  echo -e "   ${GREEN}     --service-account=firebase-app-hosting-compute@${PROJECT_ID}.iam.gserviceaccount.com${NC}"
+  echo
+  echo -e "   ${GREEN}firebase deploy --only apphosting --project=${PROJECT_ID}${NC}"
+  echo
+  print_bold "2. Configure Firebase Authentication (Google Sign-In):"
   print_bold "   a. Go to: https://console.firebase.google.com/project/${PROJECT_ID}/authentication"
   print_bold "   b. Click 'Get Started' (if first time) or 'Sign-in method'"
   print_bold "   c. Select 'Google' provider and toggle 'Enable'"
-  print_bold "   d. Set project support email and click 'Save'"
+  print_bold "   d. Set public-facing name for project, project support email and click 'Save'"
   echo
-  print_bold "2. Add Firebase App Hosting URL to OAuth Authorized Domains:"
+  print_bold "3. Add Firebase App Hosting URL to OAuth Authorized Domains:"
   print_bold "   a. Go to: https://console.cloud.google.com/apis/credentials/consent?project=${PROJECT_ID}"
   print_bold "   b. Under 'Authorized domains', click 'Add domain'"
   print_bold "   c. Add: ${PROJECT_ID}--${PROJECT_ID}.${REGION}.hosted.app"

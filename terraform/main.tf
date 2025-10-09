@@ -37,8 +37,6 @@ locals {
       project     = var.project_id
     }
   )
-
-  backend_image = var.backend_image != "" ? var.backend_image : "gcr.io/${var.project_id}/${var.backend_service_name}:latest"
 }
 
 # Enable required Google APIs
@@ -52,11 +50,14 @@ resource "google_project_service" "required_apis" {
     "secretmanager.googleapis.com",
     "iam.googleapis.com",
     "firebase.googleapis.com",
+    "firebasestorage.googleapis.com",
     "firebaseapphosting.googleapis.com",
     "cloudresourcemanager.googleapis.com",
     "serviceusage.googleapis.com",
     "logging.googleapis.com",
-    "monitoring.googleapis.com"
+    "monitoring.googleapis.com",
+    "developerconnect.googleapis.com",  
+    "pubsub.googleapis.com",
   ]) : []
 
   project = var.project_id
@@ -125,12 +126,9 @@ resource "google_service_account" "runtime_sa" {
   depends_on = [time_sleep.wait_for_apis]
 }
 
-resource "google_service_account" "build_sa" {
-  account_id   = var.build_service_account_name
-  display_name = "Brand Canvas Build Service Account"
-  description  = "Service account for Brand Canvas Cloud Build"
-
-  depends_on = [time_sleep.wait_for_apis]
+# Reference existing build service account (created by bootstrap script)
+data "google_service_account" "build_sa" {
+  account_id = var.build_service_account_name
 }
 
 # Cloud Run Service
@@ -165,7 +163,7 @@ output "runtime_service_account_email" {
 
 output "build_service_account_email" {
   description = "Email of the build service account"
-  value       = google_service_account.build_sa.email
+  value       = data.google_service_account.build_sa.email
 }
 
 output "firestore_database" {

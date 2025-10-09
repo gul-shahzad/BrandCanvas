@@ -139,9 +139,3 @@ variable "enable_apis" {
   default     = true
 }
 
-# Docker Image
-variable "backend_image" {
-  description = "Docker image for the backend service"
-  type        = string
-  default     = ""
-}

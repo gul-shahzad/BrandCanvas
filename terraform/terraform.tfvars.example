@@ -29,7 +29,7 @@ storage_location    = "US"
 storage_class       = "STANDARD"
 
 # Firebase/Firestore location
-firebase_location = "us-central"
+firebase_location = "nam5"
 
 # CORS Allowed Origins
 allowed_origins = [

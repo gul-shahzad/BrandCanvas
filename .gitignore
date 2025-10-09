@@ -205,7 +205,12 @@ temp/
 # Backups
 *.backup.*
 
-# Generated files
-cloudbuild.yaml
+# Bootstrap-generated files
 terraform/terraform.tfvars
+terraform/backend.tf
+cloudbuild.yaml
+gcs-cors.json
+frontend/.firebaserc
+frontend/firebase.json
+frontend/apphosting.yaml
 
