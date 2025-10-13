@@ -210,7 +210,7 @@ terraform/terraform.tfvars
 terraform/backend.tf
 cloudbuild.yaml
 gcs-cors.json
-frontend/.firebaserc
-frontend/firebase.json
-frontend/apphosting.yaml
+#frontend/.firebaserc
+#frontend/firebase.json
+#frontend/apphosting.yaml
 

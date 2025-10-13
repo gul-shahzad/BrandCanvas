@@ -92,6 +92,33 @@ variable "firebase_location" {
   default     = "us-central"
 }
 
+variable "firebase_app_hosting_backend_id" {
+  description = "ID for the Firebase App Hosting backend"
+  type        = string
+  default     = "backend"
+}
+
+variable "firebase_config_bucket_name" {
+  description = "Name of the GCS bucket for Firebase config export (defaults to project-id-firebase-config)"
+  type        = string
+  default     = ""
+}
+
+# Firebase Auth Configuration
+# OAuth brand and client are created via bootstrap.sh using gcloud CLI
+variable "google_oauth_client_id" {
+  description = "Google OAuth Client ID for Firebase Auth (created by bootstrap.sh)"
+  type        = string
+  default     = ""
+}
+
+variable "google_oauth_client_secret" {
+  description = "Google OAuth Client Secret for Firebase Auth (created by bootstrap.sh)"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
 # Allowed Origins for CORS
 variable "allowed_origins" {
   description = "List of allowed origins for CORS"
@@ -127,8 +154,8 @@ variable "labels" {
   description = "Labels to apply to all resources"
   type        = map(string)
   default = {
-    app         = "brand-canvas"
-    managed-by  = "terraform"
+    app        = "brand-canvas"
+    managed-by = "terraform"
   }
 }
 

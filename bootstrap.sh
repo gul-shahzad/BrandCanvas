@@ -50,6 +50,14 @@ check_requirements() {
     missing_tools+=("gsutil")
   fi
 
+  if ! command -v firebase &> /dev/null; then
+    missing_tools+=("firebase")
+  fi
+
+  if ! command -v jq &> /dev/null; then
+    missing_tools+=("jq")
+  fi
+
   if [ ${#missing_tools[@]} -gt 0 ]; then
     print_error "The following required tools are missing:"
     for tool in "${missing_tools[@]}"; do
@@ -59,6 +67,8 @@ check_requirements() {
     echo "Please install the missing tools:"
     echo "  - gcloud/gsutil: https://cloud.google.com/sdk/docs/install"
     echo "  - terraform: https://developer.hashicorp.com/terraform/install"
+    echo "  - firebase: npm install -g firebase-tools"
+    echo "  - jq: https://jqlang.github.io/jq/download/"
     exit 1
   fi
 
@@ -94,13 +104,21 @@ read_config() {
   APP_NAME=${APP_NAME:-"brand-canvas"}
   BACKEND_SERVICE_NAME=${BACKEND_SERVICE_NAME:-"${APP_NAME}-backend"}
 
+  # Get current gcloud project as default
+  CURRENT_PROJECT=$(gcloud config get project 2>/dev/null || true)
+
   echo
   print_header "=== Brand Canvas Infrastructure Configuration ==="
   echo
 
   # Prompt for missing values
   if [ -z "$PROJECT_ID" ]; then
-    read -p "Enter your Google Cloud Project ID: " PROJECT_ID
+    if [ -n "$CURRENT_PROJECT" ]; then
+      read -p "Enter your Google Cloud Project ID [$CURRENT_PROJECT]: " PROJECT_ID
+      PROJECT_ID=${PROJECT_ID:-$CURRENT_PROJECT}
+    else
+      read -p "Enter your Google Cloud Project ID: " PROJECT_ID
+    fi
   else
     echo "Project ID: $PROJECT_ID"
   fi
@@ -173,6 +191,17 @@ read_config() {
       ;;
   esac
 
+  # Prompt for OAuth support email for Firebase Auth
+  echo
+  print_info "Firebase Authentication requires a support email for the OAuth consent screen."
+  print_info "This email must be associated with your GCP project."
+  echo
+  read -p "Enter support email for OAuth consent screen: " OAUTH_SUPPORT_EMAIL
+  while [ -z "$OAUTH_SUPPORT_EMAIL" ]; do
+    print_warning "Support email is required for Firebase Authentication."
+    read -p "Enter support email for OAuth consent screen: " OAUTH_SUPPORT_EMAIL
+  done
+
   # Generate storage bucket name if not provided
   if [ -z "$STORAGE_BUCKET" ]; then
     STORAGE_BUCKET="${PROJECT_ID}-${APP_NAME}-assets"
@@ -199,6 +228,7 @@ read_config() {
   echo "  Max Instances:       $MAX_INSTANCES"
   echo "  Runtime SA:          $RUNTIME_SA_EMAIL"
   echo "  Build SA:            $BUILD_SA_EMAIL"
+  echo "  OAuth Support Email: $OAUTH_SUPPORT_EMAIL"
   echo
 
   read -p "Is this configuration correct? (y/n) " -n 1 -r
@@ -233,10 +263,16 @@ setup_gcloud() {
 
   # Set quota project for Application Default Credentials
   print_info "Setting quota project for ADC..."
+  if gcloud auth application-default login --quiet 2>/dev/null; then
+    print_info "ADC authenticated ✓"
+  fi
+
   if gcloud auth application-default set-quota-project "${PROJECT_ID}" 2>/dev/null; then
     print_info "Quota project set successfully ✓"
   else
-    print_warning "Could not set quota project. You may need to run: gcloud auth application-default login"
+    print_warning "Could not set quota project. Attempting re-authentication..."
+    gcloud auth application-default login
+    gcloud auth application-default set-quota-project "${PROJECT_ID}"
   fi
 
   # Get project number
@@ -297,6 +333,54 @@ grant_iam_permissions() {
 
   print_info "Build SA IAM permissions granted ✓"
   print_info "Note: Runtime SA permissions will be managed by Terraform"
+}
+
+# Create OAuth Brand and Client for Firebase Auth
+create_oauth_credentials() {
+  print_info "Setting up OAuth credentials for Firebase Authentication..."
+
+  # Check if OAuth brand already exists
+  BRAND_NAME=$(gcloud iap oauth-brands list --format="value(name)" --project="${PROJECT_ID}" 2>/dev/null | head -n 1)
+
+  if [ -z "$BRAND_NAME" ]; then
+    print_info "Creating OAuth consent screen (brand)..."
+    BRAND_NAME=$(gcloud iap oauth-brands create \
+      --application_title="${APP_NAME}" \
+      --support_email="${OAUTH_SUPPORT_EMAIL}" \
+      --project="${PROJECT_ID}" \
+      --format="value(name)" 2>&1)
+
+    if [ $? -eq 0 ]; then
+      print_info "OAuth brand created: ${BRAND_NAME} ✓"
+    else
+      print_warning "OAuth brand creation failed or already exists: ${BRAND_NAME}"
+      # Try to get existing brand
+      BRAND_NAME=$(gcloud iap oauth-brands list --format="value(name)" --project="${PROJECT_ID}" 2>/dev/null | head -n 1)
+    fi
+  else
+    print_info "OAuth brand already exists: ${BRAND_NAME} ✓"
+  fi
+
+  # Create OAuth client
+  print_info "Creating OAuth client..."
+  CLIENT_OUTPUT=$(gcloud iap oauth-clients create "${BRAND_NAME}" \
+    --display_name="${APP_NAME}-oauth-client" \
+    --project="${PROJECT_ID}" \
+    --format="value(name,secret)" 2>&1)
+
+  if [ $? -eq 0 ]; then
+    # Parse client ID and secret from output
+    OAUTH_CLIENT_ID=$(echo "$CLIENT_OUTPUT" | awk '{print $1}' | sed 's/.*\///')
+    OAUTH_CLIENT_SECRET=$(echo "$CLIENT_OUTPUT" | awk '{print $2}')
+
+    print_info "OAuth client created ✓"
+    print_info "Client ID: ${OAUTH_CLIENT_ID}"
+  else
+    print_warning "OAuth client creation may have failed. Using placeholders..."
+    print_warning "You can create OAuth credentials manually and update terraform.tfvars"
+    OAUTH_CLIENT_ID="PLACEHOLDER_CLIENT_ID"
+    OAUTH_CLIENT_SECRET="PLACEHOLDER_CLIENT_SECRET"
+  fi
 }
 
 # Create the state bucket
@@ -390,11 +474,22 @@ backend_concurrency   = 100
 
 # Storage Configuration
 storage_bucket_name = "${STORAGE_BUCKET}"
-storage_location    = "${REGION//-*/}"  # Use multi-region location
+storage_location    = "$(if [[ ${REGION} == us-* ]]; then echo "US"; elif [[ ${REGION} == europe-* ]]; then echo "EU"; elif [[ ${REGION} == asia-* ]]; then echo "ASIA"; else echo "${REGION}"; fi)"
 storage_class       = "STANDARD"
 
 # Firebase/Firestore location
 firebase_location = "nam5"
+
+# Firebase App Hosting Backend ID
+firebase_app_hosting_backend_id = "backend"
+
+# Firebase config bucket name (leave empty to auto-generate)
+firebase_config_bucket_name = ""
+
+# Firebase Auth OAuth Configuration
+# OAuth credentials created by bootstrap.sh
+google_oauth_client_id     = "${OAUTH_CLIENT_ID}"
+google_oauth_client_secret = "${OAUTH_CLIENT_SECRET}"
 
 # CORS Allowed Origins
 allowed_origins = [
@@ -634,7 +729,7 @@ EOF
   print_info "Created frontend/apphosting.yaml (with placeholder backend URL) ✓"
 }
 
-# Initialize Terraform
+# Initialize and optionally apply Terraform
 init_terraform() {
   echo
   print_header "=== Terraform Initialization ==="
@@ -651,11 +746,122 @@ init_terraform() {
       print_info "Terraform initialized successfully ✓"
 
       echo
-      print_info "You can now run:"
-      echo -e "  ${GREEN}cd terraform && terraform plan${NC}     - To see what will be created"
-      echo -e "  ${GREEN}cd terraform && terraform apply${NC}    - To create the infrastructure"
+      read -p "Would you like to apply Terraform now to create all infrastructure? (y/n) " -n 1 -r
+      echo
+
+      if [[ $REPLY =~ ^[Yy]$ ]]; then
+        echo
+        print_info "Running terraform plan..."
+        echo
+        terraform plan
+
+        echo
+        read -p "Proceed with terraform apply? (y/n) " -n 1 -r
+        echo
+
+        if [[ $REPLY =~ ^[Yy]$ ]]; then
+          print_info "Applying Terraform configuration..."
+          if terraform apply -auto-approve; then
+            echo
+            print_info "✓ Terraform applied successfully!"
+            print_info "All infrastructure has been created."
+
+            # Extract Firebase configuration from Terraform outputs
+            echo
+            print_info "Extracting Firebase configuration from Terraform..."
+
+            # Get Firebase config values
+            API_KEY=$(terraform output -json firebase_config 2>/dev/null | jq -r '.apiKey // empty')
+            AUTH_DOMAIN=$(terraform output -json firebase_config 2>/dev/null | jq -r '.authDomain // empty')
+            STORAGE_BUCKET=$(terraform output -json firebase_config 2>/dev/null | jq -r '.storageBucket // empty')
+            MESSAGING_SENDER_ID=$(terraform output -json firebase_config 2>/dev/null | jq -r '.messagingSenderId // empty')
+            APP_ID=$(terraform output -json firebase_config 2>/dev/null | jq -r '.appId // empty')
+            MEASUREMENT_ID=$(terraform output -json firebase_config 2>/dev/null | jq -r '.measurementId // empty')
+
+            # Get backend URL if available
+            BACKEND_URL=$(terraform output -raw backend_url 2>/dev/null || echo "PLACEHOLDER_BACKEND_URL")
+
+            # Return to root directory
+            cd ..
+
+            # Create firebase.ts file
+            if [ -n "$API_KEY" ]; then
+              print_info "Generating frontend/src/lib/firebase.ts..."
+              cat > frontend/src/lib/firebase.ts <<EOF
+import { initializeApp } from "firebase/app";
+import { getAuth, GoogleAuthProvider } from "firebase/auth";
+import { getAnalytics } from "firebase/analytics";
+
+const firebaseConfig = {
+  apiKey: "${API_KEY}",
+  authDomain: "${AUTH_DOMAIN}",
+  projectId: "${PROJECT_ID}",
+  storageBucket: "${STORAGE_BUCKET}",
+  messagingSenderId: "${MESSAGING_SENDER_ID}",
+  appId: "${APP_ID}",
+  measurementId: "${MEASUREMENT_ID}"
+};
+
+const app = initializeApp(firebaseConfig);
+export const auth = getAuth(app);
+export const googleProvider = new GoogleAuthProvider();
+export const analytics = typeof window !== 'undefined' ? getAnalytics(app) : null;
+EOF
+              print_info "✓ Firebase configuration file created"
+            else
+              print_warning "Could not extract Firebase config from Terraform outputs"
+              print_warning "You may need to create frontend/src/lib/firebase.ts manually"
+            fi
+
+            # Update apphosting.yaml with backend URL
+            if [ -f "frontend/apphosting.yaml" ] && [ "$BACKEND_URL" != "PLACEHOLDER_BACKEND_URL" ]; then
+              print_info "Updating frontend/apphosting.yaml with backend URL..."
+              sed -i.bak "s|PLACEHOLDER_BACKEND_URL|${BACKEND_URL}|g" frontend/apphosting.yaml
+              rm -f frontend/apphosting.yaml.bak
+              print_info "✓ Updated apphosting.yaml with backend URL: ${BACKEND_URL}"
+            fi
+
+            # Firebase deployment
+            echo
+            print_header "=== Firebase Deployment ==="
+            echo
+            print_info "Now deploying frontend to Firebase App Hosting..."
+            echo
+
+            # Firebase login
+            print_info "Authenticating with Firebase..."
+            if firebase login --reauth; then
+              print_info "✓ Firebase authentication successful"
+
+              # Deploy to Firebase App Hosting
+              print_info "Deploying to Firebase App Hosting..."
+              if cd frontend && firebase deploy --only apphosting --project "${PROJECT_ID}"; then
+                cd ..
+                echo
+                print_info "✓ Firebase App Hosting deployment successful!"
+              else
+                cd ..
+                print_error "Firebase deployment failed. You can deploy manually later."
+              fi
+            else
+              print_error "Firebase authentication failed. You can deploy manually later."
+            fi
+          else
+            print_error "Terraform apply failed. Please check the error messages above."
+            cd ..
+            exit 1
+          fi
+        else
+          print_warning "Terraform apply cancelled."
+        fi
+      else
+        echo
+        print_info "You can apply Terraform later by running:"
+        echo -e "  ${GREEN}cd terraform && terraform apply${NC}"
+      fi
     else
       print_error "Terraform initialization failed. Please check the error messages above."
+      cd ..
       exit 1
     fi
     cd ..
@@ -684,6 +890,7 @@ main() {
 
   create_service_accounts
   grant_iam_permissions
+  create_oauth_credentials
   create_state_bucket
   create_tfvars
   create_backend_config
@@ -730,31 +937,10 @@ main() {
   echo "  5. Update frontend/apphosting.yaml with backend URL"
   echo "  6. Deploy frontend to Firebase App Hosting"
   echo
-  print_bold "MANUAL STEPS AFTER DEPLOYMENT:"
+  print_info "Alternatively, deploy Firebase App Hosting manually:"
   echo
-  print_bold "1. Deploy Frontend to Firebase App Hosting:"
-  print_bold "   The Cloud Build deployment will create infrastructure but skip frontend deployment."
-  print_bold "   After Cloud Build completes, deploy the frontend manually:"
-  echo
-  echo -e "   ${GREEN}cd frontend${NC}"
-  echo -e "   ${GREEN}firebase apphosting:backends:create \\${NC}"
-  echo -e "   ${GREEN}     --project=${PROJECT_ID} \\${NC}"
-  echo -e "   ${GREEN}     --location=${REGION} \\${NC}"
-  echo -e "   ${GREEN}     --service-account=firebase-app-hosting-compute@${PROJECT_ID}.iam.gserviceaccount.com${NC}"
-  echo
-  echo -e "   ${GREEN}firebase deploy --only apphosting --project=${PROJECT_ID}${NC}"
-  echo
-  print_bold "2. Configure Firebase Authentication (Google Sign-In):"
-  print_bold "   a. Go to: https://console.firebase.google.com/project/${PROJECT_ID}/authentication"
-  print_bold "   b. Click 'Get Started' (if first time) or 'Sign-in method'"
-  print_bold "   c. Select 'Google' provider and toggle 'Enable'"
-  print_bold "   d. Set public-facing name for project, project support email and click 'Save'"
-  echo
-  print_bold "3. Add Firebase App Hosting URL to OAuth Authorized Domains:"
-  print_bold "   a. Go to: https://console.cloud.google.com/apis/credentials/consent?project=${PROJECT_ID}"
-  print_bold "   b. Under 'Authorized domains', click 'Add domain'"
-  print_bold "   c. Add: ${PROJECT_ID}--${PROJECT_ID}.${REGION}.hosted.app"
-  print_bold "   d. Click 'Save'"
+  echo -e "  ${GREEN}firebase login --reauth${NC}"
+  echo -e "  ${GREEN}cd frontend && firebase deploy --only apphosting --project ${PROJECT_ID}${NC}"
   echo
   print_info "Expected URLs:"
   echo "  Backend:  ${GREEN}https://${BACKEND_SERVICE_NAME}-${PROJECT_NUMBER}.${REGION}.run.app${NC}"

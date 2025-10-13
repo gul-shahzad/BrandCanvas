@@ -6,29 +6,52 @@ terraform {
   required_providers {
     google = {
       source  = "hashicorp/google"
-      version = "~> 5.0"
+      version = "~> 6.0"
     }
     google-beta = {
       source  = "hashicorp/google-beta"
-      version = "~> 5.0"
+      version = "~> 6.0"
     }
   }
 }
 
-# Configure the Google Provider
+# Configure the Google Provider with user project override for quota checks
 provider "google" {
-  project = var.project_id
-  region  = var.region
+  project               = var.project_id
+  region                = var.region
+  user_project_override = true
+  billing_project       = var.project_id
 }
 
+# Configure the Google Beta Provider with user project override for quota checks
 provider "google-beta" {
-  project = var.project_id
-  region  = var.region
+  project               = var.project_id
+  region                = var.region
+  user_project_override = true
+  billing_project       = var.project_id
+}
+
+# Provider without user project override for initial project setup and API enablement
+provider "google-beta" {
+  alias                 = "no_user_project_override"
+  project               = var.project_id
+  region                = var.region
+  user_project_override = false
 }
 
 # Local variables
 locals {
   bucket_name = var.storage_bucket_name != "" ? var.storage_bucket_name : "${var.project_id}-${var.app_name}-assets"
+
+  # Normalize storage location to valid GCS multi-region or region
+  # Valid multi-regions: US, EU, ASIA
+  # If storage_location is already valid, use it; otherwise map to multi-region
+  storage_location = (
+    startswith(lower(var.storage_location), "us") ? "us-central1" :
+    startswith(lower(var.storage_location), "europe") ? "europe-west3" :
+    startswith(lower(var.storage_location), "asia") ? "	asia-south1" :
+    var.storage_location  # Use as-is if it's a valid region
+  )
 
   labels = merge(
     var.labels,
@@ -56,12 +79,16 @@ resource "google_project_service" "required_apis" {
     "serviceusage.googleapis.com",
     "logging.googleapis.com",
     "monitoring.googleapis.com",
-    "developerconnect.googleapis.com",  
+    "developerconnect.googleapis.com",
     "pubsub.googleapis.com",
+    "identitytoolkit.googleapis.com",
+    "iap.googleapis.com",
+    "developerconnect.googleapis.com"
   ]) : []
 
-  project = var.project_id
-  service = each.value
+  provider = google-beta.no_user_project_override
+  project  = var.project_id
+  service  = each.value
 
   disable_on_destroy = false
 }
@@ -76,7 +103,7 @@ resource "time_sleep" "wait_for_apis" {
 # Create GCS bucket for assets
 resource "google_storage_bucket" "assets_bucket" {
   name          = local.bucket_name
-  location      = var.storage_location
+  location      = local.storage_location
   storage_class = var.storage_class
 
   uniform_bucket_level_access = true
@@ -90,7 +117,7 @@ resource "google_storage_bucket" "assets_bucket" {
 
   lifecycle_rule {
     condition {
-      age = 90
+      age            = 90
       matches_prefix = ["temp/"]
     }
     action {
@@ -110,7 +137,7 @@ resource "google_storage_bucket" "assets_bucket" {
 # Create Firestore database
 resource "google_firestore_database" "database" {
   project     = var.project_id
-  name        = "(default)"
+  name        = "brandcanvas-db"
   location_id = var.firebase_location
   type        = "FIRESTORE_NATIVE"
 

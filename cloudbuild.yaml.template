@@ -124,6 +124,8 @@ steps:
     args:
       - '-c'
       - |
+        cd frontend
+
         # Check if backend exists, create if not
         if ! firebase apphosting:backends:list --project={{PROJECT_ID}} 2>/dev/null | grep -q "{{PROJECT_ID}}"; then
           echo "Creating Firebase App Hosting backend..."

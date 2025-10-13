@@ -114,7 +114,7 @@ resource "google_project_iam_member" "build_storage_admin" {
 }
 
 # Allow setting IAM policies
-resource "google_project_iam_member" "build_storage_admin" {
+resource "google_project_iam_member" "build_project_iam_admin" {
   project = var.project_id
   role    = "roles/resourcemanager.projectIamAdmin"
   member  = "serviceAccount:${data.google_service_account.build_sa.email}"
