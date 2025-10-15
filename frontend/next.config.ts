@@ -1,6 +1,7 @@
 import type {NextConfig} from 'next';
 
 const nextConfig: NextConfig = {
+  output: 'standalone', // Enable standalone output for Docker deployment
   experimental: {
     serverActions: {
       bodySizeLimit: '4.5mb', // Increase for video uploads if needed

@@ -74,16 +74,13 @@ resource "google_project_service" "required_apis" {
     "iam.googleapis.com",
     "firebase.googleapis.com",
     "firebasestorage.googleapis.com",
-    "firebaseapphosting.googleapis.com",
     "cloudresourcemanager.googleapis.com",
     "serviceusage.googleapis.com",
     "logging.googleapis.com",
     "monitoring.googleapis.com",
-    "developerconnect.googleapis.com",
     "pubsub.googleapis.com",
     "identitytoolkit.googleapis.com",
-    "iap.googleapis.com",
-    "developerconnect.googleapis.com"
+    "iap.googleapis.com"
   ]) : []
 
   provider = google-beta.no_user_project_override
@@ -171,6 +168,11 @@ output "project_id" {
 output "backend_url" {
   description = "URL of the deployed backend service (deterministic)"
   value       = "https://${var.backend_service_name}-${data.google_project.project.number}.${var.region}.run.app"
+}
+
+output "frontend_url" {
+  description = "URL of the deployed frontend service (deterministic)"
+  value       = "https://${var.app_name}-frontend-${data.google_project.project.number}.${var.region}.run.app"
 }
 
 # Get project number for constructing URLs
