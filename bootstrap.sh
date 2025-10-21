@@ -654,18 +654,18 @@ init_terraform() {
                 print_header "=== Configure IAP Access ==="
                 echo
                 print_info "Configure who can access the frontend via Identity-Aware Proxy:"
-                echo -e "   ${GREEN}https://console.cloud.google.com/security/iap?project=${PROJECT_ID}${NC}"
+                echo -e "   ${GREEN}https://console.cloud.google.com/run/detail/${REGION}/${APP_NAME}-frontend/security?project=${PROJECT_ID}${NC}"
                 echo
-                echo "   1. Select 'Cloud Run' from the resource list"
-                echo "   2. Find '${APP_NAME}-frontend' service"
-                echo "   3. Click the checkbox and add principals (users/groups) in the right panel"
-                echo "   4. Grant the 'IAP-secured Web App User' role"
+                echo "   1. Select 'Edit policy' under Authentication"
+                echo "   2. Add principals (users or groups)"
+                echo "   3. Click on 'Save'"
+                echo "   4. Wait a few minutes for the changes to take effect"
                 echo
                 print_header "=== Deployment Complete ==="
                 echo
                 print_info "Service URLs:"
-                echo "  Frontend (IAP-protected): ${GREEN}https://${APP_NAME}-frontend-${PROJECT_NUMBER}.${REGION}.run.app${NC}"
-                echo "  Backend (authenticated):  ${GREEN}https://${BACKEND_SERVICE_NAME}-${PROJECT_NUMBER}.${REGION}.run.app${NC}"
+                echo -e "  Frontend (IAP-protected): ${GREEN}https://${APP_NAME}-frontend-${PROJECT_NUMBER}.${REGION}.run.app${NC}"
+                echo -e "  Backend (authenticated):  ${GREEN}https://${BACKEND_SERVICE_NAME}-${PROJECT_NUMBER}.${REGION}.run.app${NC}"
                 echo
                 print_info "  Note: Frontend has IAP enabled. Backend requires service-to-service authentication."
                 echo
