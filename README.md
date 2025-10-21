@@ -70,7 +70,14 @@ For a brand new deployment on GCP, use the automated bootstrap script:
    cd <repository>
    ```
 
-2. **Run the bootstrap script**
+2. **Authenticate and set up gcloud**
+   ```bash
+   make auth # Will run gcloud auth login --update-adc
+   gcloud config set project <your-project-id>
+   gcloud auth application-default set-quota-project <your-project-id>
+   ```
+
+3. **Run the bootstrap script**
    ```bash
    ./bootstrap.sh
    ```
@@ -88,7 +95,7 @@ For a brand new deployment on GCP, use the automated bootstrap script:
    - Initialize Terraform
    - Deploy infrastructure and services
 
-3. **(Optional) Deploy the application manually**
+4. **(Optional) Deploy the application manually**
    The bootstrap script will do these steps, but in case you prefer to run them manually (or, for subsequent deploys after changes):
 
    ```bash
@@ -103,7 +110,7 @@ For a brand new deployment on GCP, use the automated bootstrap script:
 
    Replace `YOUR_PROJECT_ID` with your actual GCP project ID.
 
-4. **Configure IAP (if using Identity-Aware Proxy)**
+5. **Configure IAP (if using Identity-Aware Proxy)**
    - Follow the post-deployment instructions printed by bootstrap.sh
    - Add authorized users in the GCP Console
 
