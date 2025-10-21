@@ -1,58 +1,81 @@
 /**
- * Base API client with authentication support
+ * Base API client with IAP authentication support
+ *
+ * With IAP enabled, all requests go through the Next.js proxy which:
+ * 1. Extracts user info from IAP headers
+ * 2. Adds service account OIDC token for Cloud Run auth
+ * 3. Forwards to backend with user context
  */
-
-import { auth } from '@/lib/firebase';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
+// Determine if we should use the proxy
+function shouldUseProxy(): boolean {
+  // In production with IAP, always use the proxy for service-to-service auth
+  // In localhost, make direct calls to backend (no auth required in dev)
+  if (typeof window === 'undefined') {
+    return false; // Server-side rendering
+  }
+
+  const isLocalhost = window.location.hostname.includes('localhost');
+  return !isLocalhost;
+}
+
 export class AuthenticatedAPIClient {
   protected baseUrl: string;
+  protected useProxy: boolean;
 
   constructor(baseUrl?: string) {
     this.baseUrl = baseUrl || API_URL;
+    this.useProxy = false; // Will be determined per request
   }
 
   /**
-   * Get authentication headers with Firebase ID token
+   * Convert backend URL to proxy URL
    */
-  protected async getAuthHeaders(): Promise<HeadersInit> {
-    const headers: HeadersInit = {
-      'Content-Type': 'application/json',
-    };
-
-    const user = auth.currentUser;
-    console.log('Current user:', user?.email || 'Not logged in');
-    
-    if (user) {
-      try {
-        const token = await user.getIdToken();
-        headers['Authorization'] = `Bearer ${token}`;
-        console.log('Auth token added to headers');
-      } catch (error) {
-        console.error('Failed to get auth token:', error);
-      }
-    } else {
-      console.warn('No authenticated user found. API calls will fail.');
-    }
-
-    return headers;
+  protected getProxyUrl(url: string): string {
+    // Extract the API path from the full URL
+    // Example: https://backend.run.app/api/v1/assets → /api/proxy/v1/assets
+    const apiPath = url.replace(this.baseUrl + '/api/', '');
+    return `/api/proxy/${apiPath}`;
   }
 
   /**
    * Make an authenticated fetch request
+   *
+   * - Production: Uses proxy (service-to-service + IAP)
+   * - Localhost: Direct backend call (no auth)
    */
   protected async authenticatedFetch(url: string, options: RequestInit = {}): Promise<Response> {
-    const authHeaders = await this.getAuthHeaders();
+    this.useProxy = shouldUseProxy();
 
-    const response = await fetch(url, {
-      ...options,
-      headers: {
-        ...authHeaders,
-        ...options.headers,
-      },
-    });
+    if (this.useProxy) {
+      // Use Next.js API proxy route (production with IAP)
+      const proxyUrl = this.getProxyUrl(url);
+      console.log(`Using proxy route: ${proxyUrl}`);
 
-    return response;
+      const response = await fetch(proxyUrl, {
+        ...options,
+        headers: {
+          'Content-Type': 'application/json',
+          ...options.headers,
+        },
+      });
+
+      return response;
+    } else {
+      // Direct backend call (local development, no auth)
+      console.log(`Direct backend call: ${url}`);
+
+      const response = await fetch(url, {
+        ...options,
+        headers: {
+          'Content-Type': 'application/json',
+          ...options.headers,
+        },
+      });
+
+      return response;
+    }
   }
 }

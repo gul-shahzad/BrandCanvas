@@ -1,5 +1,5 @@
 [project]
-name = "brand-aligner-2"
+name = "brand-canvas"
 version = "0.1.0"
 description = "Align marketing assets with your corporate identity and brand guidelines at scale."
 readme = "README.md"
@@ -8,6 +8,7 @@ dependencies = [
     "fastapi>=0.116.1",
     "google-adk>=1.13.0",
     "google-api-core>=2.25.1",
+    "google-auth>=2.30.0",
     "google-cloud-aiplatform[adk,agent-engines,evaluation]>=1.113.0",
     "google-cloud-firestore>=2.16.0",
     "google-cloud-storage>=2.19.0",
@@ -18,7 +19,6 @@ dependencies = [
     "pandas>=2.3.2",
     "numpy>=2.3.2",
     "tenacity>=8.5.0",
-    "firebase-admin>=6.9.0",
 ]
 
 [dependency-groups]

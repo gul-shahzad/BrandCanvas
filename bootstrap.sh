@@ -50,10 +50,6 @@ check_requirements() {
     missing_tools+=("gsutil")
   fi
 
-  if ! command -v firebase &> /dev/null; then
-    missing_tools+=("firebase")
-  fi
-
   if ! command -v jq &> /dev/null; then
     missing_tools+=("jq")
   fi
@@ -67,7 +63,6 @@ check_requirements() {
     echo "Please install the missing tools:"
     echo "  - gcloud/gsutil: https://cloud.google.com/sdk/docs/install"
     echo "  - terraform: https://developer.hashicorp.com/terraform/install"
-    echo "  - firebase: npm install -g firebase-tools"
     echo "  - jq: https://jqlang.github.io/jq/download/"
     exit 1
   fi
@@ -221,8 +216,7 @@ read_config() {
   echo "  Build SA:            $BUILD_SA_EMAIL"
   echo
 
-  read -p "Is this configuration correct? (y/n) " -n 1 -r
-  echo
+  read -p "Is this configuration correct? (y/n) " -r
   if [[ ! $REPLY =~ ^[Yy]$ ]]; then
     print_warning "Configuration cancelled. Please run the script again."
     exit 0
@@ -311,8 +305,6 @@ grant_iam_permissions() {
     "roles/iam.serviceAccountUser"
     "roles/iam.serviceAccountAdmin"
     "roles/storage.admin"
-    "roles/firebase.admin"
-    "roles/serviceusage.apiKeysAdmin"
   )
 
   for role in "${build_roles[@]}"; do
@@ -430,29 +422,16 @@ storage_bucket_name = "${STORAGE_BUCKET}"
 storage_location    = "$(if [[ ${REGION} == us-* ]]; then echo "US"; elif [[ ${REGION} == europe-* ]]; then echo "EU"; elif [[ ${REGION} == asia-* ]]; then echo "ASIA"; else echo "${REGION}"; fi)"
 storage_class       = "STANDARD"
 
-# Firebase/Firestore location
-firebase_location = "nam5"
-
 # Frontend service name
 frontend_service_name = "${APP_NAME}-frontend"
 
-# Firebase config bucket name (leave empty to auto-generate)
-firebase_config_bucket_name = ""
+# Firestore Configuration
+firestore_location = "nam5"
 
-# Firebase Auth OAuth Configuration
-# IMPORTANT: You must create OAuth credentials manually via Google Cloud Console
-# 1. Go to: https://console.cloud.google.com/auth/overview/create?project=${PROJECT_ID}
-# 2. Configure OAuth consent screen by providing an App name, User uspport email, audience (Internal), and contact email.
-# 3. Go to: https://console.cloud.google.com/apis/credentials?project=${PROJECT_ID}
-# 4. Click on Create credentials -> OAuth client ID. For Application type, select Web application.
-# 5. Give it a name (e.g. Brand Canvas Web)
-# 6. Add authorized JavaScript origin: https://${APP_NAME}-frontend-${PROJECT_NUMBER}.${REGION}.run.app
-# 7. Add authorized redirect URIs:
-#    - https://${APP_NAME}-frontend-${PROJECT_NUMBER}.${REGION}.run.app/__/auth/handler
-#    - https://localhost/__/auth/handler (for local development)
-# 8. Copy the Client ID and Client Secret below
-google_oauth_client_id     = ""
-google_oauth_client_secret = ""
+# IAP Configuration
+# Note: IAP is enabled on the frontend Cloud Run service via the --iap flag in cloudbuild.yaml
+# Configure IAP users via GCP Console: https://console.cloud.google.com/security/iap?project=${PROJECT_ID}
+# No OAuth configuration needed - handled automatically by Cloud Run IAP
 
 # CORS Allowed Origins
 allowed_origins = [
@@ -523,35 +502,6 @@ create_cloudbuild_config() {
   # Build allowed origins JSON array
   ALLOWED_ORIGINS_JSON='["http://localhost:3000","http://localhost:8000","http://localhost:9002","http://localhost:9003","https://'${APP_NAME}'-frontend-'${PROJECT_NUMBER}'.'${REGION}'.run.app"]'
 
-  # Try to get Firebase config from Terraform outputs
-  local FIREBASE_API_KEY=""
-  local FIREBASE_AUTH_DOMAIN=""
-  local FIREBASE_PROJECT_ID=""
-  local FIREBASE_STORAGE_BUCKET=""
-  local FIREBASE_MESSAGING_SENDER_ID=""
-  local FIREBASE_APP_ID=""
-  local FIREBASE_MEASUREMENT_ID=""
-
-  if [ -d "terraform" ] && [ -f "terraform/.terraform/terraform.tfstate" ]; then
-    print_info "Attempting to retrieve Firebase config from Terraform state..."
-    cd terraform
-    FIREBASE_API_KEY=$(terraform output -json firebase_config 2>/dev/null | jq -r '.apiKey // empty' || echo "")
-    FIREBASE_AUTH_DOMAIN=$(terraform output -json firebase_config 2>/dev/null | jq -r '.authDomain // empty' || echo "")
-    FIREBASE_PROJECT_ID=$(terraform output -json firebase_config 2>/dev/null | jq -r '.projectId // empty' || echo "")
-    FIREBASE_STORAGE_BUCKET=$(terraform output -json firebase_config 2>/dev/null | jq -r '.storageBucket // empty' || echo "")
-    FIREBASE_MESSAGING_SENDER_ID=$(terraform output -json firebase_config 2>/dev/null | jq -r '.messagingSenderId // empty' || echo "")
-    FIREBASE_APP_ID=$(terraform output -json firebase_config 2>/dev/null | jq -r '.appId // empty' || echo "")
-    FIREBASE_MEASUREMENT_ID=$(terraform output -json firebase_config 2>/dev/null | jq -r '.measurementId // empty' || echo "")
-    cd ..
-
-    if [ -n "$FIREBASE_API_KEY" ]; then
-      print_info "✓ Firebase config retrieved from Terraform"
-    else
-      print_warning "Firebase config not available from Terraform. Build args will be empty."
-      print_warning "Run 'terraform apply' first, then regenerate cloudbuild.yaml by running this script again."
-    fi
-  fi
-
   # Replace placeholders
   sed \
     -e "s|{{PROJECT_ID}}|${PROJECT_ID}|g" \
@@ -568,13 +518,8 @@ create_cloudbuild_config() {
     -e "s|{{MIN_INSTANCES}}|${MIN_INSTANCES}|g" \
     -e "s|{{ENVIRONMENT}}|${ENVIRONMENT}|g" \
     -e "s|{{APP_NAME}}|${APP_NAME}|g" \
-    -e "s|{{FIREBASE_API_KEY}}|${FIREBASE_API_KEY}|g" \
-    -e "s|{{FIREBASE_AUTH_DOMAIN}}|${FIREBASE_AUTH_DOMAIN}|g" \
-    -e "s|{{FIREBASE_PROJECT_ID}}|${FIREBASE_PROJECT_ID}|g" \
-    -e "s|{{FIREBASE_STORAGE_BUCKET}}|${FIREBASE_STORAGE_BUCKET}|g" \
-    -e "s|{{FIREBASE_MESSAGING_SENDER_ID}}|${FIREBASE_MESSAGING_SENDER_ID}|g" \
-    -e "s|{{FIREBASE_APP_ID}}|${FIREBASE_APP_ID}|g" \
-    -e "s|{{FIREBASE_MEASUREMENT_ID}}|${FIREBASE_MEASUREMENT_ID}|g" \
+    -e "s|{{GCS_BUCKET_NAME}}|${STORAGE_BUCKET}|g" \
+    -e "s|{{GCS_SIGNER_SERVICE_ACCOUNT_EMAIL}}|${RUNTIME_SA_EMAIL}|g" \
     cloudbuild.yaml.template > cloudbuild.yaml
 
   print_info "Created cloudbuild.yaml ✓"
@@ -657,8 +602,7 @@ init_terraform() {
   print_header "=== Terraform Initialization ==="
   echo
 
-  read -p "Would you like to initialize Terraform now? (y/n) " -n 1 -r
-  echo
+  read -p "Would you like to initialize Terraform now? (y/n) " -r
 
   if [[ $REPLY =~ ^[Yy]$ ]]; then
     print_info "Initializing Terraform..."
@@ -668,8 +612,7 @@ init_terraform() {
       print_info "Terraform initialized successfully ✓"
 
       echo
-      read -p "Would you like to apply Terraform now to create all infrastructure? (y/n) " -n 1 -r
-      echo
+      read -p "Would you like to apply Terraform now to create all infrastructure? (y/n) " -r
 
       if [[ $REPLY =~ ^[Yy]$ ]]; then
         echo
@@ -678,8 +621,7 @@ init_terraform() {
         terraform plan
 
         echo
-        read -p "Proceed with terraform apply? (y/n) " -n 1 -r
-        echo
+        read -p "Proceed with terraform apply? (y/n) " -r
 
         if [[ $REPLY =~ ^[Yy]$ ]]; then
           print_info "Applying Terraform configuration..."
@@ -688,41 +630,54 @@ init_terraform() {
             print_info "✓ Terraform applied successfully!"
             print_info "All infrastructure has been created."
 
-            # Extract Firebase configuration from Terraform outputs
-            echo
-            print_info "Extracting Firebase configuration from Terraform..."
-
-            # Get Firebase config values
-            API_KEY=$(terraform output -json firebase_config 2>/dev/null | jq -r '.apiKey // empty')
-            AUTH_DOMAIN=$(terraform output -json firebase_config 2>/dev/null | jq -r '.authDomain // empty')
-            STORAGE_BUCKET=$(terraform output -json firebase_config 2>/dev/null | jq -r '.storageBucket // empty')
-            MESSAGING_SENDER_ID=$(terraform output -json firebase_config 2>/dev/null | jq -r '.messagingSenderId // empty')
-            APP_ID=$(terraform output -json firebase_config 2>/dev/null | jq -r '.appId // empty')
-            MEASUREMENT_ID=$(terraform output -json firebase_config 2>/dev/null | jq -r '.measurementId // empty')
-
-            # Get backend URL if available
-            BACKEND_URL=$(terraform output -raw backend_url 2>/dev/null || echo "PLACEHOLDER_BACKEND_URL")
-
             # Return to root directory
             cd ..
 
-            # Run the Firebase config generation script
-            print_info "Generating Firebase configuration for frontend..."
-            if [ -f "./scripts/generate-firebase-config.sh" ]; then
-              chmod +x ./scripts/generate-firebase-config.sh
-              if ./scripts/generate-firebase-config.sh; then
-                print_info "✓ Firebase configuration generated successfully"
-                TERRAFORM_APPLIED=true
+            TERRAFORM_APPLIED=true
+
+            # Ask if user wants to deploy now (runs Cloud Build)
+            echo
+            read -p "Would you like to build and deploy the application to Cloud Run now? (y/n) " -r
+
+            if [[ $REPLY =~ ^[Yy]$ ]]; then
+              echo
+              print_info "Deploying applications to Cloud Run..."
+              echo
+
+              if gcloud builds submit . --service-account="projects/${PROJECT_ID}/serviceAccounts/${BUILD_SA_EMAIL}"; then
+                echo
+                print_info "✓ Deployment completed successfully!"
+                DEPLOYMENT_SUCCESSFUL=true
+
+                # Print IAP configuration instructions
+                echo
+                print_header "=== Configure IAP Access ==="
+                echo
+                print_info "Configure who can access the frontend via Identity-Aware Proxy:"
+                echo -e "   ${GREEN}https://console.cloud.google.com/security/iap?project=${PROJECT_ID}${NC}"
+                echo
+                echo "   1. Select 'Cloud Run' from the resource list"
+                echo "   2. Find '${APP_NAME}-frontend' service"
+                echo "   3. Click the checkbox and add principals (users/groups) in the right panel"
+                echo "   4. Grant the 'IAP-secured Web App User' role"
+                echo
+                print_header "=== Deployment Complete ==="
+                echo
+                print_info "Service URLs:"
+                echo "  Frontend (IAP-protected): ${GREEN}https://${APP_NAME}-frontend-${PROJECT_NUMBER}.${REGION}.run.app${NC}"
+                echo "  Backend (authenticated):  ${GREEN}https://${BACKEND_SERVICE_NAME}-${PROJECT_NUMBER}.${REGION}.run.app${NC}"
+                echo
+                print_info "  Note: Frontend has IAP enabled. Backend requires service-to-service authentication."
+                echo
+                print_info "✓ Your Brand Canvas application is now deployed!"
               else
-                print_warning "Failed to generate Firebase configuration"
-                print_warning "You may need to run './scripts/generate-firebase-config.sh' manually"
+                print_error "Deployment failed. Please check the error messages above."
+                exit 1
               fi
             else
-              print_warning "Firebase config script not found at ./scripts/generate-firebase-config.sh"
-              print_warning "You may need to create frontend/src/lib/firebase.ts manually"
+              print_info "Deployment skipped. You can deploy later using:"
+              echo -e "  ${GREEN}gcloud builds submit . --service-account=projects/${PROJECT_ID}/serviceAccounts/${BUILD_SA_EMAIL}${NC}"
             fi
-
-            # Frontend deployment handled by Cloud Build - no additional steps needed
           else
             print_error "Terraform apply failed. Please check the error messages above."
             cd ..
@@ -790,69 +745,62 @@ main() {
 
   init_terraform
 
-  echo
-  print_header "=== Next Steps ==="
-  echo
-  print_info "1. Create OAuth 2.0 credentials for Firebase Authentication:"
-  echo
-  echo "   a. Go to Google Cloud Console > APIs & Services > Credentials:"
-  echo -e "      ${GREEN}https://console.cloud.google.com/apis/credentials?project=${PROJECT_ID}${NC}"
-  echo
-  echo "   b. Configure OAuth consent screen (if not already done)"
-  echo "      • User Type: External"
-  echo "      • Add your email as a test user"
-  echo
-  echo "   c. Create OAuth 2.0 Client ID:"
-  echo "      • Application type: Web application"
-  echo "      • Name: ${APP_NAME}-oauth-client"
-  echo
-  echo "   d. Add Authorized redirect URI:"
-  echo  "      https://${APP_NAME}-frontend-${PROJECT_NUMBER}.${REGION}.run.app/__/auth/handler "
-  echo  "      https://localhost/__/auth/handler "
-  echo
-  echo "   e. Add Authorized JavaScript origin:"
-  echo -e "      ${GREEN}https://${APP_NAME}-frontend-${PROJECT_NUMBER}.${REGION}.run.app${NC}"
-  echo
-  echo "   f. Copy the Client ID and Client Secret to terraform/terraform.tfvars:"
-  echo "      • google_oauth_client_id"
-  echo "      • google_oauth_client_secret"
-  echo
-  print_info "2. Run Terraform to create/update infrastructure:"
-  echo
-  echo -e "  ${GREEN}cd terraform && terraform init && terraform apply${NC}"
-  echo
-  print_info "   This will create:"
-  echo "     • Service accounts and IAM permissions"
-  echo "     • GCS bucket for assets"
-  echo "     • Firestore database"
-  echo "     • Firebase project and web app (for authentication)"
-  echo "     • Identity Platform configuration with Google Sign-In"
-  echo
-  print_info "3. Generate Firebase configuration (if not already done by Terraform apply):"
-  echo
-  if [ "$TERRAFORM_APPLIED" = true ]; then
-    print_info "   ${GREEN}✓ Already done!${NC} Firebase config was generated after Terraform apply."
-  else
-    echo -e "  ${GREEN}./scripts/generate-firebase-config.sh${NC}"
+  # Only show next steps if deployment wasn't completed
+  if [ "$DEPLOYMENT_SUCCESSFUL" != "true" ]; then
+    echo
+    print_header "=== Next Steps ==="
+    echo
+
+    if [ "$TERRAFORM_APPLIED" != "true" ]; then
+      print_info "1. Run Terraform to create infrastructure:"
+      echo
+      echo -e "  ${GREEN}cd terraform && terraform init && terraform apply${NC}"
+      echo
+      print_info "   This will create:"
+      echo "     • Service accounts and IAM permissions"
+      echo "     • GCS bucket for assets"
+      echo "     • Firestore database"
+      echo
+      print_info "2. Deploy applications to Cloud Run:"
+      echo
+      echo -e "  ${GREEN}gcloud builds submit . --service-account=projects/${PROJECT_ID}/serviceAccounts/${BUILD_SA_EMAIL}${NC}"
+      echo
+      print_info "3. Configure IAP access:"
+      echo
+      echo "   After deployment, configure who can access the frontend via IAP:"
+      echo -e "   ${GREEN}https://console.cloud.google.com/security/iap?project=${PROJECT_ID}${NC}"
+      echo
+      echo "   • Select 'Cloud Run' from the resource list"
+      echo "   • Find '${APP_NAME}-frontend' service"
+      echo "   • Click the checkbox and add principals (users/groups) in the right panel"
+      echo "   • Grant the 'IAP-secured Web App User' role"
+      echo
+      print_info "Service URLs (after deployment):"
+      echo "  Frontend (IAP-protected): https://${APP_NAME}-frontend-${PROJECT_NUMBER}.${REGION}.run.app"
+      echo "  Backend (authenticated):  https://${BACKEND_SERVICE_NAME}-${PROJECT_NUMBER}.${REGION}.run.app"
+    elif [ "$DEPLOYMENT_SUCCESSFUL" != "true" ]; then
+      print_info "1. Deploy applications to Cloud Run:"
+      echo
+      echo -e "  ${GREEN}gcloud builds submit . --service-account=projects/${PROJECT_ID}/serviceAccounts/${BUILD_SA_EMAIL}${NC}"
+      echo
+      print_info "2. Configure IAP access:"
+      echo
+      echo "   After deployment, configure who can access the frontend via IAP:"
+      echo -e "   ${GREEN}https://console.cloud.google.com/security/iap?project=${PROJECT_ID}${NC}"
+      echo
+      echo "   • Select 'Cloud Run' from the resource list"
+      echo "   • Find '${APP_NAME}-frontend' service"
+      echo "   • Click the checkbox and add principals (users/groups) in the right panel"
+      echo "   • Grant the 'IAP-secured Web App User' role"
+      echo
+      print_info "Service URLs (after deployment):"
+      echo "  Frontend (IAP-protected): https://${APP_NAME}-frontend-${PROJECT_NUMBER}.${REGION}.run.app"
+      echo "  Backend (authenticated):  https://${BACKEND_SERVICE_NAME}-${PROJECT_NUMBER}.${REGION}.run.app"
+    fi
+    echo
+    echo
   fi
-  echo
-  print_info "4. Deploy applications to Cloud Run by running the following from the project's root directory:"
-  echo
-  echo -e "  ${GREEN}gcloud builds submit . --service-account=projects/${PROJECT_ID}/serviceAccounts/${BUILD_SA_EMAIL}${NC}"
-  echo
-  print_info "   This will automatically:"
-  echo "     • Build and push the backend Docker image"
-  echo "     • Deploy backend to Cloud Run"
-  echo "     • Build and push the frontend Docker image"
-  echo "     • Deploy frontend to Cloud Run"
-  echo
-  print_info "Expected URLs:"
-  echo "  Backend:  ${GREEN}https://${BACKEND_SERVICE_NAME}-${PROJECT_NUMBER}.${REGION}.run.app${NC}"
-  echo "  Frontend: ${GREEN}https://${APP_NAME}-frontend-${PROJECT_NUMBER}.${REGION}.run.app${NC}"
-  echo
-  print_info "For local development:"
-  echo "  • Backend: The .env file has been created"
-  echo "  • Frontend: Run './scripts/generate-firebase-config.sh' after Terraform apply"
+
   echo
   print_info "For more information, see README.md"
 }

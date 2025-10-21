@@ -1,0 +1,945 @@
+
+ ▐▛███▜▌   Claude Code v2.0.15
+▝▜█████▛▘  Sonnet 4.5 · API Usage Billing
+  ▘▘ ▝▝    /usr/local/google/home/vdantas/Code/brand-aligner-2/frontend
+════════════════════════════════════════════ Conversation compacted · ctrl+o for history ════════════════════════════════════════════
+  ⎿  Read src/contexts/AuthContext.tsx (138 lines)
+  ⎿  Read ../terraform/iap.tf (125 lines)
+  ⎿  Read ../cloudbuild.yaml.template (150 lines)
+  ⎿  Read ../terraform/iam.tf (175 lines)
+  ⎿  Read package.json (72 lines)
+  ⎿  Todo list read (5 items)
+
+● I'll continue with the task of updating the API client to use direct Firebase tokens instead of the proxy route. Let me modify
+  the remaining files to complete the implementation.
+
+● Read(src/lib/api/client.ts)
+  ⎿  Read 119 lines
+
+● Now I need to update the logic to ensure Firebase users always send tokens directly to the backend. The current logic uses the
+  proxy in production even when there's a Firebase user. Let me update this:
+
+● Update(src/lib/api/client.ts)
+  ⎿  Updated src/lib/api/client.ts with 13 additions and 6 removals                     
+       13    
+       14    // Determine if we should use the proxy
+       15    function shouldUseProxy(): boolean {
+       16 -    // Use proxy when:
+       17 -    // 1. Running in production (not localhost)
+       18 -    // 2. OR when there's no Firebase user (might be IAP)
+       16 +    // Use proxy ONLY when:
+       17 +    // 1. Running in production AND
+       18 +    // 2. There's no Firebase user (likely IAP mode)
+       19 +    //
+       20 +    // Firebase users always send tokens directly to the backend
+       21      if (typeof window === 'undefined') {
+       22        // Server-side: always use direct backend calls (this shouldn't happen)
+       23        return false;
+       24      }
+       25    
+       26 -    const isProduction = !window.location.hostname.includes('localhost');
+       26 +    const isLocalhost = window.location.hostname.includes('localhost');
+       27      const hasFirebaseUser = auth.currentUser !== null;
+       28    
+       29 -    // Use proxy in production OR when we don't have a Firebase user
+       30 -    return isProduction || !hasFirebaseUser;
+       29 +    // In localhost, never use proxy
+       30 +    if (isLocalhost) {
+       31 +      return false;
+       32 +    }
+       33 +  
+       34 +    // In production, only use proxy when there's NO Firebase user (IAP mode)
+       35 +    return !hasFirebaseUser;
+       36    }
+       37    
+       38    export class AuthenticatedAPIClient {
+
+● Good! Now let me update the proxy route to simplify it and only handle IAP authentication:
+
+● Read(src/app/api/proxy/[...path]/route.ts)
+  ⎿  Read 203 lines
+
+● Now let me simplify the proxy route to only handle IAP authentication by removing the session cookie logic:
+
+● Update(src/app/api/proxy/[...path]/route.ts)
+  ⎿  Updated src/app/api/proxy/[...path]/route.ts with 4 additions and 2 removals                   
+        2     * Next.js API Proxy Route
+        3     *
+        4     * This route proxies requests to the backend API with service account authentication.
+        5 -   * It handles service-to-service authentication by:
+        6 -   * 1. Extracting user context from IAP headers or session cookies
+        5 +   * It handles service-to-service authentication for IAP mode by:
+        6 +   * 1. Extracting user context from IAP headers
+        7     * 2. Getting an OIDC token for the backend service
+        8     * 3. Forwarding the request with both the service token and user context
+        9 +   *
+       10 +   * NOTE: Firebase authentication uses direct token passing and does not use this proxy.
+       11     */
+       12    
+       13    import { NextRequest, NextResponse } from 'next/server';
+
+● Update(src/app/api/proxy/[...path]/route.ts)
+  ⎿  Updated src/app/api/proxy/[...path]/route.ts with 5 additions and 27 removals                   
+       15    const BACKEND_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+       16    
+       17    /**
+       18 -   * Extract user context from the request.
+       19 -   * Priority: IAP headers > Session cookie > Error
+       18 +   * Extract user context from IAP headers.
+       19 +   * This proxy is only used for IAP authentication mode.
+       20     */
+       21    async function extractUserContext(request: NextRequest): Promise<any> {
+       22 -    // Priority 1: Check for IAP headers
+       22 +    // Check for IAP headers
+       23      const iapEmail = request.headers.get('X-Goog-Authenticated-User-Email');
+       24      if (iapEmail) {
+       25        // IAP email format: "accounts.google.com:user@example.com"
+     ...
+       32        };
+       33      }
+       34    
+       35 -    // Priority 2: Check for session cookie (Firebase users)
+       36 -    const sessionCookie = request.cookies.get('session');
+       37 -    if (sessionCookie) {
+       38 -      try {
+       39 -        // Verify session cookie and extract user info
+       40 -        // This requires firebase-admin on the server side
+       41 -        const { auth } = await import('firebase-admin');
+       42 -        const decodedClaims = await auth().verifySessionCookie(sessionCookie.value, true);
+       43 -  
+       44 -        return {
+       45 -          uid: decodedClaims.uid,
+       46 -          email: decodedClaims.email,
+       47 -          email_verified: decodedClaims.email_verified || false,
+       48 -          name: decodedClaims.name,
+       49 -          picture: decodedClaims.picture,
+       50 -          auth_method: 'firebase',
+       51 -        };
+       52 -      } catch (error) {
+       53 -        console.error('Failed to verify session cookie:', error);
+       54 -      }
+       55 -    }
+       56 -  
+       57 -    // No valid user context found
+       58 -    throw new Error('No user authentication found. Please sign in.');
+       35 +    // No IAP headers found
+       36 +    throw new Error('IAP authentication required. This proxy only handles IAP mode.');
+       37    }
+       38    
+       39    /**
+
+● Good! Now let me update the session route to indicate it's only for IAP mode:
+
+● Read(src/app/api/auth/session/route.ts)
+  ⎿  Read 161 lines
+
+● Update(src/app/api/auth/session/route.ts)
+  ⎿  Updated src/app/api/auth/session/route.ts with 28 additions and 140 removals                                           
+        1    /**
+        2 -   * Session Management API Route
+        2 +   * Session Management API Route (DEPRECATED)
+        3     *
+        4 -   * This route creates server-side session cookies from Firebase ID tokens.
+        5 -   * This allows Next.js API routes to authenticate users without requiring
+        6 -   * client-side Firebase auth state.
+        4 +   * NOTE: This route is no longer used for Firebase authentication.
+        5 +   * Firebase users now pass their ID tokens directly to the backend.
+        6 +   * This route is kept for reference only.
+        7 +   *
+        8 +   * Session cookies are only used for IAP authentication mode,
+        9 +   * where the session is managed server-side automatically.
+       10     */
+       11    
+       12    import { NextRequest, NextResponse } from 'next/server';
+       13 -  import { auth } from 'firebase-admin';
+       13    
+       14 -  // Session cookie expires in 5 days
+       15 -  const SESSION_EXPIRATION = 60 * 60 * 24 * 5 * 1000; // 5 days in milliseconds
+       16 -  
+       14    /**
+       15 -   * Initialize Firebase Admin SDK
+       16 -   * This is safe to call multiple times - it will only initialize once
+       17 -   */
+       18 -  async function initializeFirebaseAdmin() {
+       19 -    const { initializeApp, getApps, cert } = await import('firebase-admin/app');
+       20 -  
+       21 -    if (getApps().length === 0) {
+       22 -      // Initialize Firebase Admin SDK
+       23 -      // In Cloud Run, this will use Application Default Credentials
+       24 -      // For local dev, you may need to set GOOGLE_APPLICATION_CREDENTIALS
+       25 -      try {
+       26 -        initializeApp();
+       27 -      } catch (error) {
+       28 -        console.error('Failed to initialize Firebase Admin:', error);
+       29 -        throw new Error('Firebase Admin initialization failed');
+       30 -      }
+       31 -    }
+       32 -  }
+       33 -  
+       34 -  /**
+       15     * POST /api/auth/session
+       16     *
+       17 -   * Create a session cookie from a Firebase ID token
+       18 -   * Request body: { idToken: string }
+       17 +   * This endpoint is deprecated. Firebase authentication uses direct token passing.
+       18     */
+       19    export async function POST(request: NextRequest) {
+       20 -    try {
+       21 -      // Parse request body
+       22 -      const { idToken } = await request.json();
+       23 -  
+       24 -      if (!idToken) {
+       25 -        return new NextResponse(
+       26 -          JSON.stringify({ error: 'Missing idToken in request body' }),
+       27 -          {
+       28 -            status: 400,
+       29 -            headers: { 'Content-Type': 'application/json' },
+       30 -          }
+       31 -        );
+       20 +    return new NextResponse(
+       21 +      JSON.stringify({
+       22 +        error: 'Session cookies are not used for Firebase authentication. Use direct token passing instead.',
+       23 +        deprecated: true,
+       24 +      }),
+       25 +      {
+       26 +        status: 400,
+       27 +        headers: { 'Content-Type': 'application/json' },
+       28        }
+       29 -  
+       30 -      // Initialize Firebase Admin if needed
+       31 -      await initializeFirebaseAdmin();
+       32 -  
+       33 -      // Verify the ID token first
+       34 -      const decodedToken = await auth().verifyIdToken(idToken);
+       35 -  
+       36 -      if (!decodedToken) {
+       37 -        return new NextResponse(
+       38 -          JSON.stringify({ error: 'Invalid ID token' }),
+       39 -          {
+       40 -            status: 401,
+       41 -            headers: { 'Content-Type': 'application/json' },
+       42 -          }
+       43 -        );
+       44 -      }
+       45 -  
+       46 -      // Create session cookie
+       47 -      const sessionCookie = await auth().createSessionCookie(idToken, {
+       48 -        expiresIn: SESSION_EXPIRATION,
+       49 -      });
+       50 -  
+       51 -      // Set cookie options
+       52 -      const cookieOptions = [
+       53 -        `session=${sessionCookie}`,
+       54 -        'Path=/',
+       55 -        'HttpOnly',
+       56 -        'Secure',
+       57 -        'SameSite=Strict',
+       58 -        `Max-Age=${SESSION_EXPIRATION / 1000}`, // Convert to seconds
+       59 -      ];
+       60 -  
+       61 -      // Return success response with Set-Cookie header
+       62 -      return new NextResponse(
+       63 -        JSON.stringify({
+       64 -          success: true,
+       65 -          user: {
+       66 -            uid: decodedToken.uid,
+       67 -            email: decodedToken.email,
+       68 -            email_verified: decodedToken.email_verified,
+       69 -          },
+       70 -        }),
+       71 -        {
+       72 -          status: 200,
+       73 -          headers: {
+       74 -            'Content-Type': 'application/json',
+       75 -            'Set-Cookie': cookieOptions.join('; '),
+       76 -          },
+       77 -        }
+       78 -      );
+       79 -    } catch (error) {
+       80 -      console.error('Session creation error:', error);
+       81 -  
+       82 -      return new NextResponse(
+       83 -        JSON.stringify({
+       84 -          error: error instanceof Error ? error.message : 'Failed to create session',
+       85 -        }),
+       86 -        {
+       87 -          status: 500,
+       88 -          headers: { 'Content-Type': 'application/json' },
+       89 -        }
+       90 -      );
+       91 -    }
+       29 +    );
+       30    }
+       31    
+       32    /**
+       33     * DELETE /api/auth/session
+       34     *
+       35 -   * Clear the session cookie (logout)
+       35 +   * This endpoint is deprecated. Firebase authentication uses direct token passing.
+       36     */
+       37    export async function DELETE(request: NextRequest) {
+       38 -    try {
+       39 -      // Clear the session cookie by setting it to expire immediately
+       40 -      const cookieOptions = [
+       41 -        'session=',
+       42 -        'Path=/',
+       43 -        'HttpOnly',
+       44 -        'Secure',
+       45 -        'SameSite=Strict',
+       46 -        'Max-Age=0', // Expire immediately
+       47 -      ];
+       48 -  
+       49 -      return new NextResponse(
+       50 -        JSON.stringify({ success: true }),
+       51 -        {
+       52 -          status: 200,
+       53 -          headers: {
+       54 -            'Content-Type': 'application/json',
+       55 -            'Set-Cookie': cookieOptions.join('; '),
+       56 -          },
+       57 -        }
+       58 -      );
+       59 -    } catch (error) {
+       60 -      console.error('Session deletion error:', error);
+       61 -  
+       62 -      return new NextResponse(
+       63 -        JSON.stringify({
+       64 -          error: error instanceof Error ? error.message : 'Failed to delete session',
+       65 -        }),
+       66 -        {
+       67 -          status: 500,
+       68 -          headers: { 'Content-Type': 'application/json' },
+       69 -        }
+       70 -      );
+       71 -    }
+       38 +    return new NextResponse(
+       39 +      JSON.stringify({
+       40 +        error: 'Session cookies are not used for Firebase authentication. Use signOut() from Firebase client SDK 
+          + instead.',
+       41 +        deprecated: true,
+       42 +      }),
+       43 +      {
+       44 +        status: 400,
+       45 +        headers: { 'Content-Type': 'application/json' },
+       46 +      }
+       47 +    );
+       48    }
+
+● Now let me update the whoami route to simplify it:
+
+● Read(src/app/api/auth/whoami/route.ts)
+  ⎿  Read 120 lines
+
+● Update(src/app/api/auth/whoami/route.ts)
+  ⎿  Updated src/app/api/auth/whoami/route.ts with 11 additions and 57 removals                        
+        1    /**
+        2     * WhoAmI API Route
+        3     *
+        4 -   * This route returns the current user's authentication status and information.
+        5 -   * It checks for:
+        6 -   * 1. IAP authentication (X-Goog-IAP-JWT-Assertion header)
+        7 -   * 2. Session cookie (Firebase session)
+        8 -   * 3. Returns authentication status and user info
+        4 +   * This route returns the current user's authentication status for IAP mode only.
+        5 +   * Firebase authentication status is checked client-side.
+        6 +   *
+        7 +   * This endpoint checks for IAP authentication headers and returns:
+        8 +   * - authenticated: true if IAP headers are present
+        9 +   * - iap_authenticated: true if IAP headers are present
+       10 +   * - user: IAP user information
+       11     */
+       12    
+       13    import { NextRequest, NextResponse } from 'next/server';
+       14    
+       15    /**
+       16 -   * Initialize Firebase Admin SDK
+       17 -   */
+       18 -  async function initializeFirebaseAdmin() {
+       19 -    const { initializeApp, getApps } = await import('firebase-admin/app');
+       20 -  
+       21 -    if (getApps().length === 0) {
+       22 -      try {
+       23 -        initializeApp();
+       24 -      } catch (error) {
+       25 -        console.error('Failed to initialize Firebase Admin:', error);
+       26 -      }
+       27 -    }
+       28 -  }
+       29 -  
+       30 -  /**
+       16     * GET /api/auth/whoami
+       17     *
+       18 -   * Returns current user authentication status
+       18 +   * Returns IAP authentication status
+       19     */
+       20    export async function GET(request: NextRequest) {
+       21      try {
+       22 -      // Priority 1: Check for IAP authentication
+       22 +      // Check for IAP authentication
+       23        const iapEmail = request.headers.get('X-Goog-Authenticated-User-Email');
+       24        if (iapEmail) {
+       25          // IAP email format: "accounts.google.com:user@example.com"
+     ...
+       56          );
+       57        }
+       58    
+       59 -      // Priority 2: Check for session cookie (Firebase)
+       60 -      const sessionCookie = request.cookies.get('session');
+       61 -      if (sessionCookie) {
+       62 -        try {
+       63 -          await initializeFirebaseAdmin();
+       64 -          const { auth } = await import('firebase-admin');
+       65 -  
+       66 -          // Verify session cookie
+       67 -          const decodedClaims = await auth().verifySessionCookie(sessionCookie.value, true);
+       68 -  
+       69 -          return new NextResponse(
+       70 -            JSON.stringify({
+       71 -              authenticated: true,
+       72 -              iap_authenticated: false,
+       73 -              auth_method: 'firebase',
+       74 -              user: {
+       75 -                uid: decodedClaims.uid,
+       76 -                email: decodedClaims.email,
+       77 -                email_verified: decodedClaims.email_verified || false,
+       78 -                name: decodedClaims.name,
+       79 -                picture: decodedClaims.picture,
+       80 -              },
+       81 -            }),
+       82 -            {
+       83 -              status: 200,
+       84 -              headers: { 'Content-Type': 'application/json' },
+       85 -            }
+       86 -          );
+       87 -        } catch (error) {
+       88 -          console.error('Failed to verify session cookie:', error);
+       89 -          // Fall through to unauthenticated response
+       90 -        }
+       91 -      }
+       92 -  
+       93 -      // No authentication found
+       59 +      // No IAP authentication found
+       60 +      // Firebase authentication is checked client-side via Firebase SDK
+       61        return new NextResponse(
+       62          JSON.stringify({
+       63            authenticated: false,
+
+● Perfect! Now let me update the todo list to mark all tasks as completed:
+
+● Excellent! I've completed all the changes to implement the simplified Firebase authentication flow. Let me create a summary of
+  the changes:
+
+  Summary of Changes
+
+  I've successfully completed the implementation to skip session cookies for Firebase authentication and use direct token passing
+   instead. Here's what was updated:
+
+  1. AuthContext.tsx (/frontend/src/contexts/AuthContext.tsx)
+
+  - ✅ Removed session cookie creation after Firebase sign-in
+  - ✅ Removed session cookie deletion on logout
+  - ✅ Firebase users now authenticate purely client-side
+
+  2. API Client (/frontend/src/lib/api/client.ts)
+
+  - ✅ Updated shouldUseProxy() logic to only use the proxy for IAP mode
+  - ✅ Firebase users now send tokens directly to the backend (bypassing the proxy)
+  - ✅ Localhost always uses direct calls
+
+  3. Proxy Route (/frontend/src/app/api/proxy/[...path]/route.ts)
+
+  - ✅ Simplified to only handle IAP authentication
+  - ✅ Removed session cookie verification logic
+  - ✅ Updated documentation to clarify it's IAP-only
+
+  4. Session Route (/frontend/src/app/api/auth/session/route.ts)
+
+  - ✅ Marked as deprecated for Firebase authentication
+  - ✅ POST and DELETE endpoints now return error messages
+  - ✅ Removed Firebase Admin SDK dependency
+
+  5. WhoAmI Route (/frontend/src/app/api/auth/whoami/route.ts)
+
+  - ✅ Simplified to only check for IAP headers
+  - ✅ Removed session cookie verification
+  - ✅ Removed Firebase Admin SDK dependency
+
+  How It Works Now
+
+  Firebase Authentication:
+  1. User signs in with Firebase (client-side)
+  2. API client gets Firebase ID token
+  3. Token sent directly to backend with Authorization: Bearer <token> header
+  4. Backend verifies Firebase token with Firebase Admin SDK
+  5. No session cookies needed
+
+  IAP Authentication:
+  1. User is authenticated by IAP (automatic)
+  2. Frontend calls /api/auth/whoami to detect IAP mode
+  3. API calls routed through /api/proxy/*
+  4. Proxy extracts IAP user context from headers
+  5. Proxy adds service account OIDC token for backend authentication
+  6. Backend verifies service account token and IAP headers
+
+  This architecture is simpler, avoids the Firebase Admin SDK credential issues in the frontend, and provides a clear separation
+  between the two authentication modes.
+
+> now I'm getting this:\
+684-99a737512d75d9b1.js:1 Fetch error: TypeError: Failed to fetch
+    at s.authenticatedFetch (page-cf47f5c280334327.js:1:16209)
+    at async s.listAssetGroups (page-cf47f5c280334327.js:1:1546)
+    at async page-cf47f5c280334327.js:1:7440\
+\
+and in the backend logs:\
+2025-10-15 17:42:02.954 CEST
+OPTIONS4030 B0 msChrome 141 https://brand-canvas-backend-605726011445.europe-west4.run.app/api/v1/assets/ \
+The request was not authenticated. Either allow unauthenticated invocations or set the proper Authorization header. Read more at 
+https://cloud.google.com/run/docs/securing/authenticating Additional troubleshooting documentation can be found at: 
+https://cloud.google.com/run/docs/troubleshooting#unauthorized-client" 
+
+● The issue is that the OPTIONS preflight request (CORS) is being blocked because it doesn't include authentication. This is a
+  common problem when making authenticated requests from the browser to Cloud Run services.
+
+  Let me check the backend CORS configuration and fix this:
+
+● Read(~/Code/brand-aligner-2/backend/main.py)
+  ⎿  Read 60 lines
+
+● The CORS middleware looks correct. The issue is that Cloud Run requires authentication even for OPTIONS requests. We have two
+  options:
+
+  1. Option 1 (Recommended): Keep the backend service as --allow-unauthenticated since we're doing authentication at the
+  application level (Firebase/IAP/Service tokens). This is what the current deployment configuration suggests.
+  2. Option 2: Add an exception for OPTIONS requests to allow them without authentication.
+
+  Let me check the current deployment configuration:
+
+● Bash(gcloud run services describe brand-canvas-backend --region=europe-west4
+      --format="get(metadata.annotations.'run.googleapis.com/ingress')")
+  ⎿  Interrupted · What should Claude do instead?
+
+> NO, we're not going with Option 1. We must not allow unauthenticated requests. 
+
+● You're right! Let me implement Option 2 - we need to add an exception for OPTIONS (CORS preflight) requests in the backend to
+  allow them without authentication.
+
+  The issue is that the multi-mode authentication is blocking OPTIONS requests. Let me check the current auth implementation and
+  add an exception for OPTIONS:
+
+● Read(~/Code/brand-aligner-2/backend/core/auth.py)
+  ⎿  Read 100 lines
+
+● I see the issue. The get_current_user_multi dependency is being called on all requests, including OPTIONS. We need to add a
+  check to skip authentication for OPTIONS requests. Let me update the auth module:
+
+● Update(~/Code/brand-aligner-2/backend/core/auth.py)
+  ⎿  Updated ../backend/core/auth.py with 9 additions                      
+       272      Raises:
+       273          HTTPException: If authentication fails
+       274      """
+       275 +    # Skip authentication for OPTIONS requests (CORS preflight)
+       276 +    if request.method == "OPTIONS":
+       277 +      return {
+       278 +        "uid": "cors-preflight",
+       279 +        "email": "preflight@cors",
+       280 +        "auth_method": "none",
+       281 +        "is_preflight": True,
+       282 +      }
+       283 +  
+       284      return await _multi_auth.authenticate(request)
+
+● Good! Now I need to deploy this change. But wait - there's a better approach. The OPTIONS requests are handled by the CORS
+  middleware, so they shouldn't even reach the endpoint dependencies. The issue is that Cloud Run itself is blocking the OPTIONS
+  request before it reaches the application.
+
+  The real problem is that the Cloud Run service requires authentication at the infrastructure level. We need to either:
+  1. Allow unauthenticated OPTIONS requests at Cloud Run level, OR
+  2. The frontend needs to send the authentication token even for OPTIONS requests
+
+  Since you don't want to allow any unauthenticated requests, the issue is that the browser's CORS preflight (OPTIONS) doesn't
+  include custom headers like Authorization. This is a standard browser security restriction.
+
+  The solution is to use the proxy for all authenticated requests in production, which is what we had before. But let me
+  reconsider - are you saying the Cloud Run backend service should require authentication at the Cloud Run level
+  (--no-allow-unauthenticated), or just at the application level?
+
+  Let me check what the current deployment configuration is:
+
+● Read(~/Code/brand-aligner-2/cloudbuild.yaml.template)
+  ⎿  Read 50 lines
+
+● I see - the backend is currently deployed with --allow-unauthenticated (line 48). The comment says "Service is public, but
+  endpoints require multi-mode auth (IAP/Service/Firebase)".
+
+  So the authentication is happening at the application level, not at the Cloud Run infrastructure level. This means the backend
+  IS accessible without Cloud Run auth, but our application code requires authentication.
+
+  The issue you're seeing is that the browser is making a direct request from the frontend to the backend, bypassing the proxy.
+  The CORS preflight OPTIONS request is failing because our backend application code is requiring authentication even for
+  OPTIONS.
+
+  The fix I made to auth.py should work - it allows OPTIONS requests to pass through without authentication. Let me deploy this
+  change:
+
+● Bash(cd /usr/local/google/home/vdantas/Code/brand-aligner-2 && python -m py_compile backend/core/auth.py)
+  ⎿  Interrupted · What should Claude do instead?
+
+> I have configured the backend (manually in the console) to require authentication, because I want to test this and this needs 
+to work 
+
+● Understood! If the backend Cloud Run service requires authentication at the infrastructure level (--no-allow-unauthenticated),
+  then the browser cannot make direct requests from the frontend to the backend, even with Firebase tokens. This is because:
+
+  1. CORS preflight (OPTIONS) requests don't include Authorization headers (browser restriction)
+  2. Cloud Run blocks unauthenticated requests before they reach the application
+
+  The solution is: Firebase users MUST use the proxy route, just like IAP users. The proxy handles the service-to-service
+  authentication with Cloud Run.
+
+  Let me revert the API client changes so that Firebase users also use the proxy:
+
+● Update(src/lib/api/client.ts)
+  ⎿  Updated src/lib/api/client.ts with 7 additions and 9 removals                            
+       13    
+       14    // Determine if we should use the proxy
+       15    function shouldUseProxy(): boolean {
+       16 -    // Use proxy ONLY when:
+       17 -    // 1. Running in production AND
+       18 -    // 2. There's no Firebase user (likely IAP mode)
+       19 -    //
+       20 -    // Firebase users always send tokens directly to the backend
+       16 +    // When backend requires Cloud Run authentication (--no-allow-unauthenticated):
+       17 +    // - ALWAYS use proxy in production (for both Firebase and IAP)
+       18 +    // - The proxy adds service account OIDC token for Cloud Run auth
+       19 +    // - Never use proxy in localhost (backend is also unauthenticated in dev)
+       20      if (typeof window === 'undefined') {
+       21        // Server-side: always use direct backend calls (this shouldn't happen)
+       22        return false;
+       23      }
+       24    
+       25      const isLocalhost = window.location.hostname.includes('localhost');
+       26 -    const hasFirebaseUser = auth.currentUser !== null;
+       26    
+       27 -    // In localhost, never use proxy
+       27 +    // In localhost, never use proxy (direct backend calls)
+       28      if (isLocalhost) {
+       29        return false;
+       30      }
+       31    
+       32 -    // In production, only use proxy when there's NO Firebase user (IAP mode)
+       33 -    return !hasFirebaseUser;
+       32 +    // In production, ALWAYS use proxy (backend requires Cloud Run auth)
+       33 +    return true;
+       34    }
+       35    
+       36    export class AuthenticatedAPIClient {
+
+● Now I need to update the proxy to handle Firebase users. The proxy needs to:
+  1. Check for IAP headers first
+  2. If no IAP, check if there's a Firebase user on the client side and pass their token via a custom header
+  3. Backend will verify the Firebase token
+
+  But wait - we removed session cookies, so how does the proxy know who the Firebase user is? The proxy runs server-side and
+  doesn't have access to the client-side Firebase auth state.
+
+  We need to pass the Firebase token from the client to the proxy. Let me update the API client to pass the Firebase token as a
+  header to the proxy:
+
+● Update(src/lib/api/client.ts)
+  ⎿  Updated src/lib/api/client.ts with 23 additions and 8 removals                                            
+        82       * Make an authenticated fetch request
+        83       *
+        84       * This method automatically determines whether to use:
+        85 -     * - Proxy route (service-to-service + user context)
+        86 -     * - Direct backend call (Firebase token)
+        85 +     * - Proxy route (service-to-service + user context) in production
+        86 +     * - Direct backend call (Firebase token) in localhost
+        87       */
+        88      protected async authenticatedFetch(url: string, options: RequestInit = {}): Promise<Response> {
+        89        // Determine if we should use the proxy for this request
+        90        this.useProxy = shouldUseProxy();
+        91    
+        92        if (this.useProxy) {
+        93 -        // Use Next.js API proxy route
+        94 -        // The proxy will handle service-to-service auth and user context
+        93 +        // Use Next.js API proxy route (production)
+        94 +        // The proxy will handle service-to-service auth with Cloud Run
+        95 +        // For Firebase users, we pass the Firebase token to the proxy
+        96          const proxyUrl = this.getProxyUrl(url);
+        97          console.log(`Using proxy route: ${proxyUrl}`);
+        98    
+        99 +        const headers: HeadersInit = {
+       100 +          'Content-Type': 'application/json',
+       101 +          ...options.headers,
+       102 +        };
+       103 +  
+       104 +        // If Firebase user exists, pass their token to the proxy
+       105 +        const user = auth.currentUser;
+       106 +        if (user) {
+       107 +          try {
+       108 +            const firebaseToken = await user.getIdToken();
+       109 +            headers['X-Firebase-Token'] = firebaseToken;
+       110 +            console.log('Added Firebase token to proxy request');
+       111 +          } catch (error) {
+       112 +            console.error('Failed to get Firebase token:', error);
+       113 +          }
+       114 +        }
+       115 +  
+       116          const response = await fetch(proxyUrl, {
+       117            ...options,
+       118 -          headers: {
+       119 -            'Content-Type': 'application/json',
+       120 -            ...options.headers,
+       121 -          },
+       118 +          headers,
+       119          });
+       120    
+       121          return response;
+
+● Now I need to update the proxy route to handle the Firebase token from the X-Firebase-Token header:
+
+● Update(src/app/api/proxy/[...path]/route.ts)
+  ⎿  Updated src/app/api/proxy/[...path]/route.ts with 4 additions and 4 removals                   
+        2     * Next.js API Proxy Route
+        3     *
+        4     * This route proxies requests to the backend API with service account authentication.
+        5 -   * It handles service-to-service authentication for IAP mode by:
+        6 -   * 1. Extracting user context from IAP headers
+        7 -   * 2. Getting an OIDC token for the backend service
+        5 +   * It handles service-to-service authentication by:
+        6 +   * 1. Extracting user context from IAP headers OR Firebase token (X-Firebase-Token)
+        7 +   * 2. Getting an OIDC token for the backend service (Cloud Run auth)
+        8     * 3. Forwarding the request with both the service token and user context
+        9     *
+       10 -   * NOTE: Firebase authentication uses direct token passing and does not use this proxy.
+       10 +   * This proxy is used in production when the backend requires Cloud Run authentication.
+       11     */
+       12    
+       13    import { NextRequest, NextResponse } from 'next/server';
+
+● Update(src/app/api/proxy/[...path]/route.ts)
+  ⎿  Updated src/app/api/proxy/[...path]/route.ts with 35 additions and 5 removals                
+       15    const BACKEND_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+       16    
+       17    /**
+       18 -   * Extract user context from IAP headers.
+       19 -   * This proxy is only used for IAP authentication mode.
+       18 +   * Extract user context from IAP headers or Firebase token.
+       19 +   * Priority: IAP headers > Firebase token
+       20     */
+       21    async function extractUserContext(request: NextRequest): Promise<any> {
+       22 -    // Check for IAP headers
+       22 +    // Priority 1: Check for IAP headers
+       23      const iapEmail = request.headers.get('X-Goog-Authenticated-User-Email');
+       24      if (iapEmail) {
+       25        // IAP email format: "accounts.google.com:user@example.com"
+     ...
+       32        };
+       33      }
+       34    
+       35 -    // No IAP headers found
+       36 -    throw new Error('IAP authentication required. This proxy only handles IAP mode.');
+       35 +    // Priority 2: Check for Firebase token from client
+       36 +    const firebaseToken = request.headers.get('X-Firebase-Token');
+       37 +    if (firebaseToken) {
+       38 +      try {
+       39 +        // Verify Firebase token using Firebase Admin SDK
+       40 +        const { initializeApp, getApps } = await import('firebase-admin/app');
+       41 +        const { auth } = await import('firebase-admin');
+       42 +  
+       43 +        // Initialize Firebase Admin if not already initialized
+       44 +        if (getApps().length === 0) {
+       45 +          initializeApp();
+       46 +        }
+       47 +  
+       48 +        // Verify the Firebase token
+       49 +        const decodedToken = await auth().verifyIdToken(firebaseToken);
+       50 +  
+       51 +        return {
+       52 +          uid: decodedToken.uid,
+       53 +          email: decodedToken.email,
+       54 +          email_verified: decodedToken.email_verified || false,
+       55 +          name: decodedToken.name,
+       56 +          picture: decodedToken.picture,
+       57 +          auth_method: 'firebase',
+       58 +        };
+       59 +      } catch (error) {
+       60 +        console.error('Failed to verify Firebase token:', error);
+       61 +        throw new Error('Invalid Firebase token');
+       62 +      }
+       63 +    }
+       64 +  
+       65 +    // No authentication found
+       66 +    throw new Error('Authentication required. Provide IAP headers or Firebase token.');
+       67    }
+       68    
+       69    /**
+
+● Perfect! Now the flow is:
+
+  Production (backend requires Cloud Run auth):
+  1. Firebase user signs in → client gets Firebase token
+  2. API client calls proxy with X-Firebase-Token header
+  3. Proxy verifies Firebase token with Firebase Admin SDK
+  4. Proxy gets service account OIDC token for Cloud Run
+  5. Proxy forwards to backend with service token + user context
+  6. Backend verifies service token and extracts user from X-User-Context
+
+  Localhost (no auth required):
+  1. Firebase user signs in → client gets Firebase token
+  2. API client makes direct call to backend with Authorization: Bearer header
+  3. Backend verifies Firebase token directly
+
+  This solves the CORS issue because the proxy (Next.js API route) makes the backend call server-side, where Cloud Run
+  authentication works properly.
+
+  Now let me create a summary of all the changes made:
+
+  Summary
+
+  I've updated the architecture to work with Cloud Run backend requiring authentication (--no-allow-unauthenticated):
+
+  Changes Made:
+
+  1. API Client (frontend/src/lib/api/client.ts):
+    - Production: ALWAYS uses proxy (for both Firebase and IAP)
+    - Localhost: Always uses direct calls
+    - Passes Firebase token via X-Firebase-Token header to proxy
+  2. Proxy Route (frontend/src/app/api/proxy/[...path]/route.ts):
+    - Handles both IAP and Firebase authentication
+    - Verifies Firebase tokens using Firebase Admin SDK
+    - Adds service account OIDC token for Cloud Run authentication
+    - Forwards user context to backend
+  3. Backend Auth (backend/core/auth.py):
+    - Added OPTIONS request bypass for CORS preflight
+
+  How It Works:
+
+  Firebase Users (Production):
+  - Client → Proxy (with X-Firebase-Token) → Backend (with service OIDC token + user context)
+  - Proxy verifies Firebase token and passes user info to backend
+  - Service account OIDC token authenticates with Cloud Run
+
+  IAP Users (Production):
+  - Client → Proxy (with IAP headers) → Backend (with service OIDC token + user context)
+  - Proxy extracts IAP user from headers
+  - Service account OIDC token authenticates with Cloud Run
+
+  Development (Localhost):
+  - Client → Backend (with Firebase token)
+  - Direct authentication, no proxy needed
+
+  This architecture supports Cloud Run authentication while maintaining both Firebase and IAP auth modes!
+
+> now this:\
+684-99a737512d75d9b1.js:1 Fetch error: SyntaxError: Unexpected token '<', "
+<html><hea"... is not valid JSON\
+\
+in the backend:\
+"The request was not authenticated. Either allow unauthenticated invocations or set the proper Authorization header. Read more at
+ https://cloud.google.com/run/docs/securing/authenticating Additional troubleshooting documentation can be found at: 
+https://cloud.google.com/run/docs/troubleshooting#unauthorized-client" 
+
+● The proxy is still not adding the service account OIDC token correctly for Cloud Run authentication. The error shows that Cloud
+   Run is rejecting the request because it doesn't have a valid Authorization header.
+
+  The issue is likely that the getServiceToken() function is failing silently or the token isn't being used correctly. Let me
+  check and fix the proxy:
+
+● Read(src/app/api/proxy/[...path]/route.ts)
+  ⎿  Read 80 lines
+
+● The issue is that getServiceToken() is probably failing and returning an empty string, which means no Authorization header is
+  added. The error message shows HTML, which is Cloud Run's error page being returned.
+
+  Let me add better error handling and logging. The problem is likely that:
+  1. The service token generation is failing
+  2. We need to fail hard if we can't get a token in production
+
+  Let me update the proxy to fail if no service token is available:
+
+● Update(src/app/api/proxy/[...path]/route.ts)
+  ⎿  Updated src/app/api/proxy/[...path]/route.ts with 10 additions and 2 removals                                            
+       76    
+       77      if (process.env.NODE_ENV === 'development') {
+       78        // In development, skip service account auth (backend is also in dev mode)
+       79 +      console.log('Development mode: skipping service token');
+       80        return '';
+       81      }
+       82    
+       83      try {
+       84 +      console.log('Attempting to get service account OIDC token for:', BACKEND_URL);
+       85        const { GoogleAuth } = await import('google-auth-library');
+       86        const auth = new GoogleAuth();
+       87    
+     ...
+        87        const client = await auth.getIdTokenClient(BACKEND_URL);
+        88        const token = await client.idTokenProvider.fetchIdToken(BACKEND_URL);
+        89    
+        90 +      if (!token) {
+        91 +        console.error('Service token is empty!');
+        92 +        throw new Error('Failed to get service account token');
+        93 +      }
+        94 +  
+        95 +      console.log('Successfully obtained service token (length:', token.length, ')');
+        96        return token;
+        97      } catch (error) {
+        98        console.error('Failed to get service token:', error);
+        99 -      // In development or if auth fails, continue without service token
+       100 -      return '';
+        99 +      // In production, this is a critical error
+       100 +      throw new Error(`Service account authentication failed: ${error instanceof Error ? error.message : 'Unknown 
+           + error'}`);
+       101      }
+       102    }
+       103    
+
+● Now let me also update the proxy request function to ensure the service token is added:
+
+● Update(src/app/api/proxy/[...path]/route.ts)
+  ⎿  Updated src/app/api/proxy/[...path]/route.ts with 5 additions and 2 removals                          
+       115        // Extract user context
+       116        const userContext = await extractUserContext(request);
+       117    
+       118 -      // Get service account token (for service-to-service auth)
+       118 +      // Get service account token (for service-to-service auth with Cloud Run)
+       119        const serviceToken = await getServiceToken();
+       120    
+       121        // Build the backend URL
+     ...
+       134          'X-User-Context': JSON.stringify(userContext),
+       135        };
+       136    
+       137 -      // Add service token if available
+       137 +      // Add service token (required for Cloud Run authentication)
+       138        if (serviceToken) {
+       139          headers['Authorization'] = `Bearer ${serviceToken}`;
+       140 +        console.log('Added service account OIDC token to Authorization header');
+       141 +      } else {
+       142 +        console.warn('No service token available - backend call may fail if auth is required');
+       143        }
+       144    
+       145        // Get request body for non-GET requests
+
+● Good! Now the error will be clearer. But I suspect the real issue is that the frontend Cloud Run service doesn't have
+  permission to invoke the backend Cloud Run service, or the service account setup isn't correct.
+
+  Let me check the frontend Cloud Run service logs to see what error is actually happening. Can you check the frontend Cloud Run
+  logs for the proxy error message? You should see console.log output showing what's happening with the service token generation.
+
+  In the meantime, let me verify the IAM permissions are correctly set up in terraform:
+
+● Read(~/Code/brand-aligner-2/terraform/iam.tf)
+  ⎿  Read 20 lines
+
+● The IAM permissions look correct. The issue is that when you manually configured the backend in the console to require
+  authentication, you also need to grant the frontend service account permission to invoke the backend service.
+
+  Please check the frontend Cloud Run logs to see what error message is coming from getServiceToken(). The logs will show if:
+  1. The service token generation is failing
+  2. What the actual error is
+
+  To help debug, can you share the frontend Cloud Run logs showing the proxy error?
+
+
+

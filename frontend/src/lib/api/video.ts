@@ -15,7 +15,6 @@ export interface VideoGenerationRequest {
   startFrame?: string; // Base64 encoded image or data URL
   endFrame?: string; // Base64 encoded image or data URL
   guidelineIds?: string[]; // Brand guideline IDs
-  authToken?: string
 }
 
 export interface VideoGenerationResponse {
@@ -28,46 +27,14 @@ export interface VideoGenerationResponse {
 }
 
 export class VideoAPIClient extends AuthenticatedAPIClient {
-  private authToken?: string;
-  
   constructor(baseUrl?: string) {
     super(baseUrl);
-  }
-  
-  /**
-   * Set an explicit auth token to use instead of getting it from Firebase
-   */
-  setAuthToken(token: string) {
-    this.authToken = token;
-  }
-  
-  /**
-   * Override getAuthHeaders to use explicit token if set
-   */
-  protected async getAuthHeaders(): Promise<HeadersInit> {
-    const headers: HeadersInit = {
-      'Content-Type': 'application/json',
-    };
-
-    // Use explicit token if set (for server actions)
-    if (this.authToken) {
-      headers['Authorization'] = `Bearer ${this.authToken}`;
-      return headers;
-    }
-
-    // Otherwise fall back to parent implementation (Firebase auth)
-    return super.getAuthHeaders();
   }
 
   /**
    * Generate a new video from text prompt and optional images
    */
   async generateVideo(request: VideoGenerationRequest): Promise<VideoGenerationResponse> {
-    // Set auth token if provided
-    if (request.authToken) {
-      this.setAuthToken(request.authToken);
-    }
-
     const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/videos`, {
       method: 'POST',
       body: JSON.stringify({

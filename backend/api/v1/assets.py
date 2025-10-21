@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, s
 from pydantic import BaseModel, Field
 
 from backend.core import storage
-from backend.core.auth import get_current_user
+from backend.core.auth import get_current_user_multi
 from backend.core.config import settings
 from backend.core.models import AssetEvaluation, AssetGroup, Guideline
 from backend.eval.service import EvalService
@@ -33,7 +33,7 @@ async def upload_asset(
   name: str = Form(...),
   category: str = Form(...),
   tags: str = Form(""),  # Comma-separated tags
-  current_user: dict = Depends(get_current_user),
+  current_user: dict = Depends(get_current_user_multi),
 ):
   """
   Uploads a new asset and creates its corresponding AssetGroup.
@@ -78,7 +78,9 @@ class CreateAssetFromGCSRequest(BaseModel):
 
 
 @router.post("/from-gcs", response_model=AssetGroup, status_code=status.HTTP_201_CREATED)
-async def create_asset_from_gcs(request: CreateAssetFromGCSRequest, current_user: dict = Depends(get_current_user)):
+async def create_asset_from_gcs(
+  request: CreateAssetFromGCSRequest, current_user: dict = Depends(get_current_user_multi)
+):
   """
   Creates a new AssetGroup from a file already in Google Cloud Storage.
   """
@@ -108,8 +110,8 @@ async def create_asset_from_gcs(request: CreateAssetFromGCSRequest, current_user
   return new_group
 
 
-@router.get("/", response_model=list[AssetGroup])
-async def list_asset_groups(current_user: dict = Depends(get_current_user)):
+@router.get("", response_model=list[AssetGroup])
+async def list_asset_groups(current_user: dict = Depends(get_current_user_multi)):
   """
   Lists all AssetGroups with their active versions from Firestore.
   """
@@ -120,7 +122,7 @@ async def list_asset_groups(current_user: dict = Depends(get_current_user)):
 async def update_asset_group(
   asset_group_id: str,
   request: UpdateAssetGroupRequest,
-  current_user: dict = Depends(get_current_user),
+  current_user: dict = Depends(get_current_user_multi),
 ):
   """
   Updates an existing AssetGroup's metadata (name, category, tags).
@@ -143,7 +145,7 @@ async def update_asset_group(
 
 
 @router.delete("/{asset_group_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_asset_group(asset_group_id: str, current_user: dict = Depends(get_current_user)):
+async def delete_asset_group(asset_group_id: str, current_user: dict = Depends(get_current_user_multi)):
   """
   Deletes an AssetGroup from both Storage and Firestore.
   """
@@ -165,7 +167,7 @@ class EvaluateAssetRequest(BaseModel):
 async def evaluate_asset(
   asset_group_id: str,
   request: EvaluateAssetRequest,
-  current_user: dict = Depends(get_current_user),
+  current_user: dict = Depends(get_current_user_multi),
 ):
   """
   Evaluates an asset against guidelines.
@@ -206,7 +208,7 @@ class BulkEvaluationUpdate(BaseModel):
 @router.patch("/evaluations", response_model=dict[str, str])
 async def update_asset_evaluations_bulk(
   request: BulkEvaluationUpdate,
-  current_user: dict = Depends(get_current_user),
+  current_user: dict = Depends(get_current_user_multi),
 ):
   """
   Bulk update evaluation scores for multiple asset groups.

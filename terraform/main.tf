@@ -66,6 +66,7 @@ locals {
 resource "google_project_service" "required_apis" {
   for_each = var.enable_apis ? toset([
     "cloudbuild.googleapis.com",
+    "compute.googleapis.com",
     "run.googleapis.com",
     "firestore.googleapis.com",
     "storage.googleapis.com",
@@ -135,7 +136,7 @@ resource "google_storage_bucket" "assets_bucket" {
 resource "google_firestore_database" "database" {
   project     = var.project_id
   name        = "brandcanvas-db"
-  location_id = var.firebase_location
+  location_id = var.firestore_location
   type        = "FIRESTORE_NATIVE"
 
   depends_on = [time_sleep.wait_for_apis]

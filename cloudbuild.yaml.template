@@ -45,7 +45,7 @@ steps:
       - '{{MIN_INSTANCES}}'
       - '--port'
       - '8080'
-      - '--allow-unauthenticated'
+      - '--no-allow-unauthenticated'  # Require authentication - IAP or service-to-service
       - '--set-env-vars'
       - 'PROJECT_ID={{PROJECT_ID}}'
       - '--set-env-vars'
@@ -54,6 +54,14 @@ steps:
       - 'ENVIRONMENT={{ENVIRONMENT}}'
       - '--set-env-vars'
       - '^@@@^ALLOWED_ORIGINS={{ALLOWED_ORIGINS}}'
+      - '--set-env-vars'
+      - 'BACKEND_SERVICE_URL=https://{{SERVICE_NAME}}-{{PROJECT_NUMBER}}.{{REGION}}.run.app'
+      - '--set-env-vars'
+      - 'FRONTEND_SERVICE_ACCOUNT={{SERVICE_ACCOUNT}}'
+      - '--set-env-vars'
+      - 'GCS_BUCKET_NAME={{GCS_BUCKET_NAME}}'
+      - '--set-env-vars'
+      - 'GCS_SIGNER_SERVICE_ACCOUNT_EMAIL={{GCS_SIGNER_SERVICE_ACCOUNT_EMAIL}}'
       - '--service-account'
       - '{{SERVICE_ACCOUNT}}'
     id: 'deploy-backend'
@@ -69,20 +77,6 @@ steps:
       - 'frontend/Dockerfile'
       - '--build-arg'
       - 'NEXT_PUBLIC_API_URL=https://{{SERVICE_NAME}}-{{PROJECT_NUMBER}}.{{REGION}}.run.app'
-      - '--build-arg'
-      - 'NEXT_PUBLIC_FIREBASE_API_KEY={{FIREBASE_API_KEY}}'
-      - '--build-arg'
-      - 'NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN={{FIREBASE_AUTH_DOMAIN}}'
-      - '--build-arg'
-      - 'NEXT_PUBLIC_FIREBASE_PROJECT_ID={{FIREBASE_PROJECT_ID}}'
-      - '--build-arg'
-      - 'NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET={{FIREBASE_STORAGE_BUCKET}}'
-      - '--build-arg'
-      - 'NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID={{FIREBASE_MESSAGING_SENDER_ID}}'
-      - '--build-arg'
-      - 'NEXT_PUBLIC_FIREBASE_APP_ID={{FIREBASE_APP_ID}}'
-      - '--build-arg'
-      - 'NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID={{FIREBASE_MEASUREMENT_ID}}'
       - 'frontend'
     id: 'build-frontend-image'
 
@@ -94,10 +88,11 @@ steps:
     id: 'push-frontend-image'
     waitFor: ['build-frontend-image']
 
-  # Deploy frontend Cloud Run service
+  # Deploy frontend Cloud Run service with IAP enabled
   - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
     entrypoint: 'gcloud'
     args:
+      - 'beta'
       - 'run'
       - 'deploy'
       - '{{APP_NAME}}-frontend'
@@ -121,13 +116,13 @@ steps:
       - '0'
       - '--port'
       - '8080'
-      - '--allow-unauthenticated'
+      - '--iap'  # Enable Identity-Aware Proxy on Cloud Run
       - '--set-env-vars'
       - 'NEXT_PUBLIC_API_URL=https://{{SERVICE_NAME}}-{{PROJECT_NUMBER}}.{{REGION}}.run.app'
       - '--service-account'
       - '{{SERVICE_ACCOUNT}}'
     id: 'deploy-frontend'
-    waitFor: ['push-frontend-image']
+    waitFor: ['push-frontend-image', 'deploy-backend']
 
 # Build configuration
 options:

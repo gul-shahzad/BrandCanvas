@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -42,14 +42,43 @@ class Settings(BaseSettings):
   PORT: int = Field(default=8000, validation_alias="PORT")
 
   GCS_BUCKET_NAME: str = Field(
-    default=f"{PROJECT_ID}-assets",
+    default="",  # Will be set by validator if not provided
     validation_alias="GCS_BUCKET_NAME",
   )
 
   GCS_SIGNER_SERVICE_ACCOUNT_EMAIL: str = Field(
-    default=f"brand-canvas-sa@{PROJECT_ID}.iam.gserviceaccount.com",
+    default="",  # Will be set by validator if not provided
     validation_alias="GCS_SIGNER_SERVICE_ACCOUNT_EMAIL",
   )
+
+  @model_validator(mode="after")
+  def set_defaults_from_project_id(self):
+    """Set GCS bucket and service account defaults based on PROJECT_ID if not provided."""
+    if not self.GCS_BUCKET_NAME:
+      self.GCS_BUCKET_NAME = f"{self.PROJECT_ID}-brand-canvas-assets"
+    if not self.GCS_SIGNER_SERVICE_ACCOUNT_EMAIL:
+      self.GCS_SIGNER_SERVICE_ACCOUNT_EMAIL = f"brand-canvas-sa@{self.PROJECT_ID}.iam.gserviceaccount.com"
+    return self
+
+  # Service-to-service authentication configuration
+  # Backend service URL for OIDC token audience verification
+  BACKEND_SERVICE_URL: str | None = Field(
+    default=None,
+    validation_alias="BACKEND_SERVICE_URL",
+    description="Backend Cloud Run service URL (e.g., https://backend-service-xxx.region.run.app)",
+  )
+
+  # Frontend service account email for service-to-service auth
+  FRONTEND_SERVICE_ACCOUNT: str | None = Field(
+    default=None,
+    validation_alias="FRONTEND_SERVICE_ACCOUNT",
+    description="Frontend service account email allowed to call backend",
+  )
+
+  @property
+  def MODEL(self) -> str:
+    """Alias for EVALUATION_MODEL for backward compatibility."""
+    return self.EVALUATION_MODEL
 
 
 settings = Settings()

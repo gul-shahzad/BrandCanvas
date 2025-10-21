@@ -7,7 +7,7 @@ from google import genai
 from google.cloud import storage
 from google.genai import types
 
-from backend.core.auth import get_current_user
+from backend.core.auth import get_current_user_multi
 from backend.core.config import settings
 from backend.core.models import (
   Category,
@@ -139,7 +139,7 @@ async def _extract_guideline_from_doc(file_uri: str, mime_type: str) -> Guidelin
   response_model=list[Guideline],
 )
 async def list_guidelines(
-  current_user: dict = Depends(get_current_user),
+  current_user: dict = Depends(get_current_user_multi),
 ) -> list[Guideline]:
   """
   Retrieves all guideline documents from the Firestore database, sorted by newest first.
@@ -171,7 +171,7 @@ async def list_guidelines(
 )
 async def create_guideline(
   request: GuidelineCreatePayload,
-  current_user: dict = Depends(get_current_user),
+  current_user: dict = Depends(get_current_user_multi),
 ) -> Guideline:
   """
   Uploads a guideline document, parses it using AI, creates a Guideline object,
@@ -207,7 +207,7 @@ async def create_guideline(
 async def update_guideline(
   guideline_id: str,
   update_request: GuidelineUpdatePayload,
-  current_user: dict = Depends(get_current_user),
+  current_user: dict = Depends(get_current_user_multi),
 ) -> Guideline:
   logger.debug(f"Updating guideline with id: {guideline_id}")
 
@@ -254,7 +254,9 @@ async def update_guideline(
   status_code=status.HTTP_200_OK,
   response_model=list[Criterion],
 )
-async def get_guideline_criteria(guideline_id: str, current_user: dict = Depends(get_current_user)) -> list[Criterion]:
+async def get_guideline_criteria(
+  guideline_id: str, current_user: dict = Depends(get_current_user_multi)
+) -> list[Criterion]:
   """
   Retrieves all criteria for a specific guideline.
 
@@ -292,7 +294,7 @@ async def get_guideline_criteria(guideline_id: str, current_user: dict = Depends
   "/{guideline_id}",
   status_code=status.HTTP_200_OK,
 )
-async def delete_guideline(guideline_id: str, current_user: dict = Depends(get_current_user)):
+async def delete_guideline(guideline_id: str, current_user: dict = Depends(get_current_user_multi)):
   """
   Deletes a guideline document from the Firestore database.
 

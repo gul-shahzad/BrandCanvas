@@ -152,3 +152,23 @@ resource "google_storage_bucket_iam_member" "bucket_admin" {
 #
 #   depends_on = [google_storage_bucket.assets_bucket]
 # }
+
+# Service-to-Service Authentication
+# Allow frontend service account to invoke backend Cloud Run service
+# This enables the frontend to call the backend with service account OIDC tokens
+resource "google_project_iam_member" "frontend_run_invoker" {
+  project = var.project_id
+  role    = "roles/run.invoker"
+  member  = "serviceAccount:${google_service_account.runtime_sa.email}"
+
+  depends_on = [google_service_account.runtime_sa]
+}
+
+# Allow runtime SA to generate OIDC tokens (for frontend calling backend)
+resource "google_service_account_iam_member" "runtime_token_creator_self" {
+  service_account_id = google_service_account.runtime_sa.name
+  role               = "roles/iam.serviceAccountTokenCreator"
+  member             = "serviceAccount:${google_service_account.runtime_sa.email}"
+
+  depends_on = [google_service_account.runtime_sa]
+}
