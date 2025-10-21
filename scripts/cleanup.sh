@@ -40,6 +40,12 @@ GENERATED_FILES=(
   ".env"
 )
 
+# Directories created by bootstrap.sh or Terraform
+GENERATED_DIRS=(
+  "terraform/.terraform"
+  "terraform/.terraform.lock.hcl"
+)
+
 # Backup file patterns (created when bootstrap.sh runs multiple times)
 BACKUP_PATTERNS=(
   "terraform/terraform.tfvars.backup.*"
@@ -56,6 +62,15 @@ echo "Files to be removed:"
 for file in "${GENERATED_FILES[@]}"; do
   if [ -f "$file" ]; then
     echo "  - $file"
+  fi
+done
+
+# Check for directories
+echo
+echo "Directories to be removed:"
+for dir in "${GENERATED_DIRS[@]}"; do
+  if [ -e "$dir" ]; then
+    echo "  - $dir"
   fi
 done
 
@@ -96,6 +111,15 @@ for file in "${GENERATED_FILES[@]}"; do
   if [ -f "$file" ]; then
     rm "$file"
     print_info "Removed: $file"
+    ((removed_count++))
+  fi
+done
+
+# Remove generated directories
+for dir in "${GENERATED_DIRS[@]}"; do
+  if [ -e "$dir" ]; then
+    rm -rf "$dir"
+    print_info "Removed: $dir"
     ((removed_count++))
   fi
 done

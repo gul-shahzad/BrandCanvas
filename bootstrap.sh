@@ -152,7 +152,7 @@ read_config() {
 
   # Prompt for environment
   echo
-  echo "Select environment:"
+  echo "Select environment label:"
   echo "  1) development"
   echo "  2) staging"
   echo "  3) production"
@@ -216,7 +216,7 @@ read_config() {
   echo "  Build SA:            $BUILD_SA_EMAIL"
   echo
 
-  read -p "Is this configuration correct? (y/n) " -r
+  read -p "Approve configuration? (y/n) " -r
   if [[ ! $REPLY =~ ^[Yy]$ ]]; then
     print_warning "Configuration cancelled. Please run the script again."
     exit 0
