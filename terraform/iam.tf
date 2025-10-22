@@ -113,6 +113,15 @@ resource "google_project_iam_member" "build_storage_admin" {
   depends_on = [data.google_service_account.build_sa]
 }
 
+# Artifact Registry Writer for pushing container images
+resource "google_project_iam_member" "build_artifact_registry_writer" {
+  project = var.project_id
+  role    = "roles/artifactregistry.createOnPushWriter"
+  member  = "serviceAccount:${data.google_service_account.build_sa.email}"
+
+  depends_on = [data.google_service_account.build_sa]
+}
+
 # Allow setting IAM policies
 resource "google_project_iam_member" "build_project_iam_admin" {
   project = var.project_id

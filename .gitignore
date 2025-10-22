@@ -185,7 +185,6 @@ config.local.*
 .secrets
 
 # Google Cloud
-.gcloudignore
 service-account-key.json
 *.json.bak
 

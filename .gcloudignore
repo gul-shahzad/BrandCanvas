@@ -1,0 +1,152 @@
+
+# .gcloudignore - Files to exclude from Cloud Build uploads
+# This file follows the same syntax as .gitignore
+
+# Git directory and files
+.git/
+.gitignore
+.gitattributes
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*.sublime-*
+.editorconfig
+
+# Python virtual environments
+.venv/
+venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# Python cache and compiled files
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# Testing and coverage
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+.hypothesis/
+cover/
+nosetests.xml
+coverage.xml
+*.cover
+
+# Build artifacts and distribution
+build/
+dist/
+*.egg-info/
+.eggs/
+*.egg
+wheels/
+*.whl
+
+# Linting and formatting caches
+.ruff_cache/
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.pytype/
+
+# Jupyter Notebook
+.ipynb_checkpoints/
+notebooks/
+*.ipynb
+
+# Documentation
+docs/
+*.md
+!README.md
+
+# Logs
+logs/
+*.log
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+*.backup
+*.backup.*
+*~
+
+# Service account keys (security)
+service-account-key.json
+*.json.bak
+.secrets
+
+# Local configuration files
+.env.local
+.env.*.local
+config.local.*
+
+# Terraform state and backend files
+terraform/.terraform/
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/.terraform.lock.hcl
+terraform/backend.tf
+
+# AI/ML outputs (if any)
+models/
+checkpoints/
+wandb/
+mlruns/
+.tensorboard/
+
+# Project-specific outputs
+examples/output/
+generated-images/
+uploads/
+temp/
+
+# Test files (optional - uncomment if you don't need tests in Cloud Build)
+# tests/
+
+# Scripts (optional - uncomment if not needed for deployment)
+# scripts/
+
+# Claude Code files
+.claude/
+
+# Frontend node_modules (will be installed during build)
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/.cache/
+
+# Backup files created by bootstrap.sh
+*.backup.*
+
+# Lock files (will be regenerated)
+*.lock
+!package-lock.json
+!uv.lock
+
+# Sample and example files
+examples/
+samples/

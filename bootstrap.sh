@@ -75,13 +75,13 @@ read_config() {
   # Try to read from terraform/terraform.tfvars if it exists
   if [ -f "terraform/terraform.tfvars" ]; then
     print_info "Reading existing configuration from terraform/terraform.tfvars..."
-    PROJECT_ID=$(grep "^project_id" terraform/terraform.tfvars 2>/dev/null | sed 's/.*=\s*"\(.*\)".*/\1/' || true)
-    STATE_BUCKET=$(grep "^terraform_state_bucket" terraform/terraform.tfvars 2>/dev/null | sed 's/.*=\s*"\(.*\)".*/\1/' || true)
-    REGION=$(grep "^region" terraform/terraform.tfvars 2>/dev/null | sed 's/.*=\s*"\(.*\)".*/\1/' || true)
-    ENVIRONMENT=$(grep "^environment" terraform/terraform.tfvars 2>/dev/null | sed 's/.*=\s*"\(.*\)".*/\1/' || true)
-    APP_NAME=$(grep "^app_name" terraform/terraform.tfvars 2>/dev/null | sed 's/.*=\s*"\(.*\)".*/\1/' || true)
-    STORAGE_BUCKET=$(grep "^storage_bucket_name" terraform/terraform.tfvars 2>/dev/null | sed 's/.*=\s*"\(.*\)".*/\1/' || true)
-    BACKEND_SERVICE_NAME=$(grep "^backend_service_name" terraform/terraform.tfvars 2>/dev/null | sed 's/.*=\s*"\(.*\)".*/\1/' || true)
+    PROJECT_ID=$(sed -n 's/^[[:space:]]*project_id[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' terraform/terraform.tfvars 2>/dev/null || true)
+    STATE_BUCKET=$(sed -n 's/^[[:space:]]*terraform_state_bucket[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' terraform/terraform.tfvars 2>/dev/null || true)
+    REGION=$(sed -n 's/^[[:space:]]*region[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' terraform/terraform.tfvars 2>/dev/null || true)
+    ENVIRONMENT=$(sed -n 's/^[[:space:]]*environment[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' terraform/terraform.tfvars 2>/dev/null || true)
+    APP_NAME=$(sed -n 's/^[[:space:]]*app_name[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' terraform/terraform.tfvars 2>/dev/null || true)
+    STORAGE_BUCKET=$(sed -n 's/^[[:space:]]*storage_bucket_name[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' terraform/terraform.tfvars 2>/dev/null || true)
+    BACKEND_SERVICE_NAME=$(sed -n 's/^[[:space:]]*backend_service_name[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' terraform/terraform.tfvars 2>/dev/null || true)
   fi
 
   # Use environment variables if set
@@ -305,6 +305,7 @@ grant_iam_permissions() {
     "roles/iam.serviceAccountUser"
     "roles/iam.serviceAccountAdmin"
     "roles/storage.admin"
+    "roles/artifactregistry.createOnPushWriter"
   )
 
   for role in "${build_roles[@]}"; do
