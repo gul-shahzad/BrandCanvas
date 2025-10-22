@@ -5,7 +5,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, status
 from google.cloud import storage
 
-from backend.core.auth import get_current_user
+from backend.core.auth import get_current_user_multi
 from backend.core.config import settings
 from backend.core.models import (
   ImageGenerationRequest,
@@ -40,7 +40,7 @@ image_service = ImageService(config, guideline_service)
   response_model=ImageGenerationResponse,
   status_code=status.HTTP_201_CREATED,
 )
-async def create_image(request: ImageGenerationRequest, current_user: dict = Depends(get_current_user)):
+async def create_image(request: ImageGenerationRequest, current_user: dict = Depends(get_current_user_multi)):
   """
   Generate a new image based on text prompt and optional images.
 
@@ -154,7 +154,7 @@ async def save_image_batch(
   folder_path: str = "generated-images",
   make_public: bool = False,
   filename_prefix: str | None = None,
-  current_user: dict = Depends(get_current_user),
+  current_user: dict = Depends(get_current_user_multi),
 ):
   """
   Save multiple images from a generation response to Cloud Storage.
@@ -188,7 +188,7 @@ async def save_image_batch(
 
 
 @router.get("/{image_path:path}")
-async def get_image(image_path: str, current_user: dict = Depends(get_current_user)):
+async def get_image(image_path: str, current_user: dict = Depends(get_current_user_multi)):
   """
   Stream an image from GCS.
 

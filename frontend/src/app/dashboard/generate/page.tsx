@@ -1,6 +1,5 @@
 'use client';
 
-import {auth} from '@/lib/firebase';
 import {useState, useEffect} from 'react';
 import {Button} from '@/components/ui/button';
 import {Card, CardContent, CardHeader} from '@/components/ui/card';
@@ -433,13 +432,6 @@ export default function GeneratePage() {
         }
         if (endFrameFile) {
           generateParams.endFrame = await convertImageToBase64(endFrameFile);
-        }
-
-        // Get auth token for server action
-        const user = auth.currentUser;
-        if (user) {
-          const token = await user.getIdToken();
-          generateParams.authToken = token;
         }
 
         const result = await videoAPI.generateVideo(generateParams);

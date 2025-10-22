@@ -2,7 +2,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from backend.core.auth import get_current_user
+from backend.core.auth import get_current_user_multi
 from backend.core.models import Feedback
 from backend.feedback.service import FeedbackService
 
@@ -21,7 +21,7 @@ feedback_service = FeedbackService()
   status_code=status.HTTP_201_CREATED,
   response_model=dict[str, str],
 )
-async def submit_feedback(feedback: Feedback, current_user: dict = Depends(get_current_user)) -> dict[str, str]:
+async def submit_feedback(feedback: Feedback, current_user: dict = Depends(get_current_user_multi)) -> dict[str, str]:
   """
   Submits user feedback.
   """

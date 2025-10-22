@@ -1,19 +1,16 @@
 'use client';
 
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { 
-  User,
-  signInWithPopup,
-  signOut,
-  onAuthStateChanged
-} from 'firebase/auth';
-import { auth, googleProvider } from '@/lib/firebase';
+
+interface IAPUser {
+  email: string;
+  uid: string;
+  email_verified: boolean;
+}
 
 interface AuthContextType {
-  user: User | null;
+  user: IAPUser | null;
   loading: boolean;
-  signInWithGoogle: () => Promise<void>;
-  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -27,41 +24,32 @@ export const useAuth = () => {
 };
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<IAPUser | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      setUser(user);
-      setLoading(false);
-    });
+    // Check for IAP authentication
+    const checkIAPAuth = async () => {
+      try {
+        const response = await fetch('/api/auth/whoami');
+        const data = await response.json();
 
-    return unsubscribe;
+        if (data.authenticated && data.iap_authenticated) {
+          setUser(data.user);
+        }
+      } catch (error) {
+        console.error('Error checking IAP auth:', error);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    checkIAPAuth();
   }, []);
-
-  const signInWithGoogle = async () => {
-    try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (error) {
-      console.error('Error signing in with Google:', error);
-      throw error;
-    }
-  };
-
-  const logout = async () => {
-    try {
-      await signOut(auth);
-    } catch (error) {
-      console.error('Error signing out:', error);
-      throw error;
-    }
-  };
 
   const value = {
     user,
     loading,
-    signInWithGoogle,
-    logout
   };
 
   return (

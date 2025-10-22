@@ -6,8 +6,6 @@ import { ArrowRight } from 'lucide-react';
 import { Logo } from '@/components/brandforge/logo';
 import Image from 'next/image';
 import { useAuth } from '@/contexts/AuthContext';
-import { LoginButton } from '@/components/auth/LoginButton';
-import { UserMenu } from '@/components/auth/UserMenu';
 
 export default function Home() {
   const { user } = useAuth();
@@ -17,17 +15,15 @@ export default function Home() {
       <header className="p-4 flex justify-between items-center bg-card/80 backdrop-blur-sm sticky top-0 z-20">
         <Logo />
         <div className="flex items-center gap-4">
-          {user ? (
-            <>
-              <Button asChild variant="ghost">
-                <Link href="/dashboard">
-                  Go to App <ArrowRight className="ml-2 h-4 w-4" />
-                </Link>
-              </Button>
-              <UserMenu />
-            </>
-          ) : (
-            <LoginButton />
+          <Button asChild variant="ghost">
+            <Link href="/dashboard">
+              Go to App <ArrowRight className="ml-2 h-4 w-4" />
+            </Link>
+          </Button>
+          {user && (
+            <div className="text-sm text-muted-foreground">
+              {user.email}
+            </div>
           )}
         </div>
       </header>

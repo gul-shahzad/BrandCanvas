@@ -12,7 +12,7 @@ env:
   # Configure environment variables.
   # See https://firebase.google.com/docs/app-hosting/configure#user-defined-environment
   - variable: NEXT_PUBLIC_API_URL
-    value: https://brand-aligner-backend-313505496677.europe-west1.run.app
+    value: PLACEHOLDER_BACKEND_URL
     availability:
       - BUILD
       - RUNTIME

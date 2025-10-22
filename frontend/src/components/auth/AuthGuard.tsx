@@ -1,7 +1,6 @@
 'use client';
 
 import { useAuth } from '@/contexts/AuthContext';
-import { LoginButton } from './LoginButton';
 import { Loader2 } from 'lucide-react';
 
 interface AuthGuardProps {
@@ -24,9 +23,13 @@ export function AuthGuard({ children, fallback }: AuthGuardProps) {
     return (
       fallback || (
         <div className="flex flex-col items-center justify-center min-h-screen gap-4">
-          <h1 className="text-2xl font-semibold">Sign in to Brand Aligner</h1>
-          <p className="text-muted-foreground">Please sign in to access this application</p>
-          <LoginButton />
+          <h1 className="text-2xl font-semibold">Access Denied</h1>
+          <p className="text-muted-foreground">
+            You do not have permission to access this application.
+          </p>
+          <p className="text-sm text-muted-foreground">
+            Please contact your administrator to request access.
+          </p>
         </div>
       )
     );

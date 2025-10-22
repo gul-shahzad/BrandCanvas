@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from google.cloud import storage
 from pydantic import BaseModel
 
-from backend.core.auth import get_current_user
+from backend.core.auth import get_current_user_multi
 from backend.core.config import settings
 from backend.guideline.service import GuidelineService
 from backend.video.config import (
@@ -76,7 +76,7 @@ class GenerateVideoRequest(BaseModel):
   response_model=VideoGenerationResponse,
   status_code=status.HTTP_201_CREATED,
 )
-async def generate_video(request: GenerateVideoRequest, current_user: dict = Depends(get_current_user)):
+async def generate_video(request: GenerateVideoRequest, current_user: dict = Depends(get_current_user_multi)):
   """
   Create a new video based on text prompt and optional images.
 
@@ -168,7 +168,7 @@ async def generate_video(request: GenerateVideoRequest, current_user: dict = Dep
 
 
 @router.get("/status/{operation_id:path}", response_model=VideoOperationStatus)
-async def check_video_status(operation_id: str, current_user: dict = Depends(get_current_user)):
+async def check_video_status(operation_id: str, current_user: dict = Depends(get_current_user_multi)):
   """
   Get the status of a video generation operation.
 
@@ -186,7 +186,7 @@ async def check_video_status(operation_id: str, current_user: dict = Depends(get
 
 
 @router.get("/{video_path:path}/stream")
-async def get_video_stream(video_path: str, current_user: dict = Depends(get_current_user)):
+async def get_video_stream(video_path: str, current_user: dict = Depends(get_current_user_multi)):
   """
   Get a video stream from GCS.
 
@@ -234,7 +234,7 @@ async def get_video_stream(video_path: str, current_user: dict = Depends(get_cur
 
 
 @router.get("/health")
-async def video_health_check(current_user: dict = Depends(get_current_user)):
+async def video_health_check(current_user: dict = Depends(get_current_user_multi)):
   """Check if video service is operational."""
   return {
     "status": "healthy",

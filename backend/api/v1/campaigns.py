@@ -6,7 +6,7 @@ from functools import lru_cache
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from backend.core.auth import get_current_user
+from backend.core.auth import get_current_user_multi
 from backend.core.config import settings
 from backend.core.models import (
   Campaign,
@@ -53,7 +53,7 @@ async def _populate_campaign_assets(campaign: Campaign) -> None:
   response_model=list[Campaign],
 )
 async def list_campaigns(
-  current_user: dict = Depends(get_current_user),
+  current_user: dict = Depends(get_current_user_multi),
 ) -> list[Campaign]:
   """Lists all campaigns."""
   logger.info("Listing all campaigns")
@@ -77,7 +77,7 @@ async def list_campaigns(
   status_code=status.HTTP_200_OK,
   response_model=Campaign,
 )
-async def get_campaign(campaign_id: str, current_user: dict = Depends(get_current_user)) -> Campaign:
+async def get_campaign(campaign_id: str, current_user: dict = Depends(get_current_user_multi)) -> Campaign:
   """Retrieves a single campaign by ID."""
   logger.info(f"Retrieving campaign {campaign_id}")
   doc_ref = firestore_db.collection("campaigns").document(campaign_id)
@@ -103,7 +103,7 @@ async def get_campaign(campaign_id: str, current_user: dict = Depends(get_curren
   response_model=Campaign,
 )
 async def create_campaign(
-  campaign_create: CampaignCreateRequest, current_user: dict = Depends(get_current_user)
+  campaign_create: CampaignCreateRequest, current_user: dict = Depends(get_current_user_multi)
 ) -> Campaign:
   """Creates a new campaign in DRAFT status."""
   logger.info(f"Creating new campaign with name: {campaign_create.name}")
@@ -141,7 +141,7 @@ async def create_campaign(
 async def update_campaign(
   campaign_id: str,
   campaign_update: CampaignUpdateRequest,
-  current_user: dict = Depends(get_current_user),
+  current_user: dict = Depends(get_current_user_multi),
 ) -> Campaign:
   """Updates a campaign (e.g., add/remove assets)."""
   logger.info(f"Updating campaign {campaign_id}")
@@ -211,7 +211,7 @@ async def update_campaign(
   status_code=status.HTTP_202_ACCEPTED,
   response_model=Report,
 )
-async def evaluate_campaign(campaign_id: str, current_user: dict = Depends(get_current_user)) -> Report:
+async def evaluate_campaign(campaign_id: str, current_user: dict = Depends(get_current_user_multi)) -> Report:
   """Starts an asynchronous brand alignment evaluation on a set of assets against guidelines."""
   logger.info(f"Triggering evaluation for campaign {campaign_id}")
   doc_ref = firestore_db.collection("campaigns").document(campaign_id)
@@ -263,7 +263,7 @@ async def evaluate_campaign(campaign_id: str, current_user: dict = Depends(get_c
   status_code=status.HTTP_200_OK,
   response_model=Report,
 )
-async def get_report(report_id: str, current_user: dict = Depends(get_current_user)) -> Report:
+async def get_report(report_id: str, current_user: dict = Depends(get_current_user_multi)) -> Report:
   """Retrieves the evaluation report."""
   logger.info(f"Retrieving report {report_id}")
   doc_ref = firestore_db.collection("reports").document(report_id)
@@ -280,7 +280,7 @@ async def get_report(report_id: str, current_user: dict = Depends(get_current_us
   status_code=status.HTTP_200_OK,
   response_model=list[Report],
 )
-async def list_campaign_reports(campaign_id: str, current_user: dict = Depends(get_current_user)) -> list[Report]:
+async def list_campaign_reports(campaign_id: str, current_user: dict = Depends(get_current_user_multi)) -> list[Report]:
   """Lists all evaluation reports for a campaign."""
   logger.info(f"Listing reports for campaign {campaign_id}")
   reports = []
@@ -304,7 +304,7 @@ async def list_campaign_reports(campaign_id: str, current_user: dict = Depends(g
 async def update_campaign_status(
   campaign_id: str,
   status_update: CampaignStatusUpdateRequest,
-  current_user: dict = Depends(get_current_user),
+  current_user: dict = Depends(get_current_user_multi),
 ) -> Campaign:
   """Updates the status of a campaign."""
   logger.info(f"Updating campaign {campaign_id} status to {status_update.campaign_status}")
@@ -360,7 +360,7 @@ async def update_campaign_status(
   "/{campaign_id}",
   status_code=status.HTTP_204_NO_CONTENT,
 )
-async def delete_campaign(campaign_id: str, current_user: dict = Depends(get_current_user)) -> None:
+async def delete_campaign(campaign_id: str, current_user: dict = Depends(get_current_user_multi)) -> None:
   """Deletes a campaign and clears campaign_id from associated assets."""
   logger.info(f"Deleting campaign {campaign_id}")
   doc_ref = firestore_db.collection("campaigns").document(campaign_id)

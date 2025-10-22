@@ -28,7 +28,7 @@ storage_client = storage.Client(project=settings.PROJECT_ID, credentials=imperso
 bucket = storage_client.bucket(settings.GCS_BUCKET_NAME)
 
 # --- Firestore Client ---
-firestore_db = firestore.AsyncClient(project=settings.PROJECT_ID)
+firestore_db = firestore.AsyncClient(project=settings.PROJECT_ID, database="brandcanvas-db")
 ASSET_GROUPS_COLLECTION = "asset_groups"
 
 # --- URL Cache ---

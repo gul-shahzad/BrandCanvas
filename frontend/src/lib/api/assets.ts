@@ -15,7 +15,7 @@ export class AssetsAPIClient extends AuthenticatedAPIClient {
    * List all asset groups
    */
   async listAssetGroups(): Promise<AssetGroup[]> {
-    const url = `${this.baseUrl}/api/v1/assets/`;  // Added trailing slash to prevent redirect
+    const url = `${this.baseUrl}/api/v1/assets`;  // No trailing slash to avoid redirect issues with proxy
     console.log('Attempting to fetch asset groups from:', url);
 
     try {
@@ -92,28 +92,15 @@ export class AssetsAPIClient extends AuthenticatedAPIClient {
     formData.append('name', name);
     formData.append('category', category);
 
-    // Get auth headers but remove Content-Type (FormData sets it)
-    const authHeaders = await this.getAuthHeaders();
-    const headers: Record<string, string> = {};
+    // Determine if we should use the proxy (production with IAP) or direct backend (localhost)
+    const useProxy = typeof window !== 'undefined' && !window.location.hostname.includes('localhost');
+    const url = useProxy
+      ? `/api/proxy/v1/assets/`
+      : `${this.baseUrl}/api/v1/assets/`;
 
-    // Convert HeadersInit to plain object and remove Content-Type
-    if (authHeaders instanceof Headers) {
-      authHeaders.forEach((value, key) => {
-        if (key.toLowerCase() !== 'content-type') {
-          headers[key] = value;
-        }
-      });
-    } else if (typeof authHeaders === 'object') {
-      Object.entries(authHeaders).forEach(([key, value]) => {
-        if (key.toLowerCase() !== 'content-type' && typeof value === 'string') {
-          headers[key] = value;
-        }
-      });
-    }
-
-    const response = await fetch(`${this.baseUrl}/api/v1/assets/`, {
+    // For FormData uploads, don't set Content-Type header (browser sets it with boundary)
+    const response = await fetch(url, {
       method: 'POST',
-      headers,
       body: formData,
     });
 

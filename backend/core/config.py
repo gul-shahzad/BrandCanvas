@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,23 +23,16 @@ class Settings(BaseSettings):
     extra="ignore",
   )
 
-  PROJECT_ID: str = "brand-aligner-2"
-  LOCATION: str = "europe-west1"
-  MODEL: str = "gemini-2.5-flash"
-  VERSION: str = "0.1.0"
-  API_V1_STR: str = "/api/v1"
+  VERSION: str = "0.1.0"  # App Version
+
+  PROJECT_ID: str = Field(default="brand-aligner-2", validation_alias="PROJECT_ID")
+  LOCATION: str = Field(default="europe-west1", validation_alias="LOCATION")
+  EVALUATION_MODEL: str = Field(default="gemini-2.5-flash", validation_alias="EVALUATION_MODEL")
 
   DEBUG: bool = Field(default=False, validation_alias="DEBUG")
 
   ALLOWED_ORIGINS: list[str] = Field(
-    default=[
-      "http://localhost:3000",
-      "http://localhost:8000",
-      "http://localhost:9002",
-      "http://localhost:9003",
-      "https://brand-aligner-2.firebaseapp.com",
-      "https://brand-aligner-2--brand-aligner-2.europe-west4.hosted.app",
-    ],
+    default=["*"],  # Avoid using this default in production
     validation_alias="ALLOWED_ORIGINS",
   )
 
@@ -48,12 +41,44 @@ class Settings(BaseSettings):
   HOST: str = Field(default="0.0.0.0", validation_alias="HOST")
   PORT: int = Field(default=8000, validation_alias="PORT")
 
-  GCS_BUCKET_NAME: str = Field(default="emea-north-fsa-brand-aligner-assets", validation_alias="GCS_BUCKET_NAME")
+  GCS_BUCKET_NAME: str = Field(
+    default="",  # Will be set by validator if not provided
+    validation_alias="GCS_BUCKET_NAME",
+  )
 
   GCS_SIGNER_SERVICE_ACCOUNT_EMAIL: str = Field(
-    default=f"brand-aligner-sa@{PROJECT_ID}.iam.gserviceaccount.com",
+    default="",  # Will be set by validator if not provided
     validation_alias="GCS_SIGNER_SERVICE_ACCOUNT_EMAIL",
   )
+
+  @model_validator(mode="after")
+  def set_defaults_from_project_id(self):
+    """Set GCS bucket and service account defaults based on PROJECT_ID if not provided."""
+    if not self.GCS_BUCKET_NAME:
+      self.GCS_BUCKET_NAME = f"{self.PROJECT_ID}-brand-canvas-assets"
+    if not self.GCS_SIGNER_SERVICE_ACCOUNT_EMAIL:
+      self.GCS_SIGNER_SERVICE_ACCOUNT_EMAIL = f"brand-canvas-sa@{self.PROJECT_ID}.iam.gserviceaccount.com"
+    return self
+
+  # Service-to-service authentication configuration
+  # Backend service URL for OIDC token audience verification
+  BACKEND_SERVICE_URL: str | None = Field(
+    default=None,
+    validation_alias="BACKEND_SERVICE_URL",
+    description="Backend Cloud Run service URL (e.g., https://backend-service-xxx.region.run.app)",
+  )
+
+  # Frontend service account email for service-to-service auth
+  FRONTEND_SERVICE_ACCOUNT: str | None = Field(
+    default=None,
+    validation_alias="FRONTEND_SERVICE_ACCOUNT",
+    description="Frontend service account email allowed to call backend",
+  )
+
+  @property
+  def MODEL(self) -> str:
+    """Alias for EVALUATION_MODEL for backward compatibility."""
+    return self.EVALUATION_MODEL
 
 
 settings = Settings()

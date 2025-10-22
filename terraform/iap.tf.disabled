@@ -1,0 +1,136 @@
+# iap.tf - Identity-Aware Proxy (IAP) configuration for Cloud Run services
+#
+# This file configures IAP to provide Google Workspace-based authentication
+# for both frontend and backend Cloud Run services via an HTTPS load balancer.
+
+# Create a serverless NEG for Cloud Run backend
+resource "google_compute_region_network_endpoint_group" "backend_neg" {
+  name                  = "${var.app_name}-backend-neg"
+  network_endpoint_type = "SERVERLESS"
+  region                = var.region
+  cloud_run {
+    service = var.backend_service_name
+  }
+}
+
+# Create a serverless NEG for Cloud Run frontend
+resource "google_compute_region_network_endpoint_group" "frontend_neg" {
+  name                  = "${var.app_name}-frontend-neg"
+  network_endpoint_type = "SERVERLESS"
+  region                = var.region
+  cloud_run {
+    service = var.frontend_service_name
+  }
+}
+
+# Backend service for the backend API with IAP enabled
+resource "google_compute_backend_service" "backend_service" {
+  name                  = "${var.app_name}-backend-service"
+  protocol              = "HTTPS"
+  load_balancing_scheme = "EXTERNAL_MANAGED"
+  timeout_sec           = 600
+
+  backend {
+    group = google_compute_region_network_endpoint_group.backend_neg.id
+  }
+
+  iap {
+    enabled              = true
+    oauth2_client_id     = var.iap_oauth_client_id
+    oauth2_client_secret = var.iap_oauth_client_secret
+  }
+
+  log_config {
+    enable = true
+  }
+}
+
+# Backend service for the frontend with IAP enabled
+resource "google_compute_backend_service" "frontend_service" {
+  name                  = "${var.app_name}-frontend-service"
+  protocol              = "HTTPS"
+  load_balancing_scheme = "EXTERNAL_MANAGED"
+  timeout_sec           = 60
+
+  backend {
+    group = google_compute_region_network_endpoint_group.frontend_neg.id
+  }
+
+  iap {
+    enabled              = true
+    oauth2_client_id     = var.iap_oauth_client_id
+    oauth2_client_secret = var.iap_oauth_client_secret
+  }
+
+  log_config {
+    enable = true
+  }
+}
+
+# URL map for routing requests to frontend or backend
+resource "google_compute_url_map" "default" {
+  name            = "${var.app_name}-url-map"
+  default_service = google_compute_backend_service.frontend_service.id
+
+  host_rule {
+    hosts        = ["*"]
+    path_matcher = "allpaths"
+  }
+
+  path_matcher {
+    name            = "allpaths"
+    default_service = google_compute_backend_service.frontend_service.id
+
+    path_rule {
+      paths   = ["/api/*"]
+      service = google_compute_backend_service.backend_service.id
+    }
+  }
+}
+
+# HTTPS proxy
+resource "google_compute_target_https_proxy" "default" {
+  name    = "${var.app_name}-https-proxy"
+  url_map = google_compute_url_map.default.id
+
+  # Note: SSL certificate must be created manually or via cert-manager
+  # For now, using a Google-managed certificate is recommended
+}
+
+# Global forwarding rule (creates the external IP)
+resource "google_compute_global_forwarding_rule" "default" {
+  name       = "${var.app_name}-forwarding-rule"
+  target     = google_compute_target_https_proxy.default.id
+  port_range = "443"
+  ip_protocol = "TCP"
+}
+
+# Grant IAP access to specified users/groups
+resource "google_iap_web_backend_service_iam_member" "iap_backend_users" {
+  for_each = toset(var.iap_users)
+
+  project             = var.project_id
+  web_backend_service = google_compute_backend_service.backend_service.name
+  member              = each.value
+  role                = "roles/iap.httpsResourceAccessor"
+}
+
+resource "google_iap_web_backend_service_iam_member" "iap_frontend_users" {
+  for_each = toset(var.iap_users)
+
+  project             = var.project_id
+  web_backend_service = google_compute_backend_service.frontend_service.name
+  member              = each.value
+  role                = "roles/iap.httpsResourceAccessor"
+}
+
+# Output the load balancer IP address
+output "load_balancer_ip" {
+  description = "External IP address of the load balancer"
+  value       = google_compute_global_forwarding_rule.default.ip_address
+}
+
+output "iap_enabled" {
+  description = "IAP is enabled for this deployment"
+  value       = true
+}

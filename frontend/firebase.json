@@ -1,6 +1,6 @@
 {
   "apphosting": {
-    "backendId": "brand-aligner-2",
+    "backendId": "brand-canvas-002",
     "rootDir": "/",
     "ignore": [
       "node_modules",
