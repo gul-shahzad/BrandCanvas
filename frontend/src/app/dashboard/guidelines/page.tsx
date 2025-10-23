@@ -278,7 +278,7 @@ function UploadGuidelineDialog({ isOpen, onClose, onUploadSuccess }: UploadGuide
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent>
+      <DialogContent onInteractOutside={(e) => e.preventDefault()}>
         <DialogHeader>
           <DialogTitle className="font-headline text-2xl">Upload New Guideline</DialogTitle>
           <DialogDescription>
@@ -486,7 +486,7 @@ function EditGuidelineDialog({ isOpen, onClose, onUpdateSuccess, onDeleteSuccess
   return (
     <>
       <Dialog open={isOpen} onOpenChange={onClose}>
-        <DialogContent>
+        <DialogContent onInteractOutside={(e) => e.preventDefault()}>
           <DialogHeader>
             <DialogTitle className="font-headline text-2xl">Edit Guideline</DialogTitle>
             <DialogDescription>

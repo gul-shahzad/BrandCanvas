@@ -73,11 +73,11 @@ interface AssetModalProps {
   onCreateVideoWithAsset?: (frameType: 'start' | 'end') => void;
 }
 
-export function AssetModal({ 
-  asset, 
-  guidelines, 
-  onClose, 
-  onAssetUpdate, 
+export function AssetModal({
+  asset,
+  guidelines,
+  onClose,
+  onAssetUpdate,
   onAssetDelete,
   isEditMode = false,
   onRefineImage,
@@ -145,7 +145,7 @@ export function AssetModal({
       );
 
       setEvaluationResult(result);
-      
+
       const updatedAsset = {
         ...asset,
         evaluation_score: result,
@@ -179,15 +179,15 @@ export function AssetModal({
         category: editingAsset.category || '',
         tags: editingAsset.tags || [],
       });
-      
+
       // Update both the current asset and editing state with the new data
       setCurrentAsset(updatedGroup);
       setEditingAsset(updatedGroup);
-      
+
       if (onAssetUpdate) {
         onAssetUpdate(updatedGroup);
       }
-      
+
       setIsEditing(false);
       toast({
         title: "Success",
@@ -207,11 +207,11 @@ export function AssetModal({
 
     try {
       await assetsAPI.deleteAssetGroup(asset.id);
-      
+
       if (onAssetDelete) {
         onAssetDelete(asset.id);
       }
-      
+
       onClose();
       toast({
         title: "Success",
@@ -236,13 +236,13 @@ export function AssetModal({
       const response = await fetch(asset.active_version.url);
       const blob = await response.blob();
       const url = window.URL.createObjectURL(blob);
-      
+
       const anchor = document.createElement('a');
       anchor.href = url;
       anchor.download = fileName;
       document.body.appendChild(anchor);
       anchor.click();
-      
+
       document.body.removeChild(anchor);
       window.URL.revokeObjectURL(url);
 
@@ -262,7 +262,7 @@ export function AssetModal({
   return (
     <>
       <Dialog open={!!asset} onOpenChange={onClose}>
-        <DialogContent className="max-w-5xl max-h-[90vh] flex flex-col overflow-hidden">
+        <DialogContent onInteractOutside={(e) => e.preventDefault()} className="max-w-5xl max-h-[90vh] flex flex-col overflow-hidden">
         <DialogHeader className="flex-shrink-0">
           <DialogTitle className="font-headline text-2xl flex items-center">
             {isEditing ? (
@@ -363,19 +363,19 @@ export function AssetModal({
                     )}
                   </SelectContent>
                 </Select>
-                <Button 
-                  onClick={handleScoreAsset} 
-                  className="w-full" 
+                <Button
+                  onClick={handleScoreAsset}
+                  className="w-full"
                   disabled={isEvaluating || guidelines.length === 0}
                 >
                   {isEvaluating ? (
                     <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" /> 
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                       Evaluating...
                     </>
                   ) : (
                     <>
-                      <Sparkles className="mr-2 h-4 w-4" /> 
+                      <Sparkles className="mr-2 h-4 w-4" />
                       Run Alignment Check
                     </>
                   )}
@@ -466,8 +466,8 @@ export function AssetModal({
               Download
             </Button>
             {/* Show refine and video creation buttons for image assets */}
-            {(currentAsset.category.toLowerCase() === 'image' || 
-              (!currentAsset.active_version.gcs_path.endsWith('.mp4') && 
+            {(currentAsset.category.toLowerCase() === 'image' ||
+              (!currentAsset.active_version.gcs_path.endsWith('.mp4') &&
                !currentAsset.active_version.gcs_path.endsWith('.webm') &&
                !currentAsset.active_version.gcs_path.endsWith('.mov'))) && (
               <>
@@ -518,7 +518,7 @@ export function AssetModal({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-    
+
     <AlertDialog open={isDeleteAlertOpen} onOpenChange={setIsDeleteAlertOpen}>
       <AlertDialogContent>
         <AlertDialogHeader>
