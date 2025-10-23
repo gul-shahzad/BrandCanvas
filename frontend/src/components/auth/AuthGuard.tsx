@@ -25,6 +25,9 @@ interface AuthGuardProps {
 }
 
 export function AuthGuard({ children, fallback }: AuthGuardProps) {
+  if (process.env.NEXT_PUBLIC_AUTH_DISABLED === 'true') {
+    return <>{children}</>;
+  }
   const { user, loading } = useAuth();
 
   if (loading) {

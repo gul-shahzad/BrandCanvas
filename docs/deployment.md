@@ -22,7 +22,7 @@ Deploys the backend service to Google Cloud Run.
 ```
 
 #### Optional Arguments:
-- `-p, --project` - GCP Project ID (default: `brand-aligner-2`)
+- `-p, --project` - GCP Project ID (default: `brand-canvas`)
 - `-r, --region` - GCP Region (default: `europe-west1`)
 - `-e, --environment` - Environment: development|staging|production (default: `production`)
 - `-s, --service` - Service name (default: `brand-aligner-backend`)
@@ -41,7 +41,7 @@ Deploys the backend service to Google Cloud Run.
 ./scripts/deploy-backend.sh -p my-project -e development
 
 # Deploy with custom service account
-./scripts/deploy-backend.sh -a backend-sa@brand-aligner-2.iam.gserviceaccount.com
+./scripts/deploy-backend.sh -a backend-sa@brand-canvas.iam.gserviceaccount.com
 ```
 
 #### IAM Roles Granted to Service Account:
@@ -79,7 +79,7 @@ To change the default values for the backend deployment script, edit the followi
 
 ```bash
 # Default values (lines 10-16)
-PROJECT_ID="brand-aligner-2"
+PROJECT_ID="brand-canvas"
 REGION="europe-west1"
 ENVIRONMENT="production"
 SERVICE_NAME="brand-aligner-backend"

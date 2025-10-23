@@ -39,7 +39,7 @@ class Settings(BaseSettings):
 
   VERSION: str = "0.1.0"  # App Version
 
-  PROJECT_ID: str = Field(default="brand-aligner-2", validation_alias="PROJECT_ID")
+  PROJECT_ID: str = Field(default="brand-canvas", validation_alias="PROJECT_ID")
   LOCATION: str = Field(default="europe-west1", validation_alias="LOCATION")
   EVALUATION_MODEL: str = Field(default="gemini-2.5-flash", validation_alias="EVALUATION_MODEL")
 
@@ -87,6 +87,12 @@ class Settings(BaseSettings):
     default=None,
     validation_alias="FRONTEND_SERVICE_ACCOUNT",
     description="Frontend service account email allowed to call backend",
+  )
+
+  AUTH_DISABLED: bool = Field(
+    default=False,
+    validation_alias="AUTH_DISABLED",
+    description="Disable authentication for local development",
   )
 
   @property

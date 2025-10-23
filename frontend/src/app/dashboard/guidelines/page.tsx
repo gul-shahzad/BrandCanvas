@@ -255,16 +255,18 @@ function UploadGuidelineDialog({ isOpen, onClose, onUploadSuccess }: UploadGuide
 
     try {
       const fileContent = await readFileAsBase64(file);
+      const mimeType = file.type || 'text/plain';
       const request: GuidelineCreateRequest = {
           name,
           description,
           applicable_categories: Array.from(applicableCategories),
           file: {
               content: fileContent,
-              mime_type: file.type,
+              mime_type: mimeType,
               filename: file.name,
           }
       };
+      console.log('Submitting guideline creation request:', request);
       await guidelinesAPI.createGuideline(request);
       onUploadSuccess();
     } catch (err) {
@@ -452,9 +454,10 @@ function EditGuidelineDialog({ isOpen, onClose, onUpdateSuccess, onDeleteSuccess
       };
       if (file) {
           const fileContent = await readFileAsBase64(file);
+          const mimeType = file.type || 'text/plain';
           request.file = {
               content: fileContent,
-              mime_type: file.type,
+              mime_type: mimeType,
               filename: file.name,
           };
       }

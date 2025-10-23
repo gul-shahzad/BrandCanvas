@@ -103,6 +103,12 @@ async def get_current_user_multi(request: Request) -> dict:
   Raises:
       HTTPException: If authentication fails
   """
+  if settings.AUTH_DISABLED:
+    return {
+        "uid": "local-dev-user",
+        "email": "dev@local.host",
+        "auth_method": "local-dev",
+    }
   # Skip authentication for OPTIONS requests (CORS preflight)
   if request.method == "OPTIONS":
     return {

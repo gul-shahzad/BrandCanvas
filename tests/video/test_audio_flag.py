@@ -119,7 +119,6 @@ if __name__ == "__main__":
   import os
   import sys
 
-  sys.path.insert(0, "/Users/tanvisinghal/Documents/brand-aligner-2")
   os.environ["GOOGLE_CLOUD_PROJECT"] = "test-project"
   os.environ["GOOGLE_CLOUD_LOCATION"] = "global"
 

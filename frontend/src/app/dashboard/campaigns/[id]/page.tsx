@@ -26,17 +26,18 @@ import { AssetModal } from '@/components/AssetModal';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import Image from 'next/image';
-import { 
-  ArrowLeft, 
-  Calendar, 
-  Folder, 
-  PlusCircle, 
+import {
+  ArrowLeft,
+  Calendar,
+  Folder,
+  PlusCircle,
   ShieldCheck,
   FileText,
   Clock,
   CheckCircle,
   AlertCircle,
   XCircle,
+  MinusCircle,
   Edit,
   Play,
   Send,
@@ -150,10 +151,10 @@ export default function CampaignDetailPage() {
     } catch (error) {
       console.error('Failed to fetch campaign:', error);
       setError(error instanceof Error ? error.message : 'Failed to load campaign');
-      toast({ 
-        variant: 'destructive', 
-        title: 'Error', 
-        description: 'Failed to load campaign details' 
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: 'Failed to load campaign details'
       });
     } finally {
       setIsLoading(false);
@@ -167,7 +168,7 @@ export default function CampaignDetailPage() {
         // Get the latest completed report
         const completedReports = reports.filter(r => r.status === 'COMPLETED' && r.result);
         if (completedReports.length > 0) {
-          setLatestReport(completedReports[0].result);
+          setLatestReport(completedReports[0]);
         }
       }
     } catch (error) {
@@ -187,35 +188,35 @@ export default function CampaignDetailPage() {
 
   const handleEvaluate = async () => {
     if (!campaign) return;
-    
+
     // If evaluation is already running, just open the modal
     if (activeEvaluationStatus === 'running' && evaluationReportId) {
       setIsEvaluationModalOpen(true);
       return;
     }
-    
+
     setIsEvaluating(true);
     try {
       const report = await campaignsAPI.evaluateCampaign(campaign.campaign_id);
       setEvaluationReportId(report.report_id);
       setActiveEvaluationStatus('running');
       setIsEvaluationModalOpen(true);
-      toast({ 
-        title: 'Evaluation Started', 
-        description: 'Your campaign is being evaluated. This may take a few minutes.' 
+      toast({
+        title: 'Evaluation Started',
+        description: 'Your campaign is being evaluated. This may take a few minutes.'
       });
     } catch (error) {
       console.error('Failed to evaluate campaign:', error);
-      toast({ 
-        variant: 'destructive', 
-        title: 'Error', 
-        description: error instanceof Error ? error.message : 'Failed to start evaluation' 
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: error instanceof Error ? error.message : 'Failed to start evaluation'
       });
     } finally {
       setIsEvaluating(false);
     }
   };
-  
+
   const handleEvaluationComplete = useCallback((result: any) => {
     console.log('Evaluation completed, resetting status to idle');
     // Update the latest report with the new result
@@ -235,21 +236,21 @@ export default function CampaignDetailPage() {
 
   const handleSubmit = async () => {
     if (!campaign) return;
-    
+
     setIsSubmitting(true);
     try {
       const updated = await campaignsAPI.submitCampaign(campaign.campaign_id);
       setCampaign(updated);
-      toast({ 
-        title: 'Success', 
-        description: 'Campaign submitted for approval' 
+      toast({
+        title: 'Success',
+        description: 'Campaign submitted for approval'
       });
     } catch (error) {
       console.error('Failed to submit campaign:', error);
-      toast({ 
-        variant: 'destructive', 
-        title: 'Error', 
-        description: 'Failed to submit campaign' 
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: 'Failed to submit campaign'
       });
     } finally {
       setIsSubmitting(false);
@@ -258,28 +259,28 @@ export default function CampaignDetailPage() {
 
   const handleAddAssets = async (selectedAssets: AssetGroup[]) => {
     if (!campaign) return;
-    
+
     setIsAddingAssets(true);
     try {
       // Combine existing asset IDs with new ones
       const selectedAssetIds = selectedAssets.map(a => a.id);
       const updatedAssetIds = [...(campaign.asset_ids || []), ...selectedAssetIds];
-      
+
       const updated = await campaignsAPI.updateCampaign(campaign.campaign_id, {
         asset_ids: updatedAssetIds,
       });
-      
+
       setCampaign(updated);
-      toast({ 
-        title: 'Success', 
-        description: `Added ${selectedAssets.length} asset${selectedAssets.length !== 1 ? 's' : ''} to campaign` 
+      toast({
+        title: 'Success',
+        description: `Added ${selectedAssets.length} asset${selectedAssets.length !== 1 ? 's' : ''} to campaign`
       });
     } catch (error) {
       console.error('Failed to add assets:', error);
-      toast({ 
-        variant: 'destructive', 
-        title: 'Error', 
-        description: 'Failed to add assets to campaign' 
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: 'Failed to add assets to campaign'
       });
     } finally {
       setIsAddingAssets(false);
@@ -288,27 +289,27 @@ export default function CampaignDetailPage() {
 
   const handleAddGuidelines = async (selectedGuidelines: Guideline[]) => {
     if (!campaign) return;
-    
+
     setIsAddingGuidelines(true);
     try {
       // Combine existing guidelines with new ones
       const updatedGuidelines = [...(campaign.guidelines || []), ...selectedGuidelines];
-      
+
       const updated = await campaignsAPI.updateCampaign(campaign.campaign_id, {
         guidelines: updatedGuidelines,
       });
-      
+
       setCampaign(updated);
-      toast({ 
-        title: 'Success', 
-        description: `Added ${selectedGuidelines.length} guideline${selectedGuidelines.length !== 1 ? 's' : ''} to campaign` 
+      toast({
+        title: 'Success',
+        description: `Added ${selectedGuidelines.length} guideline${selectedGuidelines.length !== 1 ? 's' : ''} to campaign`
       });
     } catch (error) {
       console.error('Failed to add guidelines:', error);
-      toast({ 
-        variant: 'destructive', 
-        title: 'Error', 
-        description: 'Failed to add guidelines to campaign' 
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: 'Failed to add guidelines to campaign'
       });
     } finally {
       setIsAddingGuidelines(false);
@@ -317,22 +318,22 @@ export default function CampaignDetailPage() {
 
   const handleDeleteCampaign = async () => {
     if (!campaign) return;
-    
+
     setIsDeleting(true);
     try {
       await campaignsAPI.deleteCampaign(campaign.campaign_id);
-      toast({ 
-        title: 'Success', 
-        description: 'Campaign deleted successfully' 
+      toast({
+        title: 'Success',
+        description: 'Campaign deleted successfully'
       });
       // Redirect to campaigns list
       router.push('/dashboard/campaigns');
     } catch (error) {
       console.error('Failed to delete campaign:', error);
-      toast({ 
-        variant: 'destructive', 
-        title: 'Error', 
-        description: 'Failed to delete campaign' 
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: 'Failed to delete campaign'
       });
       setIsDeleting(false);
     }
@@ -340,21 +341,21 @@ export default function CampaignDetailPage() {
 
   const handleUnpublish = async () => {
     if (!campaign) return;
-    
+
     setIsUnpublishing(true);
     try {
       const updated = await campaignsAPI.unpublishCampaign(campaign.campaign_id);
       setCampaign(updated);
-      toast({ 
-        title: 'Success', 
-        description: 'Campaign unpublished and set back to draft' 
+      toast({
+        title: 'Success',
+        description: 'Campaign unpublished and set back to draft'
       });
     } catch (error) {
       console.error('Failed to unpublish campaign:', error);
-      toast({ 
-        variant: 'destructive', 
-        title: 'Error', 
-        description: 'Failed to unpublish campaign' 
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: 'Failed to unpublish campaign'
       });
     } finally {
       setIsUnpublishing(false);
@@ -363,7 +364,7 @@ export default function CampaignDetailPage() {
 
   const handleRemoveAsset = async (assetId: string) => {
     if (!campaign) return;
-    
+
     setRemovingAssetId(assetId);
     try {
       const updatedAssetIds = campaign.asset_ids?.filter(id => id !== assetId) || [];
@@ -371,16 +372,16 @@ export default function CampaignDetailPage() {
         asset_ids: updatedAssetIds
       });
       setCampaign(updated);
-      toast({ 
-        title: 'Success', 
-        description: 'Asset removed from campaign' 
+      toast({
+        title: 'Success',
+        description: 'Asset removed from campaign'
       });
     } catch (error) {
       console.error('Failed to remove asset:', error);
-      toast({ 
-        variant: 'destructive', 
-        title: 'Error', 
-        description: 'Failed to remove asset' 
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: 'Failed to remove asset'
       });
     } finally {
       setRemovingAssetId(null);
@@ -389,7 +390,7 @@ export default function CampaignDetailPage() {
 
   const handleRemoveGuideline = async (guidelineId: string) => {
     if (!campaign) return;
-    
+
     setRemovingGuidelineId(guidelineId);
     try {
       const updatedGuidelines = campaign.guidelines?.filter(g => g.guideline_id !== guidelineId) || [];
@@ -397,16 +398,16 @@ export default function CampaignDetailPage() {
         guidelines: updatedGuidelines
       });
       setCampaign(updated);
-      toast({ 
-        title: 'Success', 
-        description: 'Guideline removed from campaign' 
+      toast({
+        title: 'Success',
+        description: 'Guideline removed from campaign'
       });
     } catch (error) {
       console.error('Failed to remove guideline:', error);
-      toast({ 
-        variant: 'destructive', 
-        title: 'Error', 
-        description: 'Failed to remove guideline' 
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: 'Failed to remove guideline'
       });
     } finally {
       setRemovingGuidelineId(null);
@@ -468,8 +469,8 @@ export default function CampaignDetailPage() {
           </div>
         </div>
         <div className="flex gap-2">
-          <Button 
-            variant="destructive" 
+          <Button
+            variant="destructive"
             size="icon"
             onClick={() => setIsDeleteDialogOpen(true)}
             disabled={isDeleting}
@@ -477,9 +478,9 @@ export default function CampaignDetailPage() {
           >
             <Trash2 className="h-4 w-4" />
           </Button>
-          {(campaign.campaign_status === CampaignStatus.PENDING_APPROVAL || 
+          {(campaign.campaign_status === CampaignStatus.PENDING_APPROVAL ||
             campaign.campaign_status === CampaignStatus.APPROVED) && (
-            <Button 
+            <Button
               variant="outline"
               onClick={handleUnpublish}
               disabled={isUnpublishing}
@@ -489,8 +490,8 @@ export default function CampaignDetailPage() {
           )}
           {campaign.campaign_status === CampaignStatus.DRAFT && (
             <>
-              <Button 
-                variant="default" 
+              <Button
+                variant="default"
                 onClick={handleEvaluate}
                 disabled={isEvaluating || (!campaign.assets?.length || !campaign.guidelines?.length) && activeEvaluationStatus !== 'running'}
                 className={activeEvaluationStatus === 'running' ? "bg-green-600 hover:bg-green-700 animate-pulse" : "bg-blue-600 hover:bg-blue-700"}
@@ -507,7 +508,7 @@ export default function CampaignDetailPage() {
                   </>
                 )}
               </Button>
-              <Button 
+              <Button
                 onClick={handleSubmit}
                 disabled={isSubmitting}
               >
@@ -566,7 +567,7 @@ export default function CampaignDetailPage() {
                   <span className="text-sm text-muted-foreground">Total Assets</span>
                 </div>
               </div>
-              <Button 
+              <Button
                 size="sm"
                 onClick={() => setIsAssetModalOpen(true)}
                 disabled={isAddingAssets}
@@ -591,7 +592,7 @@ export default function CampaignDetailPage() {
                   <span className="text-sm text-muted-foreground">Active Guidelines</span>
                 </div>
               </div>
-              <Button 
+              <Button
                 size="sm"
                 onClick={() => setIsGuidelineModalOpen(true)}
                 disabled={isAddingGuidelines}
@@ -614,9 +615,9 @@ export default function CampaignDetailPage() {
           </CardContent>
         </Card>
       )}
-      
+
       {/* Latest Evaluation Results */}
-      {latestReport && (
+      {latestReport && latestReport.result && (
         <Card className="border-primary/20 bg-primary/5">
           <CardHeader>
             <CardTitle className="text-lg flex items-center gap-2">
@@ -630,18 +631,18 @@ export default function CampaignDetailPage() {
               <div className="text-center p-4 bg-background rounded-lg">
                 <p className="text-sm text-muted-foreground mb-1">Overall Score</p>
                 <p className="text-3xl font-bold">
-                  {(latestReport.mean_score * 100).toFixed(1)}%
+                  {(latestReport.result.mean_score * 100).toFixed(1)}%
                 </p>
-                <Badge 
-                  variant={latestReport.mean_score >= 0.7 ? "default" : latestReport.mean_score >= 0.5 ? "secondary" : "destructive"}
+                <Badge
+                  variant={latestReport.result.mean_score >= 0.7 ? "default" : latestReport.result.mean_score >= 0.5 ? "secondary" : "destructive"}
                   className="mt-2"
                 >
-                  {latestReport.mean_score >= 0.7 ? 'Good' : latestReport.mean_score >= 0.5 ? 'Fair' : 'Needs Improvement'}
+                  {latestReport.result.mean_score >= 0.7 ? 'Good' : latestReport.result.mean_score >= 0.5 ? 'Fair' : 'Needs Improvement'}
                 </Badge>
               </div>
               <div className="text-center p-4 bg-background rounded-lg">
                 <p className="text-sm text-muted-foreground mb-1">Assets Evaluated</p>
-                <p className="text-3xl font-bold">{latestReport.results?.length || 0}</p>
+                <p className="text-3xl font-bold">{latestReport.result.results?.length || 0}</p>
                 <p className="text-xs text-muted-foreground mt-2">Total Assets</p>
               </div>
               <div className="text-center p-4 bg-background rounded-lg">
@@ -652,11 +653,11 @@ export default function CampaignDetailPage() {
             </div>
 
             {/* Detailed Asset Results */}
-            {latestReport.results && latestReport.results.length > 0 && (
+            {latestReport.result.results && latestReport.result.results.length > 0 && (
               <div className="space-y-4">
                 <h3 className="text-sm font-semibold">Detailed Asset Evaluation</h3>
                 <div className="space-y-3">
-                  {latestReport.results.map((result: any, idx: number) => {
+                  {latestReport.result.results.map((result: any, idx: number) => {
                     const asset = campaign.assets?.find(a => a.id === result.asset_id);
                     return (
                       <Card key={result.asset_id || idx} className="overflow-hidden">
@@ -680,7 +681,7 @@ export default function CampaignDetailPage() {
                                 </p>
                               )}
                             </div>
-                            <Badge 
+                            <Badge
                               variant={result.final_score >= 0.7 ? "default" : result.final_score >= 0.5 ? "secondary" : "destructive"}
                               className="ml-2"
                             >
@@ -705,7 +706,7 @@ export default function CampaignDetailPage() {
                                       </div>
                                       <div className="flex items-center gap-1">
                                         <div className={`h-2 w-2 rounded-full ${
-                                          verdict.mean_score >= 0.7 ? 'bg-green-500' : 
+                                          verdict.mean_score >= 0.7 ? 'bg-green-500' :
                                           verdict.mean_score >= 0.5 ? 'bg-yellow-500' : 'bg-red-500'
                                         }`} />
                                         <span className="text-xs font-medium">
@@ -724,7 +725,7 @@ export default function CampaignDetailPage() {
                                     View detailed criteria results
                                   </summary>
                                   <div className="mt-2 space-y-3">
-                                    {result.guideline_verdicts.map((verdict: any) => 
+                                    {result.guideline_verdicts.map((verdict: any) =>
                                       verdict.verdicts?.length > 0 && (
                                         <div key={verdict.guideline_id} className="space-y-2">
                                           <p className="text-xs font-medium text-muted-foreground">
@@ -734,12 +735,14 @@ export default function CampaignDetailPage() {
                                             {verdict.verdicts.map((criterionVerdict: any, cidx: number) => (
                                               <div key={cidx} className="p-2 bg-muted/30 rounded-md">
                                                 <div className="flex items-start gap-2">
-                                                  <span className={`mt-0.5 ${
-                                                    criterionVerdict.verdict === criterionVerdict.gt_answer ? 
-                                                    'text-green-600' : 'text-red-600'
-                                                  }`}>
-                                                    {criterionVerdict.verdict === criterionVerdict.gt_answer ? '✓' : '✗'}
-                                                  </span>
+                                                  <div className="mt-0.5">
+                                                    {criterionVerdict.verdict?.toLowerCase() === 'yes'
+                                                      ? <CheckCircle className="h-4 w-4 text-green-600" />
+                                                      : (criterionVerdict.verdict?.toLowerCase() === 'no'
+                                                        ? <XCircle className="h-4 w-4 text-red-600" />
+                                                        : <MinusCircle className="h-4 w-4 text-gray-500" />)
+                                                    }
+                                                  </div>
                                                   <div className="flex-1 space-y-1">
                                                     <p className="text-xs font-medium">
                                                       {criterionVerdict.question}
@@ -777,17 +780,17 @@ export default function CampaignDetailPage() {
 
             {/* Evaluation Timestamp */}
             <div className="flex items-center justify-between text-xs text-muted-foreground pt-2 border-t">
-              <span>Campaign ID: {latestReport.campaign_id?.slice(0, 8)}...</span>
-              <span>Evaluated on: {new Date().toLocaleDateString()}</span>
+              <span>Campaign ID: {latestReport.result.campaign_id?.slice(0, 8)}...</span>
+              <span>Evaluated on: {new Date(latestReport.updated_at).toLocaleString()}</span>
             </div>
           </CardContent>
         </Card>
       )}
-      
+
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-2xl font-bold font-headline">Assets ({campaign.assets?.length || 0})</h2>
-          <Button 
+          <Button
             onClick={() => setIsAssetModalOpen(true)}
             disabled={isAddingAssets}
           >
@@ -801,13 +804,13 @@ export default function CampaignDetailPage() {
             {campaign.assets.map((assetGroup: AssetGroup) => {
               const thumbnailUrl = assetGroup.active_version?.thumbnail_url;
               const gcsPath = assetGroup.active_version?.gcs_path || '';
-              
-              const isVideo = 
-                gcsPath.endsWith('.mp4') || 
+
+              const isVideo =
+                gcsPath.endsWith('.mp4') ||
                 gcsPath.endsWith('.webm') ||
                 gcsPath.endsWith('.mov') ||
                 gcsPath.endsWith('.avi');
-              
+
               const thumbnailIsImage = thumbnailUrl && (
                 thumbnailUrl.includes('.jpg') ||
                 thumbnailUrl.includes('.jpeg') ||
@@ -815,11 +818,11 @@ export default function CampaignDetailPage() {
                 thumbnailUrl.includes('.webp') ||
                 !thumbnailUrl.includes('.mp4')
               );
-              
+
               return (
-                <Card 
-                  key={assetGroup.id} 
-                  className="overflow-hidden hover:shadow-lg transition-shadow group relative cursor-pointer" 
+                <Card
+                  key={assetGroup.id}
+                  className="overflow-hidden hover:shadow-lg transition-shadow group relative cursor-pointer"
                   onClick={() => setSelectedAsset(assetGroup)}
                 >
                   {campaign.campaign_status === CampaignStatus.DRAFT && (
@@ -866,12 +869,12 @@ export default function CampaignDetailPage() {
                       ) : (
                         // For images or video thumbnails that are images
                         <>
-                          <Image 
-                            src={thumbnailUrl} 
-                            alt={assetGroup.name} 
-                            fill 
+                          <Image
+                            src={thumbnailUrl}
+                            alt={assetGroup.name}
+                            fill
                             sizes="(max-width: 640px) 100vw, (max-width: 768px) 50vw, (max-width: 1024px) 33vw, (max-width: 1280px) 25vw, 20vw"
-                            className="object-cover transition-transform group-hover:scale-105" 
+                            className="object-cover transition-transform group-hover:scale-105"
                           />
                           {isVideo && (
                             <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 pointer-events-none">
@@ -912,7 +915,7 @@ export default function CampaignDetailPage() {
               <FileText className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
               <h3 className="text-lg font-semibold mb-2">No assets yet</h3>
               <p className="text-muted-foreground mb-4">Add assets to this campaign to evaluate brand alignment.</p>
-              <Button 
+              <Button
                 onClick={() => setIsAssetModalOpen(true)}
                 disabled={isAddingAssets}
               >
@@ -927,7 +930,7 @@ export default function CampaignDetailPage() {
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-2xl font-bold font-headline">Guidelines ({campaign.guidelines?.length || 0})</h2>
-          <Button 
+          <Button
             onClick={() => setIsGuidelineModalOpen(true)}
             disabled={isAddingGuidelines}
           >
@@ -993,7 +996,7 @@ export default function CampaignDetailPage() {
               <ShieldCheck className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
               <h3 className="text-lg font-semibold mb-2">No guidelines yet</h3>
               <p className="text-muted-foreground mb-4">Add brand guidelines to evaluate assets against.</p>
-              <Button 
+              <Button
                 onClick={() => setIsGuidelineModalOpen(true)}
                 disabled={isAddingGuidelines}
               >
@@ -1031,7 +1034,7 @@ export default function CampaignDetailPage() {
         campaignName={campaign?.name || ''}
         isDeleting={isDeleting}
       />
-      
+
       {/* Evaluation Progress Modal */}
       <EvaluationProgressModal
         isOpen={isEvaluationModalOpen}
@@ -1045,7 +1048,7 @@ export default function CampaignDetailPage() {
         onEvaluationFailed={handleEvaluationFailed}
         campaignName={campaign?.name}
       />
-      
+
       {/* Asset Modal */}
       <AssetModal
         asset={selectedAsset}
@@ -1054,7 +1057,7 @@ export default function CampaignDetailPage() {
         onAssetUpdate={(updatedAsset) => {
           // Update the asset in the campaign
           if (campaign) {
-            const updatedAssets = campaign.assets?.map(a => 
+            const updatedAssets = campaign.assets?.map(a =>
               a.id === updatedAsset.id ? updatedAsset : a
             );
             setCampaign({ ...campaign, assets: updatedAssets });

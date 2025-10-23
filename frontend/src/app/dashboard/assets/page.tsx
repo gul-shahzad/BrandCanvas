@@ -16,13 +16,20 @@
 
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
-import type { Asset, AssetGroup, Guideline, AssetEvaluation } from '@/lib/types';
-import { assetsAPI } from '@/lib/api/assets';
-import { guidelinesAPI } from '@/lib/api/guidelines';
-import { AssetModal } from '@/components/AssetModal';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
+import {AssetModal} from '@/components/AssetModal';
+import {Badge} from '@/components/ui/badge';
+import {Button} from '@/components/ui/button';
+import {Card, CardContent} from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {Input} from '@/components/ui/input';
+import {Label} from '@/components/ui/label';
 import {
   Select,
   SelectContent,
@@ -30,23 +37,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Badge } from '@/components/ui/badge';
+import {assetsAPI} from '@/lib/api/assets';
+import {guidelinesAPI} from '@/lib/api/guidelines';
+import type {Asset, AssetEvaluation, AssetGroup, Guideline} from '@/lib/types';
+import {Folder, Play, Plus, PlusCircle, UploadCloud, X} from 'lucide-react';
 import Image from 'next/image';
-import { PlusCircle, Trash2, Tag, Folder, Sparkles, UploadCloud, X, Pencil, Loader2, Play, CheckCircle2, XCircle, Download, Wand2, Video, Film, Plus } from 'lucide-react';
-import { useRouter } from 'next/navigation';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from '@/components/ui/dialog';
+import {useRouter} from 'next/navigation';
+import {useEffect, useRef, useState} from 'react';
 
-import { useToast } from '@/hooks/use-toast';
-import { AddToCampaignModal } from '@/components/AddToCampaignModal';
+import {AddToCampaignModal} from '@/components/AddToCampaignModal';
+import {useToast} from '@/hooks/use-toast';
 
 // Helper function to transform backend data into frontend format
 const transformAssetGroupToAsset = (group: AssetGroup): Asset => {
@@ -142,7 +142,7 @@ export default function AssetsPage() {
 
   const handleRefineImage = () => {
     if (!selectedAssetGroup) return;
-    
+
     // Store asset data in sessionStorage for the generate page to retrieve
     const selectedAsset = transformAssetGroupToAsset(selectedAssetGroup);
     sessionStorage.setItem('refineAsset', JSON.stringify({
@@ -150,16 +150,16 @@ export default function AssetsPage() {
       name: selectedAsset.name,
       mode: 'refine'
     }));
-    
+
     // Close the modal before navigating
     setSelectedAssetGroup(null);
-    
+
     router.push('/dashboard/generate');
   };
 
   const handleCreateVideoWithAsset = (frameType: 'start' | 'end') => {
     if (!selectedAssetGroup) return;
-    
+
     // Store asset data in sessionStorage for the generate page to retrieve
     const selectedAsset = transformAssetGroupToAsset(selectedAssetGroup);
     sessionStorage.setItem('videoFrameAsset', JSON.stringify({
@@ -167,10 +167,10 @@ export default function AssetsPage() {
       name: selectedAsset.name,
       frameType: frameType
     }));
-    
+
     // Close the modal before navigating
     setSelectedAssetGroup(null);
-    
+
     router.push('/dashboard/generate?tab=video');
   };
 
@@ -179,12 +179,12 @@ export default function AssetsPage() {
   const filteredAssets = assets.filter(asset => {
     // Category filter
     const categoryMatch = filterCategory !== 'all' ? asset.category === filterCategory : true;
-    
+
     // Search query filter (searches name, category, and tags)
     let searchMatch = true;
     if (searchQuery) {
       const query = searchQuery.toLowerCase();
-      searchMatch = 
+      searchMatch =
         // Search in name
         asset.name.toLowerCase().includes(query) ||
         // Search in category
@@ -192,7 +192,7 @@ export default function AssetsPage() {
         // Search in tags
         asset.tags.some(tag => tag.toLowerCase().includes(query));
     }
-    
+
     return categoryMatch && searchMatch;
   });
 
@@ -292,12 +292,12 @@ export default function AssetsPage() {
                     ) : (
                       // For images or video thumbnails that are images
                       <>
-                        <Image 
-                          src={asset.thumbnailUrl} 
-                          alt={asset.name} 
-                          fill 
-                          sizes="(max-width: 640px) 100vw, (max-width: 768px) 50vw, (max-width: 1024px) 33vw, (max-width: 1280px) 25vw, 20vw" 
-                          className="object-cover transition-transform group-hover:scale-105" 
+                        <Image
+                          src={asset.thumbnailUrl}
+                          alt={asset.name}
+                          fill
+                          sizes="(max-width: 640px) 100vw, (max-width: 768px) 50vw, (max-width: 1024px) 33vw, (max-width: 1280px) 25vw, 20vw"
+                          className="object-cover transition-transform group-hover:scale-105"
                         />
                         {isVideo && (
                           <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 pointer-events-none">
@@ -341,9 +341,9 @@ export default function AssetsPage() {
                   {asset.tags && asset.tags.length > 0 && (
                     <div className="flex flex-wrap gap-1 mt-2">
                       {asset.tags.slice(0, 3).map((tag, index) => (
-                        <Badge 
-                          key={`${tag}-${index}`} 
-                          variant="secondary" 
+                        <Badge
+                          key={`${tag}-${index}`}
+                          variant="secondary"
                           className="text-xs px-1.5 py-0"
                           title={tag}
                         >
@@ -517,7 +517,11 @@ function UploadAssetModal({ isOpen, onClose, onUploadSuccess }: UploadAssetModal
               />
               {preview ? (
                 <>
-                  <Image src={preview} alt="File preview" width={150} height={150} className="mx-auto rounded-md object-contain" />
+                  {file?.type.startsWith('video/') ? (
+                    <video src={preview} width={400} className="mx-auto rounded-md object-contain" controls />
+                  ) : (
+                    <Image src={preview} alt="File preview" width={150} height={150} className="mx-auto rounded-md object-contain" />
+                  )}
                    <Button variant="ghost" size="icon" className="absolute top-2 right-2" onClick={(e) => { e.stopPropagation(); setFile(null); }}>
                     <X className="h-4 w-4" />
                   </Button>

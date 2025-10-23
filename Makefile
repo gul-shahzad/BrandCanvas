@@ -3,8 +3,8 @@
 help:
 	@echo "Available commands:"
 	@echo "  make install  - Install dependencies"
-	@echo "  make run      - Run the FastAPI application"
-	@echo "  make dev      - Run the application in development mode with auto-reload"
+	@echo "  make run      - Run the backend and frontend"
+	@echo "  make dev      - Run backend (hot-reload) and frontend (dev mode)"
 	@echo "  make format   - Format code using ruff"
 	@echo "  make lint     - Lint code using ruff"
 	@echo "  make test     - Run tests using pytest"
@@ -13,15 +13,21 @@ help:
 install:
 	uv sync
 
-auth: 
-	gcloud auth login --update-adc 
+auth:
+	gcloud auth login --update-adc
 
 
 run:
-	uv run uvicorn backend.main:app --host 0.0.0.0 --port 8000
+	@echo "Starting backend and frontend..."
+	@trap 'kill $$(jobs -p)' EXIT; \
+	uv run uvicorn backend.main:app --host 0.0.0.0 --port 8000 & \
+	(cd frontend && npm run dev)
 
 dev:
-	uv run uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000
+	@echo "Starting backend and frontend in development mode..."
+	@trap 'kill $$(jobs -p)' EXIT; \
+	uv run uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000 & \
+	(cd frontend && npm run dev)
 
 format:
 	uv run ruff format .
