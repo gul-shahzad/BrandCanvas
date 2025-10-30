@@ -12,9 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import asyncio
 import base64
 import logging
 import uuid
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from google import genai
@@ -28,6 +30,7 @@ from backend.core.models import (
   Criterion,
   Guideline,
   GuidelineCreatePayload,
+  GuidelineStatus,
   GuidelineUpdatePayload,
 )
 from backend.core.storage import firestore_db
@@ -147,6 +150,69 @@ async def _extract_guideline_from_doc(file_uri: str, mime_type: str) -> Guidelin
     ) from e
 
 
+async def _process_guideline_async(
+  guideline_id: str,
+  file_uri: str,
+  mime_type: str,
+  name: str,
+  description: str,
+  applicable_categories: list[Category],
+) -> None:
+  """
+  Background task to process guideline document with AI.
+  Updates the guideline status in Firestore as it progresses.
+  """
+  guideline_ref = firestore_db.collection("guidelines").document(guideline_id)
+
+  try:
+    # Update status to IN_PROGRESS
+    await guideline_ref.update(
+      {
+        "status": GuidelineStatus.IN_PROGRESS.value,
+        "progress": 10,
+        "current_step": "Analyzing document with AI...",
+        "last_updated": datetime.now(UTC),
+      }
+    )
+    logger.debug(f"Started processing guideline {guideline_id}")
+
+    # Extract guideline data using AI
+    parsed_guideline = await _extract_guideline_from_doc(file_uri, mime_type)
+
+    # Update progress
+    await guideline_ref.update(
+      {
+        "progress": 80,
+        "current_step": "Saving extracted criteria...",
+        "last_updated": datetime.now(UTC),
+      }
+    )
+
+    # Update guideline with extracted data
+    await guideline_ref.update(
+      {
+        "criteria": [criterion.model_dump(mode="json") for criterion in parsed_guideline.criteria],
+        "status": GuidelineStatus.COMPLETED.value,
+        "progress": 100,
+        "current_step": "Processing complete",
+        "last_updated": datetime.now(UTC),
+      }
+    )
+
+    logger.info(f"Successfully processed guideline {guideline_id}")
+
+  except Exception as e:
+    logger.error(f"Error processing guideline {guideline_id}: {e}")
+    await guideline_ref.update(
+      {
+        "status": GuidelineStatus.FAILED.value,
+        "error_message": str(e),
+        "current_step": "Processing failed",
+        "last_updated": datetime.now(UTC),
+      }
+    )
+
+
 @router.get(
   "",
   status_code=status.HTTP_200_OK,
@@ -178,9 +244,42 @@ async def list_guidelines(
   return guidelines
 
 
+@router.get(
+  "/{guideline_id}",
+  status_code=status.HTTP_200_OK,
+  response_model=Guideline,
+)
+async def get_guideline(
+  guideline_id: str,
+  current_user: dict = Depends(get_current_user_multi),
+) -> Guideline:
+  """
+  Retrieves a specific guideline by ID, including its processing status.
+  Used for polling guideline processing progress.
+
+  Args:
+      guideline_id: The ID of the guideline to retrieve.
+
+  Returns:
+      The Guideline object with current status and progress.
+
+  Raises:
+      HTTPException: If the guideline is not found.
+  """
+  logger.debug(f"Fetching guideline {guideline_id}")
+  guideline_ref = firestore_db.collection("guidelines").document(guideline_id)
+  doc = await guideline_ref.get()
+
+  if not doc.exists:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Guideline not found")
+
+  guideline = Guideline.model_validate(doc.to_dict())
+  return guideline
+
+
 @router.post(
   "",
-  status_code=status.HTTP_201_CREATED,
+  status_code=status.HTTP_202_ACCEPTED,
   response_model=Guideline,
 )
 async def create_guideline(
@@ -188,28 +287,48 @@ async def create_guideline(
   current_user: dict = Depends(get_current_user_multi),
 ) -> Guideline:
   """
-  Uploads a guideline document, parses it using AI, creates a Guideline object,
-  and persists it in the Firestore database.
+  Uploads a guideline document and starts asynchronous processing.
+  Returns immediately with the guideline in PENDING status.
+  Use GET /guidelines/{guideline_id} to poll for processing status.
   """
   logger.debug(f"Received request to create guideline: {request.name}")
 
+  # Upload file to GCS
   file_content = base64.b64decode(request.file.content)
   file_uri = await _upload_file_to_gcs(file_content, request.file.filename)
 
-  guideline = await _extract_guideline_from_doc(file_uri, request.file.mime_type)
-
-  # Override with user-provided metadata
-  guideline.name = request.name
-  guideline.description = request.description
-  guideline.applicable_categories = request.applicable_categories
-  guideline.file_uri = file_uri
-  guideline.guideline_version_id = "1"
+  # Create initial guideline with PENDING status
+  guideline = Guideline(
+    guideline_id=f"guide_{uuid.uuid4().hex[:10]}",
+    guideline_version_id="1",
+    name=request.name,
+    description=request.description,
+    file_uri=file_uri,
+    applicable_categories=request.applicable_categories,
+    criteria=[],
+    status=GuidelineStatus.PENDING,
+    progress=0,
+    current_step="Uploading document...",
+  )
 
   # Persist to Firestore
   logger.debug(f"Creating guideline with id: {guideline.guideline_id}")
   guideline_ref = firestore_db.collection("guidelines").document(guideline.guideline_id)
   await guideline_ref.set(guideline.model_dump(mode="json"))
-  logger.debug(f"Successfully created guideline: {guideline.guideline_id}")
+
+  # Start background processing
+  asyncio.create_task(
+    _process_guideline_async(
+      guideline.guideline_id,
+      file_uri,
+      request.file.mime_type,
+      request.name,
+      request.description,
+      request.applicable_categories,
+    )
+  )
+
+  logger.debug(f"Successfully created guideline: {guideline.guideline_id}, processing started")
   return guideline
 
 

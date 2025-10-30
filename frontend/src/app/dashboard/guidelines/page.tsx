@@ -40,6 +40,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { GuidelineProcessingModal } from '@/components/GuidelineProcessingModal';
 
 export default function GuidelinesPage() {
   const [guidelines, setGuidelines] = useState<Guideline[]>([]);
@@ -194,6 +195,8 @@ function UploadGuidelineDialog({ isOpen, onClose, onUploadSuccess }: UploadGuide
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [processingGuidelineId, setProcessingGuidelineId] = useState<string | null>(null);
+  const [isProcessingModalOpen, setIsProcessingModalOpen] = useState(false);
 
   useEffect(() => {
     if (!isOpen) {
@@ -267,8 +270,12 @@ function UploadGuidelineDialog({ isOpen, onClose, onUploadSuccess }: UploadGuide
           }
       };
       console.log('Submitting guideline creation request:', request);
-      await guidelinesAPI.createGuideline(request);
-      onUploadSuccess();
+      const guideline = await guidelinesAPI.createGuideline(request);
+
+      // Close upload dialog and open processing modal
+      onClose();
+      setProcessingGuidelineId(guideline.guideline_id);
+      setIsProcessingModalOpen(true);
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'An unknown error occurred';
       setError(errorMessage);
@@ -364,6 +371,18 @@ function UploadGuidelineDialog({ isOpen, onClose, onUploadSuccess }: UploadGuide
           </DialogFooter>
         </form>
       </DialogContent>
+      <GuidelineProcessingModal
+        isOpen={isProcessingModalOpen}
+        onClose={() => setIsProcessingModalOpen(false)}
+        guidelineId={processingGuidelineId}
+        onProcessingComplete={() => {
+          onUploadSuccess();
+        }}
+        onProcessingFailed={() => {
+          alert('Guideline processing failed. Please try again.');
+        }}
+        guidelineName={name}
+      />
     </Dialog>
   );
 }

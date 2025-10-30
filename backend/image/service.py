@@ -281,7 +281,7 @@ class ImageService:
       enhanced_prompt += "\n\nIMPORTANT (Should Follow):\n"
       enhanced_prompt += "\n".join(warning_constraints)
 
-    enhanced_prompt += "\n\nEnsure the generated image adheres to these brand guidelines."
+    enhanced_prompt += "\n\nEnsure the generated image adheres to these brand guidelines and to the user's instructions. Do NOT add text to the image unless you were explicitly instructed to do so in the generation prompt. The guidelines may include guidance around text, for you to apply when text is present in the image. It may also include guidance around things that are not in the image. You're otherwise not supposed to be adding text or any additional content yourself if the generation/edit instruction didn't ask you to. The guidelines are for brand alignment guidance, not instructions on what to generate"
 
     return enhanced_prompt
 
@@ -590,7 +590,10 @@ class ImageService:
     text_prompt = self._extract_text_prompt(parts)
 
     # Enhance prompt with brand guidelines if provided
-    text_prompt = await self._build_brand_aligned_prompt(text_prompt, guideline_ids)
+    text_prompt += "\n"
+    text_prompt += await self._build_brand_aligned_prompt(text_prompt, guideline_ids)
+
+    logger.debug(f"Image edit text prompt: {text_prompt}")
 
     images = self._extract_images(parts)
 
@@ -628,7 +631,7 @@ class ImageService:
             for part_idx, part in enumerate(candidate.content.parts):
               logger.debug(f"  Part {part_idx} type: {type(part)}, has inline_data: {hasattr(part, 'inline_data')}")
               if hasattr(part, "text"):
-                logger.debug(f"  Part {part_idx} has text: {part.text[:100] if part.text else 'None'}...")
+                logger.debug(f"  Part {part_idx} has text: {part.text if part.text else 'None'}...")
 
       # Prepare for GCS saving
       timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")

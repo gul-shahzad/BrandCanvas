@@ -70,19 +70,9 @@ class BrandAlignmentPrompts:
 
   BRAND_COMPLIANCE_EDITOR = """You are an expert image editor specializing in
 brand compliance. Your goal is to modify images to align with brand guidelines
-while preserving the core message and composition. Focus on:
-- Adjusting colors to match brand palette
-- Ensuring proper logo placement and sizing
-- Maintaining brand-appropriate tone and style
-- Preserving the marketing message and call-to-action"""
+while preserving the core message and composition."""
 
-  BRAND_ASSESSMENT = """Analyze this image for brand guideline compliance.
-Check for:
-- Color palette adherence
-- Logo usage and placement
-- Typography consistency
-- Visual style alignment
-- Overall brand representation"""
+  BRAND_ASSESSMENT = """Analyze this image for brand guideline compliance."""
 
 
 # Utility functions for prompt construction

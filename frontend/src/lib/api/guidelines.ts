@@ -110,11 +110,30 @@ export class GuidelinesAPIClient extends AuthenticatedAPIClient {
   }
 
   /**
+   * Get a specific guideline by ID (for polling status)
+   */
+  async getGuideline(guidelineId: string): Promise<Guideline> {
+    const response = await this.authenticatedFetch(
+      `${this.baseUrl}/api/v1/guidelines/${guidelineId}`,
+      {
+        method: 'GET',
+      }
+    );
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.detail || 'Failed to get guideline');
+    }
+
+    return response.json();
+  }
+
+  /**
    * Delete a guideline
    */
   async deleteGuideline(guidelineId: string): Promise<void> {
     const response = await this.authenticatedFetch(
-      `${this.baseUrl}/api/v1/guidelines/${guidelineId}`, 
+      `${this.baseUrl}/api/v1/guidelines/${guidelineId}`,
       {
         method: 'DELETE',
       }

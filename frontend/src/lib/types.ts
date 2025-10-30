@@ -73,6 +73,10 @@ export type Guideline = {
   applicable_categories: Category[];
   created_at?: string; // ISO 8601 date string
   criteria?: Criteria[];
+  status?: GuidelineStatus;
+  progress?: number;
+  current_step?: string;
+  error_message?: string;
 };
 
 // Campaign related types
@@ -84,6 +88,13 @@ export enum CampaignStatus {
 }
 
 export enum ReportStatus {
+  PENDING = 'PENDING',
+  IN_PROGRESS = 'IN_PROGRESS',
+  COMPLETED = 'COMPLETED',
+  FAILED = 'FAILED'
+}
+
+export enum GuidelineStatus {
   PENDING = 'PENDING',
   IN_PROGRESS = 'IN_PROGRESS',
   COMPLETED = 'COMPLETED',

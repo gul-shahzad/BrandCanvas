@@ -45,6 +45,13 @@ class ReportStatus(str, Enum):
   FAILED = "FAILED"
 
 
+class GuidelineStatus(str, Enum):
+  PENDING = "PENDING"
+  IN_PROGRESS = "IN_PROGRESS"
+  COMPLETED = "COMPLETED"
+  FAILED = "FAILED"
+
+
 class CriterionRubric(BaseModel):
   """A record for storing a question, its ground truth answer, and justification."""
 
@@ -121,7 +128,11 @@ class Guideline(BaseModel):
   description: str
   file_uri: str
   applicable_categories: list[Category]
-  criteria: list[Criterion]
+  criteria: list[Criterion] = Field(default_factory=list)
+  status: GuidelineStatus = Field(default=GuidelineStatus.PENDING, description="Processing status of the guideline")
+  progress: int = Field(default=0, description="Progress percentage (0-100)")
+  current_step: str = Field(default="", description="Description of current processing step")
+  error_message: str | None = Field(default=None, description="Error message if processing failed")
   created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
   last_updated: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
