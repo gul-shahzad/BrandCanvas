@@ -198,7 +198,7 @@ export function EvaluationProgressModal({
       case ReportStatus.PENDING:
         return <AlertCircle className="h-5 w-5 text-yellow-500" />;
       case ReportStatus.IN_PROGRESS:
-        return <Loader2 className="h-5 w-5 animate-spin text-blue-500" />;
+        return <Loader2 className="h-5 w-5 animate-spin text-white" />;
       case ReportStatus.COMPLETED:
         return <CheckCircle className="h-5 w-5 text-green-500" />;
       case ReportStatus.FAILED:

@@ -145,7 +145,6 @@ export default function GuidelinesPage() {
         onUploadSuccess={() => {
           setIsUploadDialogOpen(false);
           fetchGuidelines();
-          alert("Upload Successful: Your new guideline is being processed.");
         }}
       />
 
