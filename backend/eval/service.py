@@ -90,6 +90,7 @@ Given a source prompt, your task is to create a set of precise Yes/No questions 
 **Instructions:**
 
 **Part 1: Prompt Fidelity Questions (DSG)**
+IMPORTANT: Skip this step if the prompt is "Uploaded by user" or similar generic text.
 - Analyze the source prompt and break it down into its key components.
 - In the JSON output, create a "keywords" string where each component is enclosed in numbered brackets, like `{{1}}[component]`.
 - Generate multiple Yes/No questions for each identified component.
