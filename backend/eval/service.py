@@ -97,10 +97,10 @@ IMPORTANT: Skip this step if the prompt is "Uploaded by user" or similar generic
 
 **Part 2: General Quality Questions (GQM)**
 - Generate additional Yes/No questions that address the following general quality dimensions:
-  - **Object Permanence & Consistency:** Do objects or characters maintain a consistent appearance?
-  - **Plausibility & Realism:** Do interactions like lighting and shadows appear natural?
-  - **Aesthetic Quality:** Is the asset free of obvious visual glitches, artifacts, or excessive blur?
-  - **Natural Movement (for video):** Is movement fluid and not distorted?
+  - **Object Permanence & Consistency:** Do objects or characters maintain a consistent appearance, position, and presence? Crucially, do characters or key objects unnaturally disappear, reappear, or teleport within what should be a continuous scene?
+  - **Plausibility & Realism:** Do interactions like lighting, shadows, and basic physics appear natural? Do people and objects interact plausibly (e.g., not passing through solid items)?
+  - **Aesthetic Quality:** Is the asset free of obvious visual glitches, artifacts, or excessive blur? Is the scene free of unnatural "morphing" (e.g., one object distorting into another, or one person's features blending into a different person)?
+  - **Natural Movement (for video):** Is movement fluid and not distorted? If people are present, do they move naturally? Specifically, are transitions between actions (e.g., from walking to sitting, or standing to interacting) shown completely and plausibly? Or do characters "pop" or "snap" instantly from one pose or location to another (e.g., appearing suddenly in a chair instead of the action of sitting down)?
 
 **Formatting Rules:**
 - All questions must be phrased so that a "Yes" answer indicates compliance or high quality.
