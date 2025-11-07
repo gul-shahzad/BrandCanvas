@@ -484,7 +484,7 @@ function UploadAssetModal({ isOpen, onClose, onUploadSuccess }: UploadAssetModal
 
   return (
     <Dialog open={isOpen} onOpenChange={handleClose}>
-      <DialogContent>
+      <DialogContent onInteractOutside={(e) => e.preventDefault()} >
         <DialogHeader>
           <DialogTitle>Upload New Asset</DialogTitle>
           <DialogDescription>
