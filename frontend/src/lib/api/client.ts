@@ -62,8 +62,22 @@ export class AuthenticatedAPIClient {
    * - Production: Uses proxy (service-to-service + IAP)
    * - Localhost: Direct backend call (no auth)
    */
-  protected async authenticatedFetch(url: string, options: RequestInit = {}): Promise<Response> {
+  protected async authenticatedFetch(
+    url: string,
+    options: RequestInit = {}
+  ): Promise<Response> {
     this.useProxy = shouldUseProxy();
+
+    let headers: HeadersInit = {
+      ...options.headers,
+    };
+
+    if (!(options.body instanceof FormData)) {
+      headers = {
+        'Content-Type': 'application/json',
+        ...options.headers,
+      };
+    }
 
     if (this.useProxy) {
       // Use Next.js API proxy route (production with IAP)
@@ -72,10 +86,7 @@ export class AuthenticatedAPIClient {
 
       const response = await fetch(proxyUrl, {
         ...options,
-        headers: {
-          'Content-Type': 'application/json',
-          ...options.headers,
-        },
+        headers,
       });
 
       return response;
@@ -85,10 +96,7 @@ export class AuthenticatedAPIClient {
 
       const response = await fetch(url, {
         ...options,
-        headers: {
-          'Content-Type': 'application/json',
-          ...options.headers,
-        },
+        headers,
       });
 
       return response;

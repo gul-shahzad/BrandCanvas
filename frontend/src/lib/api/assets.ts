@@ -47,7 +47,7 @@ export class AssetsAPIClient extends AuthenticatedAPIClient {
         try {
           const error = await response.json();
           errorMessage = error.detail || errorMessage;
-          
+
           // Check for authentication errors
           if (response.status === 401 || response.status === 403) {
             console.error('Authentication error. Please ensure you are logged in.');
@@ -108,14 +108,7 @@ export class AssetsAPIClient extends AuthenticatedAPIClient {
     formData.append('name', name);
     formData.append('category', category);
 
-    // Determine if we should use the proxy (production with IAP) or direct backend (localhost)
-    const useProxy = typeof window !== 'undefined' && !window.location.hostname.includes('localhost');
-    const url = useProxy
-      ? `/api/proxy/v1/assets/`
-      : `${this.baseUrl}/api/v1/assets/`;
-
-    // For FormData uploads, don't set Content-Type header (browser sets it with boundary)
-    const response = await fetch(url, {
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/assets/`, {
       method: 'POST',
       body: formData,
     });
