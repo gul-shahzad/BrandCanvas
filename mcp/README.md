@@ -53,11 +53,19 @@ make install
 
 ### Environment Variables
 
-The server requires the following environment variables to be set. You can create a `.env` file in the `backend/` directory to manage them.
+The server requires the following environment variables to be set.
+
+1. **Create a `.env` file.** Copy the template:
+
+    ```bash
+    cp .env.template .env
+    ```
+
+2. **Edit the `.env` file.** Open the file and provide values for the following variables:
 
 - `PROJECT_ID`: Your Google Cloud project ID.
 - `LOCATION`: The Google Cloud region for the models (e.g., `us-central1`).
-- `MODEL_NAME`: The name of the generative model to use (e.g., `gemini-1.5-pro-preview-0409`).
+- `MODEL_NAME`: The name of the generative model to use (e.g., `gemini-2.5-flash`).
 
 ## Running the Server
 

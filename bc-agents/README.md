@@ -38,6 +38,30 @@ Other tools handle tasks like searching for files (`search_artifacts_tool`) and 
 - The agent's session state is used to pass information between agents (e.g., the list of files to process, the extracted guidelines, and the final evaluation results).
 - All user-uploaded files, processed guidelines, and evaluation results are stored as versioned artifacts in Google Cloud Storage (GCS) using the ADK's built-in artifact management system.
 
+## Getting Started
+
+To get started with the agent:
+
+1. **Set up environment variables.** Copy the template file to a new `.env` file:
+
+    ```bash
+    cp .env.template .env
+    ```
+
+    Then, open `.env` and fill in the required values.
+
+2. **Install dependencies.**
+
+    ```bash
+    make install
+    ```
+
+3. **Run the agent.** This will start the agent's web UI.
+
+    ```bash
+    make run
+    ```
+
 ## Configuration
 
 The agents require the following environment variables:
