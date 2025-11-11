@@ -1,6 +1,8 @@
 # Brand Aligner Agent Architecture
 
-This document provides a visual representation of the Brand Aligner agent's architecture, detailing the flow of information between the user, the agent components, the MCP backend, and Google Cloud services.
+This document provides a visual representation of the Brand Aligner agent's consolidated, in-process architecture.
+
+The agent's logic is self-contained. The backend services (`GuidelineService`, `EvalService`) run as part of the agent's own process, and the agent's tools invoke these services directly without making network calls.
 
 ```mermaid
 graph TD
@@ -8,39 +10,43 @@ graph TD
         User
     end
 
-    subgraph AGENTS [ADK Agents]
-        style Orchestrator fill:#d4edff,stroke:#333,stroke-width:2px
-        Orchestrator["OrchestratorAgent"]
-        Planner["PlannerAgent"]
-        GuidelineLoop["GuidelineLoop"]
-        AssetLoop["AssetLoop"]
-        Summarizer["SummarizerAgent"]
+    subgraph AGENT_PROCESS [Agent Process]
+        style AGENTS fill:#d4edff,stroke:#333,stroke-width:2px
+        style TOOLS fill:#e2ffe2,stroke:#333,stroke-width:1px
+        style SERVICES fill:#fff0d4,stroke:#333,stroke-width:1px
+
+        subgraph AGENTS [ADK Agents]
+            Orchestrator["OrchestratorAgent"]
+            Planner["PlannerAgent"]
+            GuidelineLoop["GuidelineLoop"]
+            AssetLoop["AssetLoop"]
+            Summarizer["SummarizerAgent"]
+        end
+
+        subgraph TOOLS [Agent Tools]
+            GuidelineTool["guideline_processor_tool"]
+            AssetTool["asset_evaluator_tool"]
+            ArtifactTools["search/save artifacts"]
+        end
+
+        subgraph SERVICES [In-Process Services]
+            GuidelineService["GuidelineService"]
+            EvalService["EvalService"]
+        end
 
         Orchestrator -- "1. Run Planner" --> Planner
         Orchestrator -- "2. Run Guideline Loop" --> GuidelineLoop
         Orchestrator -- "3. Run Asset Loop" --> AssetLoop
         Orchestrator -- "4. Run Summarizer" --> Summarizer
+
+        GuidelineLoop -- "calls tool" --> GuidelineTool
+        AssetLoop -- "calls tool" --> AssetTool
+        Planner -- "calls" --> ArtifactTools
+
+        GuidelineTool -- "Invokes" --> GuidelineService
+        AssetTool -- "Invokes" --> EvalService
     end
 
-    subgraph TOOLS [Agent Tools]
-        style GuidelineTool fill:#e2ffe2,stroke:#333,stroke-width:1px
-        style AssetTool fill:#e2ffe2,stroke:#333,stroke-width:1px
-        style ArtifactTools fill:#e2ffe2,stroke:#333,stroke-width:1px
-
-        GuidelineTool["guideline_processor_tool"]
-        AssetTool["asset_evaluator_tool"]
-        ArtifactTools["search/save artifacts"]
-    end
-
-    subgraph MCP [MCP Backend]
-        style MCPServer fill:#fff0d4,stroke:#333,stroke-width:2px
-        MCPServer["FastAPI Server </br> (/process_guideline, /evaluate_asset)"]
-        GuidelineService["GuidelineService"]
-        EvalService["EvalService"]
-
-        MCPServer --> GuidelineService
-        MCPServer --> EvalService
-    end
 
     subgraph CLOUD [Google Cloud]
         style GCS fill:#f8d7da,stroke:#333,stroke-width:1px
@@ -52,15 +58,7 @@ graph TD
     %% --- Connections ---
 
     User -- "Provides Prompt & Files" --> Planner
-
-    Planner -- "calls" --> ArtifactTools
     ArtifactTools -- "Reads/Writes Artifacts" --> GCS
-
-    GuidelineLoop -- "calls tool for each guideline" --> GuidelineTool
-    GuidelineTool -- "HTTP POST" --> MCPServer
-
-    AssetLoop -- "calls tool for each asset" --> AssetTool
-    AssetTool -- "HTTP POST" --> MCPServer
 
     GuidelineService -- "Reads Guideline Doc" --> GCS
     GuidelineService -- "Extracts Criteria via LLM" --> GenModels
@@ -70,6 +68,5 @@ graph TD
 
     Summarizer -- "Presents Final Report" --> User
 
-    style MCP fill:#e1bee7,stroke:#333,stroke-width:2px
     style CLOUD fill:#e3f2fd,stroke:#333,stroke-width:2px
 ```

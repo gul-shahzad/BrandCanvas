@@ -63,28 +63,33 @@ class AssetEvaluation(BaseModel):
   final_score: float
 
 
-class AssetEvaluationList(BaseModel):
-  """A list of asset evaluations."""
-
-  evaluations: list[AssetEvaluation]
-
-
 class Criterion(BaseModel):
-  criterion_id: str = Field(..., description="Unique identifier for the criterion")
+  criterion_id: str = Field(
+    default_factory=lambda: f"criterion_{uuid.uuid4().hex[:10]}",
+    description="Unique identifier for the criterion",
+  )
   name: str
   criterion_value: str
   severity: Severity
 
 
-class Guideline(BaseModel):
+class GuidelineBase(BaseModel):
   guideline_id: str = Field(
     default_factory=lambda: f"guide_{uuid.uuid4().hex[:10]}",
     description="Unique identifier for the guideline",
   )
   name: str
   description: str
-  file_uri: str
   criteria: list[Criterion]
+
+
+class Guideline(GuidelineBase):
+  file_uri: str
+
+
+class GuidelineResponse(GuidelineBase):
+  applicable_categories: list[Category]
+  created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
 class Asset(BaseModel):
@@ -93,9 +98,3 @@ class Asset(BaseModel):
   asset_prompt: str
   category: Category
   video_reference_image_uris: list[str] = Field(default_factory=list)
-
-
-class EvaluationRequest(BaseModel):
-  assets: list[Asset] = Field(default_factory=list)
-  guidelines: list[Guideline] = Field(default_factory=list)
-  additional_guidance: str = ""

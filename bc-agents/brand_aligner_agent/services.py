@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Provides a service for the multimodal evaluation of generated media."""
+"""Provides services for guideline processing and multimodal evaluation."""
 
 #  pylint: disable=logging-fstring-interpolation
 #  pylint: disable=broad-exception-caught
@@ -27,6 +27,8 @@ import re
 import numpy as np
 import pandas as pd
 import vertexai
+from google import genai
+from google.genai import types as genai_types
 from vertexai.generative_models import GenerativeModel
 from vertexai.preview.evaluation import (
   CustomOutputConfig,
@@ -39,9 +41,11 @@ from vertexai.preview.evaluation import (
 from .models import (
   Asset,
   AssetEvaluation,
+  Category,
   CriterionRubric,
   CriterionVerdict,
-  EvalGuideline,
+  Guideline,
+  GuidelineResponse,
   GuidelineVerdict,
   Severity,
 )
@@ -49,6 +53,99 @@ from .models import (
 logging.basicConfig(level=logging.DEBUG)
 logger = logging.getLogger(__name__)
 
+
+# --- Guideline Service ---
+
+GUIDELINE_EXTRACTION_PROMPT = """
+You are an expert in brand marketing and identity. Your task is to analyze the provided
+brand guideline document and extract its core components into a structured JSON format.
+
+The document is provided as a file.
+
+Analyze the document and generate a JSON object containing:
+1.  `name`: A concise and descriptive name for the guideline document
+     (e.g., "Acme Corp Visual Identity Guide 2024").
+2.  `description`: A brief, one-sentence summary of the guideline's purpose.
+3.  `applicable_categories`: A list of categories where this guideline applies.
+     Choose from: {categories}.
+4.  `criteria`: A list of specific, actionable rules from the document.
+    For each criterion, provide:
+    - `name`: A short title for the rule (e.g., "Logo Clear Space").
+    - `criterion_value`: The exact rule or instruction from the document.
+    - `severity`: The importance of the rule. Assign 'BLOCKER' if the rule is a "must"
+or "always" and 'WARNING' if it is a "should" or a recommendation.
+
+Your output MUST be a single JSON object. Do not include any other text or explanations
+before or after the JSON.
+
+Example Output Format:
+{{
+  "name": "Example Brand Guide",
+  "description": "Guidelines for visual and written content.",
+  "applicable_categories": ["IMAGE", "VIDEO"],
+  "criteria": [
+    {{
+      "name": "Logo Usage",
+      "criterion_value": "The company logo must always be displayed in the top-left
+      corner and should not be altered.",
+      "severity": "BLOCKER"
+    }},
+    {{
+      "name": "Primary Color Palette",
+      "criterion_value": "Use primarily blue (#0000FF) and white (#FFFFFF) for all
+      marketing materials.",
+      "severity": "WARNING"
+    }}
+  ]
+}}
+
+Now, analyze the provided document and generate the JSON.
+"""
+
+
+class GuidelineService:
+  def __init__(self, project_id: str, location: str, model_name: str):
+    self.project_id = project_id
+    self.location = location
+    self.model_name = model_name
+
+  async def extract_guideline_from_doc(self, file_uri: str, mime_type: str) -> GuidelineResponse:
+    """Extracts structured guideline data from a document using Gemini."""
+    try:
+      client = genai.Client(
+        vertexai=True,
+        project=self.project_id,
+        location=self.location,
+      )
+      category_enums = [cat.value for cat in Category]
+      prompt = GUIDELINE_EXTRACTION_PROMPT.format(categories=", ".join(category_enums))
+      guideline_file = genai_types.Part.from_uri(file_uri=file_uri, mime_type=mime_type)
+      contents = genai_types.Content(
+        role="user",
+        parts=[genai_types.Part.from_text(text=prompt), guideline_file],
+      )
+
+      logger.info("Sending document to Gemini for extraction: %s...", file_uri)
+      response = await client.aio.models.generate_content(
+        model=self.model_name,
+        contents=contents,
+        config={
+          "response_mime_type": "application/json",
+          "response_schema": GuidelineResponse,
+        },
+      )
+      if not response.parsed:
+        raise ValueError("No parsed response from Gemini.")
+
+      parsed_guideline = GuidelineResponse.model_validate(response.parsed)
+      logger.info("Successfully extracted guideline data from Gemini.")
+      return parsed_guideline
+    except Exception as e:
+      logger.error(f"Error during Gemini processing: {e}")
+      raise Exception(f"Failed to process document with AI: {str(e)}") from e
+
+
+# --- Eval Service ---
 
 DSG_RUBRIC_GENERATION_PROMPT = """
 Given a source prompt, your task is to create a set of precise Yes/No questions to check for two things:
@@ -267,7 +364,7 @@ def _parse_validator_results(results: list[str]):
   return {"verdicts": verdicts}
 
 
-def _compute_scores_from_result(df: pd.DataFrame, guideline: EvalGuideline | None = None):
+def _compute_scores_from_result(df: pd.DataFrame, guideline: Guideline | None = None):
   """Computes final scores and verdicts from the evaluation result table."""
   scores = []
   criterion_verdicts = []
@@ -332,7 +429,7 @@ class EvalService:
   def evaluate_asset(
     self,
     asset: Asset,
-    guidelines: list[EvalGuideline],
+    guidelines: list[Guideline],
     additional_guidance: str,
   ) -> AssetEvaluation:
     """Evaluates a single visual asset against a set of guidelines using the Vertex AI Eval Service."""
@@ -345,7 +442,7 @@ class EvalService:
     guideline_scores = []
 
     # Step 1: Evaluate for DSG + GQM (Prompt Adherence & Quality)
-    if prompt:
+    if prompt and prompt != "No prompt":
       dsg_score, dsg_verdicts = self._run_evaluation_task(
         prompt_template=DSG_RUBRIC_GENERATION_PROMPT,
         prompt_params={"source_prompt": prompt},
@@ -407,7 +504,7 @@ class EvalService:
     asset_uri: str,
     reference_image_paths: list[str],
     guideline_id: str,
-    guideline: EvalGuideline | None = None,
+    guideline: Guideline | None = None,
   ):
     """Helper to configure and run a single EvalTask by separating rubric generation from validation."""
     rubric_gen_config = RubricGenerationConfig(
@@ -459,7 +556,7 @@ class EvalService:
 
       return _compute_scores_from_result(metrics_table, guideline)
     except Exception:
-      logger.exception("Error during EvalTask for guideline '{guideline_id}'")
+      logger.exception(f"Error during EvalTask for guideline '{guideline_id}'")
       return 0.0, []
 
 
@@ -467,7 +564,7 @@ def _get_mime_type(file_path: str) -> str:
   """Guesses the MIME type of a file based on its extension."""
   p = pathlib.Path(file_path)
   f = os.path.basename(file_path)
-  file_name = f if '.' in f else str(p.parents[0]).replace(f'{str(p.parents[1])}/', '')
+  file_name = f if "." in f else str(p.parents[0]).replace(f"{str(p.parents[1])}/", "")
   logger.info(f"Determining MIME type for file: {file_name}")
   mime_type, _ = mimetypes.guess_type(file_name)
   if not mime_type:

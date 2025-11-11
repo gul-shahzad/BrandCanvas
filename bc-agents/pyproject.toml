@@ -4,10 +4,12 @@ version = "0.1.0"
 description = "Brand Canvas Agents"
 requires-python = ">=3.12"
 dependencies = [
-    "asyncio>=4.0.0",
     "google-adk>=1.18.0",
+    "google-cloud-aiplatform[adk,agent-engines,evaluation]>=1.126.1",
     "google-cloud-storage>=3.5.0",
-    "httpx>=0.28.1",
+    "google-genai>=1.49.0",
+    "pandas>=2.3.2",
+    "numpy>=2.3.2",
 ]
 
 [project.optional-dependencies]

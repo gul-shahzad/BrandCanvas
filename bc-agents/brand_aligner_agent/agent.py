@@ -24,7 +24,7 @@ from google.adk.events import Event
 from google.adk.models import LlmResponse, LlmRequest
 from google.adk.tools import load_artifacts
 
-from brand_aligner_agent.tools import (
+from .tools import (
   append_to_list_tool,
   asset_evaluator_tool,
   format_guideline_tool,
