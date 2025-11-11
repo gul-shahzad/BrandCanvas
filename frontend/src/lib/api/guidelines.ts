@@ -55,7 +55,7 @@ export class GuidelinesAPIClient extends AuthenticatedAPIClient {
   async listGuidelines(): Promise<Guideline[]> {
     const url = `${this.baseUrl}/api/v1/guidelines`;
     console.log('Attempting to fetch guidelines from:', url);
-    
+
     try {
       const response = await this.authenticatedFetch(url, {
         method: 'GET',
@@ -69,7 +69,7 @@ export class GuidelinesAPIClient extends AuthenticatedAPIClient {
         try {
           const error = await response.json();
           errorMessage = error.detail || errorMessage;
-          
+
           // Check for authentication errors
           if (response.status === 401 || response.status === 403) {
             console.error('Authentication error. Please ensure you are logged in.');
@@ -95,7 +95,7 @@ export class GuidelinesAPIClient extends AuthenticatedAPIClient {
    */
   async getGuidelineCriteria(guidelineId: string): Promise<Criteria[]> {
     const response = await this.authenticatedFetch(
-      `${this.baseUrl}/api/v1/guidelines/${guidelineId}/criteria/`, 
+      `${this.baseUrl}/api/v1/guidelines/${guidelineId}/criteria`,
       {
         method: 'GET',
       }

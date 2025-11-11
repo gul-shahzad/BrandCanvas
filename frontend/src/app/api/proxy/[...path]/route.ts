@@ -114,9 +114,11 @@ async function proxyRequest(
     // Build headers
     // Note: Using 'User-Context' instead of 'X-User-Context' to avoid Cloud Run filtering
     const headers: HeadersInit = {
-      'Content-Type': 'application/json',
       'User-Context': JSON.stringify(userContext),
     };
+
+    const contentType = request.headers.get('Content-Type') || 'application/json';
+    headers['Content-Type'] = contentType;
 
     // Add service token (required for Cloud Run authentication)
     if (serviceToken) {
@@ -127,25 +129,19 @@ async function proxyRequest(
     }
 
     // Get request body for non-GET requests
-    let body: string | undefined;
-    if (method !== 'GET' && method !== 'HEAD') {
-      try {
-        body = await request.text();
-      } catch (error) {
-        // No body or failed to read
-        body = undefined;
-      }
-    }
+    const body = (method !== 'GET' && method !== 'HEAD') ? request.body : undefined;
 
     // Make the proxied request
     const response = await fetch(url.toString(), {
       method,
       headers,
       body,
+      // @ts-expect-error: 'duplex' is required for streaming bodies but missing from RequestInit types
+      duplex: 'half',
     });
 
     // Get response body
-    const responseBody = await response.text();
+    const responseBody = response.status === 204 ? null : await response.text();
 
     // Return the response
     return new NextResponse(responseBody, {

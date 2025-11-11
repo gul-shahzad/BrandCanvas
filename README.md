@@ -103,9 +103,9 @@ For a brand new deployment on GCP, use the automated bootstrap script:
    cd terraform && terraform apply
 
    # Deploy via Cloud Build (using the service account created by bootstrap)
-   gcloud builds submit \
+   gcloud beta builds submit \
      --config=cloudbuild.yaml \
-     --service-account=projects/YOUR_PROJECT_ID/serviceAccounts/brand-canvas-sa@YOUR_PROJECT_ID.iam.gserviceaccount.com
+     --service-account=projects/YOUR_PROJECT_ID/serviceAccounts/brand-canvas-build-sa@YOUR_PROJECT_ID.iam.gserviceaccount.com
    ```
 
    Replace `YOUR_PROJECT_ID` with your actual GCP project ID.

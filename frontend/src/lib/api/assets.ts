@@ -108,7 +108,7 @@ export class AssetsAPIClient extends AuthenticatedAPIClient {
     formData.append('name', name);
     formData.append('category', category);
 
-    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/assets/`, {
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/assets`, {
       method: 'POST',
       body: formData,
     });
@@ -125,7 +125,7 @@ export class AssetsAPIClient extends AuthenticatedAPIClient {
    * Create a new asset from a GCS path
    */
   async createAssetFromGCS(request: { name: string; category: string; prompt: string; gcs_path: string; thumbnail_gcs_path?: string; tags?: string[] }): Promise<AssetGroup> {
-    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/assets/from-gcs/`, {
+    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/assets/from-gcs`, {
       method: 'POST',
       body: JSON.stringify(request),
     });
