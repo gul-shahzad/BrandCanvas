@@ -1,0 +1,6 @@
+.venv
+.env.template
+.gitignore
+brand_aligner_agent/__pycache__/
+*llms*.txt
+*.md
