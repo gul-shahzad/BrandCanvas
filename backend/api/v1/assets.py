@@ -41,7 +41,7 @@ class UpdateAssetGroupRequest(BaseModel):
 
 
 # --- API Endpoints ---
-@router.post("/", response_model=AssetGroup, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=AssetGroup, status_code=status.HTTP_201_CREATED)
 async def upload_asset(
   file: UploadFile = File(...),
   name: str = Form(...),

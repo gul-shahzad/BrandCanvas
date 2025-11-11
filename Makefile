@@ -11,11 +11,10 @@ help:
 	@echo "  make clean    - Remove cache files"
 
 install:
-	uv sync
+	uv sync && cd frontend && npm install
 
 auth:
 	gcloud auth login --update-adc
-
 
 run:
 	@echo "Starting backend and frontend..."
@@ -37,7 +36,6 @@ lint:
 
 test:
 	uv run pytest -v
-
 
 clean:
 	find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
