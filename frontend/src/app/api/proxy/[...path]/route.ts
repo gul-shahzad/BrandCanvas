@@ -112,23 +112,20 @@ async function proxyRequest(
     });
 
     // Build headers
-    // Note: Using 'User-Context' instead of 'X-User-Context' to avoid Cloud Run filtering
-    const headers: HeadersInit = {
-      'User-Context': JSON.stringify(userContext),
-    };
+    const headers = new Headers();
 
-    const contentType = request.headers.get('Content-Type') || 'application/json';
-    headers['Content-Type'] = contentType;
-
-    // Add service token (required for Cloud Run authentication)
+    // Add Context & Auth
+    headers.set('User-Context', JSON.stringify(userContext));
     if (serviceToken) {
-      headers['Authorization'] = `Bearer ${serviceToken}`;
-      console.log('Added service account OIDC token to Authorization header');
-    } else {
-      console.warn('No service token available - backend call may fail if auth is required');
+      headers.set('Authorization', `Bearer ${serviceToken}`);
     }
 
-    // Get request body for non-GET requests
+    const incomingContentType = request.headers.get('Content-Type');
+    if (incomingContentType) {
+      headers.set('Content-Type', incomingContentType);
+    }
+
+    // Handle Body
     const body = (method !== 'GET' && method !== 'HEAD') ? request.body : undefined;
 
     // Make the proxied request
@@ -136,27 +133,39 @@ async function proxyRequest(
       method,
       headers,
       body,
-      // @ts-expect-error: 'duplex' is required for streaming bodies but missing from RequestInit types
-      duplex: 'half',
+      // @ts-expect-error: 'duplex' is required for streaming bodies in Node envs
+      duplex: body ? 'half' : undefined,
     });
 
-    // Get response body
-    const responseBody = response.status === 204 ? null : await response.text();
+    // 1. Check for No Content status (204)
+    if (response.status === 204) {
+      return new NextResponse(null, {
+        status: 204,
+        statusText: response.statusText,
+      });
+    }
 
-    // Return the response
+    // 2. Read as Buffer (Prevents corruption of images/files)
+    const responseBody = await response.arrayBuffer();
+
+    // 3. Determine correct response Content-Type
+    const responseContentType = response.headers.get('Content-Type') || 'application/json';
+
     return new NextResponse(responseBody, {
       status: response.status,
       statusText: response.statusText,
       headers: {
-        'Content-Type': response.headers.get('Content-Type') || 'application/json',
+        'Content-Type': responseContentType,
       },
     });
+
   } catch (error) {
     console.error('Proxy error:', error);
 
+    // Return a valid JSON error so the frontend doesn't crash with "Unexpected token <"
     return new NextResponse(
       JSON.stringify({
-        error: error instanceof Error ? error.message : 'Proxy request failed',
+        detail: error instanceof Error ? error.message : 'Proxy request failed',
       }),
       {
         status: 500,
