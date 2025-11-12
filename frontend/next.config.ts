@@ -20,7 +20,7 @@ const nextConfig: NextConfig = {
   output: 'standalone', // Enable standalone output for Docker deployment
   experimental: {
     serverActions: {
-      bodySizeLimit: '4.5mb', // Increase for video uploads if needed
+      bodySizeLimit: '1000mb',
     },
   },
   typescript: {
@@ -57,7 +57,7 @@ const nextConfig: NextConfig = {
     if (process.env.NODE_ENV !== 'production') {
       return [];
     }
-    
+
     return [
       {
         source: '/(.*)',
