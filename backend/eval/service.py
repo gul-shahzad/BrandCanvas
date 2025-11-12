@@ -223,18 +223,25 @@ Analyze the visual asset (image or video) below carefully. For each question, pr
 - "N/A" means the question is not applicable to the asset (e.g., a question about logo visibility for an image with no logo).
 - "Justification" should be a concise explanation (1-2 sentences) of why you chose the verdict.
 
+Your output MUST be a single JSON object containing a list of "verdicts". Each item in the list should be an object with "question", "verdict", and "justification".
+
 {rubrics}
 
 # Visual Asset
 {response}
 
 # Output Format
-Provide your answer for each question in the following format.
-<question>
-Question: [Question Text]
-Verdict: [Yes|No|N/A]
-Justification: [Brief explanation for the verdict]
-</question>
+{{
+  "verdicts": [
+    {{
+      "question": "Question Text",
+      "verdict": "Yes|No|N/A",
+      "justification": "Brief explanation for the verdict"
+    }}
+  ]
+}}
+
+# Output
 """
 
 _QUESTION_BLOCK_REGEX = re.compile(r"<question>(.*?)</question>", re.DOTALL)
@@ -270,24 +277,41 @@ def _parse_json_to_rubrics(json_response: str):
 
 
 def _parse_validator_results(results: list[str]):
-  """Custom parsing function for the rubric validation step."""
+  """
+  Custom parsing function for the rubric validation step.
+  It can handle both JSON and the legacy text format.
+  """
   verdicts = {}
   for result in results:
-    question_blocks = _QUESTION_BLOCK_REGEX.findall(result)
-    for block in question_blocks:
-      question_match = _QUESTION_REGEX.search(block)
-      verdict_match = _VERDICT_REGEX.search(block)
-      justification_match = _JUSTIFICATION_REGEX.search(block)
+    try:
+      # Try parsing as JSON first
+      clean_response = re.sub(r"(.*```json|```.*)", "", result.strip(), flags=re.DOTALL)
+      data = json.loads(clean_response)
+      for verdict_data in data.get("verdicts", []):
+        question = verdict_data.get("question", "").strip().lower()
+        if question:
+          verdicts[question] = {
+            "verdict": verdict_data.get("verdict", "no verdict").strip().lower(),
+            "justification": verdict_data.get("justification", "").strip(),
+          }
+    except (json.JSONDecodeError, AttributeError):
+      # Fallback to regex parsing for backward compatibility or malformed JSON
+      logger.warning(f"Could not parse validator result as JSON, falling back to regex: {result}")
+      question_blocks = _QUESTION_BLOCK_REGEX.findall(result)
+      for block in question_blocks:
+        question_match = _QUESTION_REGEX.search(block)
+        verdict_match = _VERDICT_REGEX.search(block)
+        justification_match = _JUSTIFICATION_REGEX.search(block)
 
-      if question_match and verdict_match and justification_match:
-        question = question_match.group(1).strip().lower()
-        verdict = verdict_match.group(1).strip().lower()
-        justification = justification_match.group(1).strip()
+        if question_match and verdict_match and justification_match:
+          question = question_match.group(1).strip().lower()
+          verdict = verdict_match.group(1).strip().lower()
+          justification = justification_match.group(1).strip()
 
-        verdicts[question] = {
-          "verdict": verdict,
-          "justification": justification,
-        }
+          verdicts[question] = {
+            "verdict": verdict,
+            "justification": justification,
+          }
 
   return {"verdicts": verdicts}
 

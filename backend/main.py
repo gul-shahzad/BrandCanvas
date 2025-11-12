@@ -25,6 +25,7 @@ from backend.api.v1 import (
   guidelines,
   health,
   image,
+  uploads,
   video,
 )
 from backend.core.config import settings
@@ -65,6 +66,7 @@ app.include_router(assets.router, prefix="/api/v1")
 app.include_router(image.router, prefix="/api/v1")
 app.include_router(video.router, prefix="/api/v1")
 app.include_router(feedback.router, prefix="/api/v1")
+app.include_router(uploads.router, prefix="/api/v1")
 
 
 @app.get("/")

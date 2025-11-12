@@ -47,6 +47,8 @@ import {useEffect, useRef, useState} from 'react';
 
 import {AddToCampaignModal} from '@/components/AddToCampaignModal';
 import {useToast} from '@/hooks/use-toast';
+import { uploadsAPI } from '@/lib/api/uploads';
+import { Progress } from '@/components/ui/progress';
 
 // Helper function to transform backend data into frontend format
 const transformAssetGroupToAsset = (group: AssetGroup): Asset => {
@@ -422,6 +424,7 @@ function UploadAssetModal({ isOpen, onClose, onUploadSuccess }: UploadAssetModal
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -461,9 +464,25 @@ function UploadAssetModal({ isOpen, onClose, onUploadSuccess }: UploadAssetModal
 
     setIsUploading(true);
     setError(null);
+    setUploadProgress(0);
 
     try {
-      await assetsAPI.uploadAsset(file, name, category);
+      // 1. Get signed URL from your backend
+      const { signed_url, gcs_url } = await uploadsAPI.getSignedUrl(file, file.name);
+
+      // 2. Upload file directly to GCS
+      await uploadsAPI.uploadFileToGCS(signed_url, file, (progress) => {
+        setUploadProgress(progress);
+      });
+
+      // 3. Notify your backend that the upload is complete
+      await assetsAPI.createAssetFromGCS({
+        name,
+        category,
+        gcs_path: gcs_url,
+        prompt: `Uploaded by user: ${file.name}`,
+      });
+
       onUploadSuccess();
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'An unknown error occurred';
@@ -479,6 +498,7 @@ function UploadAssetModal({ isOpen, onClose, onUploadSuccess }: UploadAssetModal
     setFile(null);
     setError(null);
     setIsUploading(false);
+    setUploadProgress(0);
     onClose();
   }
 
@@ -535,6 +555,15 @@ function UploadAssetModal({ isOpen, onClose, onUploadSuccess }: UploadAssetModal
               )}
             </div>
           </div>
+
+          {isUploading && (
+            <div className="space-y-2">
+              <Label>Upload Progress</Label>
+              <Progress value={uploadProgress} />
+              <p className="text-sm text-muted-foreground text-center">{uploadProgress}%</p>
+            </div>
+          )}
+
           {error && <p className="text-sm text-red-500">{error}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={handleClose} disabled={isUploading}>

@@ -96,6 +96,29 @@ def get_signed_url(blob_path: str) -> str:
     return "https://placehold.co/600x400/png?text=Error"
 
 
+def generate_signed_url(bucket_name: str, file_name: str, content_type: str) -> str:
+  """Generates a v4 signed URL for uploading a file."""
+  blob = bucket.blob(file_name)
+
+  # The V4 signed URL process requires a signer, which we get from the
+  # impersonated credentials.
+  signer = impersonated_creds
+
+  # Perform a refresh to get the access token, which is needed for signing.
+  signer.refresh(requests.Request())
+
+  # Generate the signed URL, valid for 15 minutes
+  url = blob.generate_signed_url(
+    version="v4",
+    expiration=timedelta(minutes=15),
+    method="PUT",
+    content_type=content_type,
+    service_account_email=settings.GCS_SIGNER_SERVICE_ACCOUNT_EMAIL,
+    access_token=signer.token,
+  )
+  return url
+
+
 def _create_placeholder_thumbnail() -> bytes:
   """Create a placeholder thumbnail image."""
   try:
@@ -113,15 +136,15 @@ def _create_placeholder_thumbnail() -> bytes:
 
 def _extract_video_thumbnail(video_bytes: bytes, time_offset: float = 1.0) -> bytes:
   """
-    Extract a thumbnail from a video at a specified time offset.
+  Extract a thumbnail from a video at a specified time offset.
 
-    Args:
-        video_bytes: Video file bytes
-        time_offset: Time in seconds to extract the frame (default 1 second)
+  Args:
+      video_bytes: Video file bytes
+      time_offset: Time in seconds to extract the frame (default 1 second)
 
-    Returns:
-        Thumbnail image bytes in JPEG format
-    """
+  Returns:
+      Thumbnail image bytes in JPEG format
+  """
   try:
     # Use ffmpeg to extract a frame from the video
     # Save video to temp file
@@ -395,7 +418,7 @@ def create_asset_version_from_upload(
   gcs_path = f"gs://{bucket.name}/{blob_name}"
 
   blob = bucket.blob(blob_name)
-  blob.upload_from_string(file_content, content_type=file_content_type)
+  blob.upload_from_string(file_content, content_type=file_content_type, timeout=300)
 
   signed_url = get_signed_url(gcs_path)
   thumbnail_gcs_path = None

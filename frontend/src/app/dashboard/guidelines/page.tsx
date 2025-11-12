@@ -27,7 +27,7 @@ import { PlusCircle, Upload, Pencil, X, Trash2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
-import { guidelinesAPI, GuidelineCreateRequest, GuidelineUpdateRequest } from '@/lib/api/guidelines';
+import { guidelinesAPI, GuidelineUpdateRequest } from '@/lib/api/guidelines';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Category as CategoryEnum } from '@/lib/types';
 import {
@@ -41,6 +41,8 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { GuidelineProcessingModal } from '@/components/GuidelineProcessingModal';
+import { uploadsAPI } from '@/lib/api/uploads';
+import { Progress } from '@/components/ui/progress';
 
 export default function GuidelinesPage() {
   const [guidelines, setGuidelines] = useState<Guideline[]>([]);
@@ -173,25 +175,13 @@ interface UploadGuidelineDialogProps {
   onUploadSuccess: () => void;
 }
 
-const readFileAsBase64 = (file: File): Promise<string> => {
-  return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-          const result = reader.result as string;
-          const base64Data = result.split(',')[1];
-          resolve(base64Data);
-      };
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-  });
-};
-
 function UploadGuidelineDialog({ isOpen, onClose, onUploadSuccess }: UploadGuidelineDialogProps) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [applicableCategories, setApplicableCategories] = useState<Set<Category>>(new Set());
   const [file, setFile] = useState<File | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [processingGuidelineId, setProcessingGuidelineId] = useState<string | null>(null);
@@ -205,6 +195,7 @@ function UploadGuidelineDialog({ isOpen, onClose, onUploadSuccess }: UploadGuide
       setFile(null);
       setError(null);
       setIsUploading(false);
+      setUploadProgress(0);
     }
   }, [isOpen]);
 
@@ -254,22 +245,25 @@ function UploadGuidelineDialog({ isOpen, onClose, onUploadSuccess }: UploadGuide
 
     setIsUploading(true);
     setError(null);
+    setUploadProgress(0);
 
     try {
-      const fileContent = await readFileAsBase64(file);
-      const mimeType = file.type || 'text/plain';
-      const request: GuidelineCreateRequest = {
-          name,
-          description,
-          applicable_categories: Array.from(applicableCategories),
-          file: {
-              content: fileContent,
-              mime_type: mimeType,
-              filename: file.name,
-          }
-      };
-      console.log('Submitting guideline creation request:', request);
-      const guideline = await guidelinesAPI.createGuideline(request);
+      // 1. Get signed URL
+      const { signed_url, gcs_url } = await uploadsAPI.getSignedUrl(file, file.name);
+
+      // 2. Upload to GCS
+      await uploadsAPI.uploadFileToGCS(signed_url, file, (progress) => {
+        setUploadProgress(progress);
+      });
+
+      // 3. Create guideline from GCS
+      const guideline = await guidelinesAPI.createGuidelineFromGCS({
+        name,
+        description,
+        applicable_categories: Array.from(applicableCategories),
+        gcs_path: gcs_url,
+        content_type: file.type,
+      });
 
       // Close upload dialog and open processing modal
       onClose();
@@ -359,6 +353,13 @@ function UploadGuidelineDialog({ isOpen, onClose, onUploadSuccess }: UploadGuide
               )}
             </div>
           </div>
+          {isUploading && (
+            <div className="space-y-2">
+              <Label>Upload Progress</Label>
+              <Progress value={uploadProgress} />
+              <p className="text-sm text-muted-foreground text-center">{uploadProgress}%</p>
+            </div>
+          )}
           {error && <p className="text-sm text-red-500">{error}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={isUploading}>
@@ -400,6 +401,7 @@ function EditGuidelineDialog({ isOpen, onClose, onUpdateSuccess, onDeleteSuccess
   const [applicableCategories, setApplicableCategories] = useState<Set<Category>>(new Set());
   const [file, setFile] = useState<File | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDeleteAlertOpen, setIsDeleteAlertOpen] = useState(false);
@@ -414,6 +416,7 @@ function EditGuidelineDialog({ isOpen, onClose, onUpdateSuccess, onDeleteSuccess
       setFile(null);
       setError(null);
       setIsUpdating(false);
+      setUploadProgress(0);
     }
   }, [guideline, isOpen]);
 
@@ -463,6 +466,7 @@ function EditGuidelineDialog({ isOpen, onClose, onUpdateSuccess, onDeleteSuccess
 
     setIsUpdating(true);
     setError(null);
+    setUploadProgress(0);
 
     try {
       const request: GuidelineUpdateRequest = {
@@ -470,15 +474,21 @@ function EditGuidelineDialog({ isOpen, onClose, onUpdateSuccess, onDeleteSuccess
         description,
         applicable_categories: Array.from(applicableCategories),
       };
+
       if (file) {
-          const fileContent = await readFileAsBase64(file);
-          const mimeType = file.type || 'text/plain';
-          request.file = {
-              content: fileContent,
-              mime_type: mimeType,
-              filename: file.name,
-          };
+        // 1. Get signed URL
+        const { signed_url, gcs_url } = await uploadsAPI.getSignedUrl(file, file.name);
+
+        // 2. Upload to GCS
+        await uploadsAPI.uploadFileToGCS(signed_url, file, (progress) => {
+          setUploadProgress(progress);
+        });
+
+        // 3. Add GCS path to request
+        request.gcs_path = gcs_url;
+        request.content_type = file.type;
       }
+
       await guidelinesAPI.updateGuideline(guideline.guideline_id, request);
       onUpdateSuccess();
     } catch (err) {
@@ -580,6 +590,13 @@ function EditGuidelineDialog({ isOpen, onClose, onUpdateSuccess, onDeleteSuccess
                 )}
               </div>
             </div>
+            {isUpdating && file && (
+              <div className="space-y-2">
+                <Label>Upload Progress</Label>
+                <Progress value={uploadProgress} />
+                <p className="text-sm text-muted-foreground text-center">{uploadProgress}%</p>
+              </div>
+            )}
             {error && <p className="text-sm text-red-500">{error}</p>}
             <DialogFooter className="!justify-between">
               <div>

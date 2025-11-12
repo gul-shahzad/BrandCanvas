@@ -100,28 +100,6 @@ export class AssetsAPIClient extends AuthenticatedAPIClient {
   }
 
   /**
-   * Upload a new asset
-   */
-  async uploadAsset(file: File, name: string, category: string): Promise<AssetGroup> {
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('name', name);
-    formData.append('category', category);
-
-    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/assets`, {
-      method: 'POST',
-      body: formData,
-    });
-
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.detail || 'Failed to upload asset');
-    }
-
-    return response.json();
-  }
-
-  /**
    * Create a new asset from a GCS path
    */
   async createAssetFromGCS(request: { name: string; category: string; prompt: string; gcs_path: string; thumbnail_gcs_path?: string; tags?: string[] }): Promise<AssetGroup> {

@@ -13,12 +13,12 @@
 # limitations under the License.
 
 import asyncio
-import base64
 import logging
+from typing import Optional
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from google import genai
 from google.cloud import storage
 from google.genai import types
@@ -29,11 +29,10 @@ from backend.core.models import (
   Category,
   Criterion,
   Guideline,
-  GuidelineCreatePayload,
   GuidelineStatus,
-  GuidelineUpdatePayload,
 )
 from backend.core.storage import firestore_db
+from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
 
@@ -89,14 +88,14 @@ Now, analyze the provided document and generate the JSON.
 """
 
 
-async def _upload_file_to_gcs(file_content: bytes, filename: str) -> str:
+async def _upload_file_to_gcs(file_content: bytes, file_content_type: str, filename: str) -> str:
   """Uploads a file to GCS and returns the GCS URI."""
   try:
     storage_client = storage.Client(project=settings.PROJECT_ID)
     bucket = storage_client.bucket(settings.GCS_BUCKET_NAME)
     blob_name = f"guidelines/{uuid.uuid4()}/{filename}"
     blob = bucket.blob(blob_name)
-    blob.upload_from_string(file_content)
+    blob.upload_from_string(file_content, content_type=file_content_type, timeout=300)
     file_uri = f"gs://{bucket.name}/{blob.name}"
     logger.debug(f"Uploaded guideline file to GCS: {file_uri}")
     return file_uri
@@ -283,7 +282,10 @@ async def get_guideline(
   response_model=Guideline,
 )
 async def create_guideline(
-  request: GuidelineCreatePayload,
+  file: UploadFile = File(...),
+  name: str = Form(...),
+  description: str = Form(...),
+  applicable_categories: list[str] = Form(...),
   current_user: dict = Depends(get_current_user_multi),
 ) -> Guideline:
   """
@@ -291,20 +293,20 @@ async def create_guideline(
   Returns immediately with the guideline in PENDING status.
   Use GET /guidelines/{guideline_id} to poll for processing status.
   """
-  logger.debug(f"Received request to create guideline: {request.name}")
+  logger.debug(f"Received request to create guideline: {name}")
 
   # Upload file to GCS
-  file_content = base64.b64decode(request.file.content)
-  file_uri = await _upload_file_to_gcs(file_content, request.file.filename)
+  file_content = await file.read()
+  file_uri = await _upload_file_to_gcs(file_content, file.content_type, file.filename)
 
   # Create initial guideline with PENDING status
   guideline = Guideline(
     guideline_id=f"guide_{uuid.uuid4().hex[:10]}",
     guideline_version_id="1",
-    name=request.name,
-    description=request.description,
+    name=name,
+    description=description,
     file_uri=file_uri,
-    applicable_categories=request.applicable_categories,
+    applicable_categories=[Category[cat] for cat in applicable_categories],
     criteria=[],
     status=GuidelineStatus.PENDING,
     progress=0,
@@ -321,7 +323,59 @@ async def create_guideline(
     _process_guideline_async(
       guideline.guideline_id,
       file_uri,
-      request.file.mime_type,
+      file.content_type,
+      name,
+      description,
+      applicable_categories,
+    )
+  )
+
+  logger.debug(f"Successfully created guideline: {guideline.guideline_id}, processing started")
+  return guideline
+
+
+class CreateGuidelineFromGCSRequest(BaseModel):
+  name: str
+  description: str
+  applicable_categories: list[Category]
+  gcs_path: str
+  content_type: str
+
+
+@router.post("/from-gcs", response_model=Guideline, status_code=status.HTTP_202_ACCEPTED)
+async def create_guideline_from_gcs(
+  request: CreateGuidelineFromGCSRequest, current_user: dict = Depends(get_current_user_multi)
+):
+  """
+  Creates a new guideline from a file already in Google Cloud Storage and starts asynchronous processing.
+  """
+  logger.debug(f"Received request to create guideline from GCS: {request.name}")
+
+  # Create initial guideline with PENDING status
+  guideline = Guideline(
+    guideline_id=f"guide_{uuid.uuid4().hex[:10]}",
+    guideline_version_id="1",
+    name=request.name,
+    description=request.description,
+    file_uri=request.gcs_path,
+    applicable_categories=request.applicable_categories,
+    criteria=[],
+    status=GuidelineStatus.PENDING,
+    progress=0,
+    current_step="Uploading document...",
+  )
+
+  # Persist to Firestore
+  logger.debug(f"Creating guideline with id: {guideline.guideline_id}")
+  guideline_ref = firestore_db.collection("guidelines").document(guideline.guideline_id)
+  await guideline_ref.set(guideline.model_dump(mode="json"))
+
+  # Start background processing
+  asyncio.create_task(
+    _process_guideline_async(
+      guideline.guideline_id,
+      request.gcs_path,
+      request.content_type,
       request.name,
       request.description,
       request.applicable_categories,
@@ -332,6 +386,14 @@ async def create_guideline(
   return guideline
 
 
+class UpdateGuidelineRequest(BaseModel):
+  name: Optional[str] = None
+  description: Optional[str] = None
+  applicable_categories: Optional[list[Category]] = None
+  gcs_path: Optional[str] = None
+  content_type: Optional[str] = None
+
+
 @router.put(
   "/{guideline_id}",
   status_code=status.HTTP_200_OK,
@@ -339,7 +401,7 @@ async def create_guideline(
 )
 async def update_guideline(
   guideline_id: str,
-  update_request: GuidelineUpdatePayload,
+  request: UpdateGuidelineRequest,
   current_user: dict = Depends(get_current_user_multi),
 ) -> Guideline:
   logger.debug(f"Updating guideline with id: {guideline_id}")
@@ -353,13 +415,11 @@ async def update_guideline(
   guideline = Guideline.model_validate(doc.to_dict())
 
   # If a new file is provided, re-process it
-  if update_request.file:
-    file_content = base64.b64decode(update_request.file.content)
-    file_uri = await _upload_file_to_gcs(file_content, update_request.file.filename)
-    parsed_guideline = await _extract_guideline_from_doc(file_uri, update_request.file.mime_type)
+  if request.gcs_path and request.content_type:
+    parsed_guideline = await _extract_guideline_from_doc(request.gcs_path, request.content_type)
 
     guideline.criteria = parsed_guideline.criteria
-    guideline.file_uri = file_uri
+    guideline.file_uri = request.gcs_path
     # Increment version
     try:
       version = int(guideline.guideline_version_id)
@@ -368,12 +428,12 @@ async def update_guideline(
       guideline.guideline_version_id = "2"
 
   # Update other fields if provided
-  if update_request.name is not None:
-    guideline.name = update_request.name
-  if update_request.description is not None:
-    guideline.description = update_request.description
-  if update_request.applicable_categories is not None:
-    guideline.applicable_categories = update_request.applicable_categories
+  if request.name is not None:
+    guideline.name = request.name
+  if request.description is not None:
+    guideline.description = request.description
+  if request.applicable_categories is not None:
+    guideline.applicable_categories = request.applicable_categories
 
   # Persist updated guideline to Firestore
   await guideline_ref.set(guideline.model_dump(mode="json"))

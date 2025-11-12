@@ -18,35 +18,29 @@
  * Guidelines API client for interacting with the backend guidelines service
  */
 
-import { Guideline, Criteria } from '../types';
-import { AuthenticatedAPIClient } from './client';
+import { Criteria, Guideline } from "../types";
+import { AuthenticatedAPIClient } from "./client";
 
 export interface GuidelineCreateRequest {
   name: string;
   description: string;
   applicable_categories: string[];
-  file: {
-    content: string; // base64 content
-    mime_type: string;
-    filename: string;
-  };
+  file: File;
 }
 
 export interface GuidelineUpdateRequest {
   name?: string;
   description?: string;
   applicable_categories?: string[];
-  file?: {
-    content: string; // base64 content
-    mime_type: string;
-    filename: string;
-  };
+  file?: File;
+  gcs_path?: string;
+  content_type?: string;
 }
 
 export class GuidelinesAPIClient extends AuthenticatedAPIClient {
   constructor(baseUrl?: string) {
     super(baseUrl);
-    console.log('GuidelinesAPIClient initialized with baseUrl:', this.baseUrl);
+    console.log("GuidelinesAPIClient initialized with baseUrl:", this.baseUrl);
   }
 
   /**
@@ -54,38 +48,40 @@ export class GuidelinesAPIClient extends AuthenticatedAPIClient {
    */
   async listGuidelines(): Promise<Guideline[]> {
     const url = `${this.baseUrl}/api/v1/guidelines`;
-    console.log('Attempting to fetch guidelines from:', url);
+    console.log("Attempting to fetch guidelines from:", url);
 
     try {
       const response = await this.authenticatedFetch(url, {
-        method: 'GET',
+        method: "GET",
       });
 
-      console.log('Response status:', response.status);
-      console.log('Response ok:', response.ok);
+      console.log("Response status:", response.status);
+      console.log("Response ok:", response.ok);
 
       if (!response.ok) {
-        let errorMessage = 'Failed to list guidelines';
+        let errorMessage = "Failed to list guidelines";
         try {
           const error = await response.json();
           errorMessage = error.detail || errorMessage;
 
           // Check for authentication errors
           if (response.status === 401 || response.status === 403) {
-            console.error('Authentication error. Please ensure you are logged in.');
-            errorMessage = 'Authentication required. Please log in.';
+            console.error(
+              "Authentication error. Please ensure you are logged in."
+            );
+            errorMessage = "Authentication required. Please log in.";
           }
         } catch (e) {
-          console.error('Could not parse error response:', e);
+          console.error("Could not parse error response:", e);
         }
         throw new Error(errorMessage);
       }
 
       const data = await response.json();
-      console.log('Guidelines data received:', data);
+      console.log("Guidelines data received:", data);
       return data;
     } catch (error) {
-      console.error('Fetch error:', error);
+      console.error("Fetch error:", error);
       throw error;
     }
   }
@@ -97,13 +93,13 @@ export class GuidelinesAPIClient extends AuthenticatedAPIClient {
     const response = await this.authenticatedFetch(
       `${this.baseUrl}/api/v1/guidelines/${guidelineId}/criteria`,
       {
-        method: 'GET',
+        method: "GET",
       }
     );
 
     if (!response.ok) {
       const error = await response.json();
-      throw new Error(error.detail || 'Failed to get guideline criteria');
+      throw new Error(error.detail || "Failed to get guideline criteria");
     }
 
     return response.json();
@@ -116,13 +112,13 @@ export class GuidelinesAPIClient extends AuthenticatedAPIClient {
     const response = await this.authenticatedFetch(
       `${this.baseUrl}/api/v1/guidelines/${guidelineId}`,
       {
-        method: 'GET',
+        method: "GET",
       }
     );
 
     if (!response.ok) {
       const error = await response.json();
-      throw new Error(error.detail || 'Failed to get guideline');
+      throw new Error(error.detail || "Failed to get guideline");
     }
 
     return response.json();
@@ -135,45 +131,63 @@ export class GuidelinesAPIClient extends AuthenticatedAPIClient {
     const response = await this.authenticatedFetch(
       `${this.baseUrl}/api/v1/guidelines/${guidelineId}`,
       {
-        method: 'DELETE',
+        method: "DELETE",
       }
     );
 
     if (!response.ok) {
       const error = await response.json();
-      throw new Error(error.detail || 'Failed to delete guideline');
+      throw new Error(error.detail || "Failed to delete guideline");
     }
   }
 
   /**
-   * Create a new guideline
+   * Create a new guideline from a GCS path
    */
-  async createGuideline(request: GuidelineCreateRequest): Promise<Guideline> {
-    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/guidelines`, {
-      method: 'POST',
-      body: JSON.stringify(request),
-    });
+  async createGuidelineFromGCS(request: {
+    name: string;
+    description: string;
+    applicable_categories: string[];
+    gcs_path: string;
+    content_type: string;
+  }): Promise<Guideline> {
+    const response = await this.authenticatedFetch(
+      `${this.baseUrl}/api/v1/guidelines/from-gcs`,
+      {
+        method: "POST",
+        body: JSON.stringify(request),
+      }
+    );
 
     if (!response.ok) {
-      const errorData = await response.json();
-      throw new Error(errorData.detail || 'Failed to upload guideline');
+      const error = await response.json();
+      throw new Error(error.detail || "Failed to create guideline from GCS");
     }
 
     return response.json();
   }
 
   /**
-   * Update an existing guideline
+   * Update guideline
    */
-  async updateGuideline(guidelineId: string, request: GuidelineUpdateRequest): Promise<Guideline> {
-    const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/guidelines/${guidelineId}`, {
-      method: 'PUT',
-      body: JSON.stringify(request),
-    });
+  async updateGuideline(guideline_id: string, request: {
+    name?: string;
+    description?: string;
+    applicable_categories?: string[];
+    gcs_path?: string;
+    content_type?: string;
+  }): Promise<Guideline> {
+    const response = await this.authenticatedFetch(
+      `${this.baseUrl}/api/v1/guidelines/${guideline_id}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(request),
+      }
+    );
 
     if (!response.ok) {
-      const errorData = await response.json();
-      throw new Error(errorData.detail || 'Failed to update guideline');
+      const error = await response.json();
+      throw new Error(error.detail || "Failed to create guideline from GCS");
     }
 
     return response.json();
