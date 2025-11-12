@@ -13,20 +13,18 @@
 # limitations under the License.
 
 import base64
-import io
 import logging
 import os
-import subprocess
-import tempfile
 import uuid
 from datetime import datetime
 
+from fastapi.concurrency import run_in_threadpool
 from google import genai
 from google.cloud import storage
 from google.genai import types
 from google.genai.types import GenerateVideosConfig
-from PIL import Image as PILImage
 
+from backend.core import storage as storage_utils
 from backend.core.config import settings
 from backend.guideline.service import GuidelineService
 from backend.video.config import VideoServiceConfig
@@ -76,92 +74,6 @@ class VideoService:
 
     # Guideline service for brand alignment (with fallback for backward compatibility)
     self.guideline_service = guideline_service or GuidelineService()
-
-  def _extract_video_thumbnail(self, video_bytes: bytes, time_offset: float = 1.0) -> bytes:
-    """
-    Extract a thumbnail from a video at a specified time offset.
-
-    Args:
-        video_bytes: Video file bytes
-        time_offset: Time in seconds to extract the frame (default 1 second)
-
-    Returns:
-        Thumbnail image bytes in JPEG format
-    """
-    try:
-      # Use ffmpeg to extract a frame from the video
-      # Save video to temp file
-      with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as temp_video:
-        temp_video.write(video_bytes)
-        temp_video_path = temp_video.name
-
-      # Extract frame to temp image file
-      with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as temp_thumb:
-        temp_thumb_path = temp_thumb.name
-
-      try:
-        # Use ffmpeg to extract a frame at the specified time
-        # Try to find ffmpeg in common locations
-        ffmpeg_path = "ffmpeg"
-        for path in ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"]:
-          if os.path.exists(path):
-            ffmpeg_path = path
-            break
-
-        cmd = [
-          ffmpeg_path,
-          "-i",
-          temp_video_path,
-          "-ss",
-          str(time_offset),  # Seek to time offset
-          "-vframes",
-          "1",  # Extract 1 frame
-          "-vf",
-          "scale=300:-1",  # Scale to 300px width, maintain aspect ratio
-          "-q:v",
-          "2",  # High quality JPEG
-          temp_thumb_path,
-          "-y",  # Overwrite output file
-        ]
-
-        result = subprocess.run(cmd, capture_output=True, text=True)
-
-        if result.returncode != 0:
-          logger.error(f"ffmpeg error: {result.stderr}")
-          # Fallback: create a placeholder thumbnail
-          return self._create_placeholder_thumbnail()
-
-        # Read the extracted thumbnail
-        with open(temp_thumb_path, "rb") as f:
-          thumbnail_bytes = f.read()
-
-        return thumbnail_bytes
-
-      finally:
-        # Clean up temp files
-        if os.path.exists(temp_video_path):
-          os.unlink(temp_video_path)
-        if os.path.exists(temp_thumb_path):
-          os.unlink(temp_thumb_path)
-
-    except Exception as e:
-      logger.error(f"Error extracting video thumbnail: {e}")
-      # Return a placeholder thumbnail on error
-      return self._create_placeholder_thumbnail()
-
-  def _create_placeholder_thumbnail(self) -> bytes:
-    """Create a placeholder thumbnail image."""
-    try:
-      # Create a simple gray placeholder image
-      img = PILImage.new("RGB", (300, 169), color=(128, 128, 128))
-      img_io = io.BytesIO()
-      img.save(img_io, format="JPEG", quality=85)
-      img_io.seek(0)
-      return img_io.read()
-    except Exception as e:
-      logger.error(f"Error creating placeholder thumbnail: {e}")
-      # Return empty bytes as last resort
-      return b""
 
   async def _build_brand_aligned_prompt(self, base_prompt: str, guideline_ids: list[str] | None) -> str:
     """
@@ -218,9 +130,9 @@ class VideoService:
     generation_type = self._determine_generation_type(request)
 
     if generation_type == VideoGenerationType.TEXT_TO_VIDEO:
-      return self._generate_text_to_video(parts, request)
+      return await self._generate_text_to_video(parts, request)
     else:
-      return self._generate_image_to_video(parts, request)
+      return await self._generate_image_to_video(parts, request)
 
   def _determine_generation_type(self, request: VideoGenerationRequest) -> VideoGenerationType:
     if request.start_frame or request.end_frame:
@@ -267,7 +179,7 @@ class VideoService:
       types.SafetySetting(category="HARM_CATEGORY_HARASSMENT", threshold="BLOCK_ONLY_HIGH"),
     ]
 
-  def _generate_text_to_video(
+  async def _generate_text_to_video(
     self,
     parts: list[types.Part],  # May be used for future enhancements
     request: VideoGenerationRequest,
@@ -334,7 +246,8 @@ class VideoService:
       )
 
       # Start video generation (returns an operation)
-      operation = self.genai_client.models.generate_videos(
+      operation = await run_in_threadpool(
+        self.genai_client.models.generate_videos,
         model="veo-3.0-generate-001",  # Using Veo 3.0
         prompt=prompt,
         config=config,
@@ -443,7 +356,7 @@ class VideoService:
 
                     # Extract and save thumbnail
                     try:
-                      thumbnail_bytes = self._extract_video_thumbnail(video_content)
+                      thumbnail_bytes = storage_utils._extract_video_thumbnail(video_content)
 
                       # Save thumbnail to GCS
                       thumbnail_blob_path = blob_path.replace(".mp4", f"_thumbnail_{idx}.jpg")
@@ -461,7 +374,7 @@ class VideoService:
                     except Exception as e:
                       logger.error(f"Error extracting/saving thumbnail: {e}")
                       # Use placeholder thumbnail if extraction fails
-                      placeholder_bytes = self._create_placeholder_thumbnail()
+                      placeholder_bytes = storage_utils._create_placeholder_thumbnail()
                       thumbnail_base64 = base64.b64encode(placeholder_bytes).decode("utf-8")
                       thumbnail_data_url = f"data:image/jpeg;base64,{thumbnail_base64}"
                       thumbnail_uris.append(None)  # No GCS URI for placeholder
@@ -524,7 +437,7 @@ class VideoService:
         metadata={"status": "error"},
       )
 
-  def _generate_image_to_video(
+  async def _generate_image_to_video(
     self,
     parts: list[types.Part],
     request: VideoGenerationRequest,
@@ -712,7 +625,8 @@ class VideoService:
       # Start video generation with image conditioning
       # Veo 3.0 accepts an 'image' parameter for the first frame
       if conditioning_image:
-        operation = self.genai_client.models.generate_videos(
+        operation = await run_in_threadpool(
+          self.genai_client.models.generate_videos,
           model="veo-3.0-generate-001",
           prompt=prompt,
           image=conditioning_image,  # Pass the image for conditioning
@@ -721,7 +635,8 @@ class VideoService:
         logger.info(f"Image-to-video generation with conditioning image and prompt: {prompt[:100]}...")
       else:
         # Fallback to text-only if no valid images
-        operation = self.genai_client.models.generate_videos(
+        operation = await run_in_threadpool(
+          self.genai_client.models.generate_videos,
           model="veo-3.0-generate-001",
           prompt=prompt,
           config=config,
@@ -758,7 +673,7 @@ class VideoService:
       logger.error(f"Error generating image-to-video with Veo 3.0: {e}")
       # Fall back to text-to-video if image-to-video fails
       logger.warning("Falling back to text-to-video generation without frame images")
-      return self._generate_text_to_video(parts, request)
+      return await self._generate_text_to_video(parts, request)
 
   # Video editing method removed - not properly implemented
 

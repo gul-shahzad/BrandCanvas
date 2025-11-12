@@ -15,12 +15,16 @@
 import hashlib
 import io
 import logging
+import os
+import subprocess
+import tempfile
 import uuid
 from datetime import UTC, datetime, timedelta
 
 from google.auth import default, impersonated_credentials
 from google.auth.transport import requests
 from google.cloud import firestore, storage
+from PIL import Image
 from pydantic import ValidationError
 
 from backend.core.config import settings
@@ -90,6 +94,94 @@ def get_signed_url(blob_path: str) -> str:
     logger.error(f"Failed to generate signed URL for {blob_path}: {e}")
     # Return a placeholder or an empty string if URL generation fails
     return "https://placehold.co/600x400/png?text=Error"
+
+
+def _create_placeholder_thumbnail() -> bytes:
+  """Create a placeholder thumbnail image."""
+  try:
+    # Create a simple gray placeholder image
+    img = Image.new("RGB", (300, 169), color=(128, 128, 128))
+    img_io = io.BytesIO()
+    img.save(img_io, format="JPEG", quality=85)
+    img_io.seek(0)
+    return img_io.read()
+  except Exception as e:
+    logger.error(f"Error creating placeholder thumbnail: {e}")
+    # Return empty bytes as last resort
+    return b""
+
+
+def _extract_video_thumbnail(video_bytes: bytes, time_offset: float = 1.0) -> bytes:
+  """
+    Extract a thumbnail from a video at a specified time offset.
+
+    Args:
+        video_bytes: Video file bytes
+        time_offset: Time in seconds to extract the frame (default 1 second)
+
+    Returns:
+        Thumbnail image bytes in JPEG format
+    """
+  try:
+    # Use ffmpeg to extract a frame from the video
+    # Save video to temp file
+    with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as temp_video:
+      temp_video.write(video_bytes)
+      temp_video_path = temp_video.name
+
+    # Extract frame to temp image file
+    with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as temp_thumb:
+      temp_thumb_path = temp_thumb.name
+
+    try:
+      # Use ffmpeg to extract a frame at the specified time
+      # Try to find ffmpeg in common locations
+      ffmpeg_path = "ffmpeg"
+      for path in ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"]:
+        if os.path.exists(path):
+          ffmpeg_path = path
+          break
+
+      cmd = [
+        ffmpeg_path,
+        "-i",
+        temp_video_path,
+        "-ss",
+        str(time_offset),  # Seek to time offset
+        "-vframes",
+        "1",  # Extract 1 frame
+        "-vf",
+        "scale=300:-1",  # Scale to 300px width, maintain aspect ratio
+        "-q:v",
+        "2",  # High quality JPEG
+        temp_thumb_path,
+        "-y",  # Overwrite output file
+      ]
+
+      result = subprocess.run(cmd, capture_output=True, text=True)
+
+      if result.returncode != 0:
+        logger.error(f"ffmpeg error: {result.stderr}")
+        # Fallback: create a placeholder thumbnail
+        return _create_placeholder_thumbnail()
+
+      # Read the extracted thumbnail
+      with open(temp_thumb_path, "rb") as f:
+        thumbnail_bytes = f.read()
+
+      return thumbnail_bytes
+
+    finally:
+      # Clean up temp files
+      if os.path.exists(temp_video_path):
+        os.unlink(temp_video_path)
+      if os.path.exists(temp_thumb_path):
+        os.unlink(temp_thumb_path)
+
+  except Exception as e:
+    logger.error(f"Error extracting video thumbnail: {e}")
+    # Return a placeholder thumbnail on error
+    return _create_placeholder_thumbnail()
 
 
 def _generate_placeholder_image() -> bytes:
@@ -306,13 +398,31 @@ def create_asset_version_from_upload(
   blob.upload_from_string(file_content, content_type=file_content_type)
 
   signed_url = get_signed_url(gcs_path)
+  thumbnail_gcs_path = None
+  thumbnail_url = signed_url
+
+  if "video" in file_content_type:
+    try:
+      thumbnail_bytes = _extract_video_thumbnail(file_content)
+      thumbnail_blob_name = blob_name.replace(file_name, f"{version_id}_thumbnail.jpg")
+      thumbnail_blob = bucket.blob(thumbnail_blob_name)
+      thumbnail_blob.upload_from_string(thumbnail_bytes, content_type="image/jpeg")
+      thumbnail_gcs_path = f"gs://{bucket.name}/{thumbnail_blob_name}"
+      thumbnail_url = get_signed_url(thumbnail_gcs_path)
+      logger.info(f"Extracted and saved thumbnail for uploaded video: {thumbnail_gcs_path}")
+    except Exception as e:
+      logger.error(f"Failed to extract thumbnail from uploaded video: {e}")
+      # Fallback to using the video itself as the thumbnail
+      thumbnail_gcs_path = None
+      thumbnail_url = signed_url
 
   new_version = AssetVersion(
     id=version_id,
     source_prompt=source_prompt,
     gcs_path=gcs_path,
     url=signed_url,
-    thumbnail_url=signed_url,
+    thumbnail_url=thumbnail_url,
+    thumbnail_gcs_path=thumbnail_gcs_path,
   )
 
   metadata_to_set = new_version.model_dump(exclude={"url", "thumbnail_url"}, exclude_none=True)
