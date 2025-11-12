@@ -25,7 +25,11 @@ export interface GuidelineCreateRequest {
   name: string;
   description: string;
   applicable_categories: string[];
-  file: File;
+  file: {
+    content: string; // base64 content
+    mime_type: string;
+    filename: string;
+  };
 }
 
 export interface GuidelineUpdateRequest {
@@ -145,15 +149,9 @@ export class GuidelinesAPIClient extends AuthenticatedAPIClient {
    * Create a new guideline
    */
   async createGuideline(request: GuidelineCreateRequest): Promise<Guideline> {
-    const formData = new FormData();
-    formData.append('file', request.file);
-    formData.append('name', request.name);
-    formData.append('description', request.description);
-    formData.append('applicable_categories', request.applicable_categories.join(','));
-
     const response = await this.authenticatedFetch(`${this.baseUrl}/api/v1/guidelines`, {
       method: 'POST',
-      body: formData,
+      body: JSON.stringify(request),
     });
 
     if (!response.ok) {

@@ -15,52 +15,15 @@
  */
 
 /**
- * Base API client with IAP and direct-to-backend authentication support
+ * Base API client with IAP authentication support
+ *
+ * With IAP enabled, all requests go through the Next.js proxy which:
+ * 1. Extracts user info from IAP headers
+ * 2. Adds service account OIDC token for Cloud Run auth
+ * 3. Forwards to backend with user context
  */
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
-
-async function getIdToken(targetAudience: string): Promise<string | null> {
-  // This function will only work when running on Google Cloud.
-  // For local development, it will fail, and we'll proceed without an auth header.
-  if (typeof window === 'undefined' || window.location.hostname.includes('localhost')) {
-    console.log('Skipping token fetch for local development or SSR.');
-    return null;
-  }
-
-  const metadataUrl = `http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?audience=${targetAudience}`;
-  const headers = { "Metadata-Flavor": "Google" };
-
-  try {
-    const response = await fetch(metadataUrl, { headers });
-    if (response.ok) {
-      const token = await response.text();
-      return token;
-    }
-    console.warn(`Failed to fetch ID token from metadata server.`);
-  } catch (error) {
-    console.warn(`Error accessing metadata server:`, error);
-  }
-  return null;
-}
-
-async function secureFetch(serviceUrl: string, fullUrl: string, init?: RequestInit) {
-  const token = await getIdToken(serviceUrl);
-
-  const headers: HeadersInit = init?.headers || {};
-
-  if (token) {
-    (headers as Record<string, string>)['X-Serverless-Authorization'] = `Bearer ${token}`;
-  }
-
-  const finalInit: RequestInit = {
-    ...init,
-    headers,
-  };
-
-  return fetch(fullUrl, finalInit);
-}
-
 
 // Determine if we should use the proxy
 function shouldUseProxy(): boolean {
@@ -109,15 +72,12 @@ export class AuthenticatedAPIClient {
       ...options.headers,
     };
 
-    // For direct uploads with FormData, we need to call the backend directly
-    if (options.body instanceof FormData) {
-        return secureFetch(this.baseUrl, url, options);
+    if (!(options.body instanceof FormData)) {
+      headers = {
+        'Content-Type': 'application/json',
+        ...options.headers,
+      };
     }
-
-    headers = {
-      'Content-Type': 'application/json',
-      ...options.headers,
-    };
 
     if (this.useProxy) {
       // Use Next.js API proxy route (production with IAP)

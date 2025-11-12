@@ -173,6 +173,19 @@ interface UploadGuidelineDialogProps {
   onUploadSuccess: () => void;
 }
 
+const readFileAsBase64 = (file: File): Promise<string> => {
+  return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+          const result = reader.result as string;
+          const base64Data = result.split(',')[1];
+          resolve(base64Data);
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+  });
+};
+
 function UploadGuidelineDialog({ isOpen, onClose, onUploadSuccess }: UploadGuidelineDialogProps) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -243,11 +256,17 @@ function UploadGuidelineDialog({ isOpen, onClose, onUploadSuccess }: UploadGuide
     setError(null);
 
     try {
+      const fileContent = await readFileAsBase64(file);
+      const mimeType = file.type || 'text/plain';
       const request: GuidelineCreateRequest = {
           name,
           description,
           applicable_categories: Array.from(applicableCategories),
-          file: file,
+          file: {
+              content: fileContent,
+              mime_type: mimeType,
+              filename: file.name,
+          }
       };
       console.log('Submitting guideline creation request:', request);
       const guideline = await guidelinesAPI.createGuideline(request);
