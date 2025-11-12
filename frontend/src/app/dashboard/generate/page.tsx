@@ -118,8 +118,8 @@ export default function GeneratePage() {
     'BLOCK_SOME' as SafetyFilterLevel
   );
   const [language, setLanguage] = useState('en');
-  const [outputCompressionQuality, setOutputCompressionQuality] = useState< 
-    number | undefined 
+  const [outputCompressionQuality, setOutputCompressionQuality] = useState<
+    number | undefined
   >(90);
 
   const [includeAudio, setIncludeAudio] = useState(true);
@@ -150,10 +150,10 @@ export default function GeneratePage() {
       try {
         const asset = JSON.parse(refineAssetData);
         sessionStorage.removeItem('refineAsset');
-        
+
         // Set to image tab
         setGenerationType('image');
-        
+
         // Load the image from the URL
         fetch(asset.url)
           .then(res => res.blob())
@@ -166,17 +166,17 @@ export default function GeneratePage() {
         console.error('Error loading refine asset data:', error);
       }
     }
-    
+
     // Check for video frame data
     const videoFrameData = sessionStorage.getItem('videoFrameAsset');
     if (videoFrameData) {
       try {
         const asset = JSON.parse(videoFrameData);
         sessionStorage.removeItem('videoFrameAsset');
-        
+
         // Set to video tab
         setGenerationType('video');
-        
+
         // Load the image from the URL
         fetch(asset.url)
           .then(res => {
@@ -185,7 +185,7 @@ export default function GeneratePage() {
           })
           .then(blob => {
             const file = new File([blob], asset.name, { type: blob.type || 'image/jpeg' });
-            
+
             if (asset.frameType === 'start') {
               setStartFrameFile(file);
               setPrompt(`Create a video starting with ${asset.name}`);
@@ -225,17 +225,17 @@ export default function GeneratePage() {
             });
           } else if (status.videoUris && status.videoUris.length > 0) {
             const videoUri = status.videoUris[0];
-            
+
             // Store GCS URI if available in metadata
             if (status.metadata?.gcs_uris && status.metadata.gcs_uris.length > 0) {
               setVideoGcsUri(status.metadata.gcs_uris[0]);
             }
-            
+
             // Store thumbnail URI if available
             if (status.metadata?.thumbnail_uris && status.metadata.thumbnail_uris.length > 0) {
               setVideoThumbnailUri(status.metadata.thumbnail_uris[0]);
             }
-            
+
             // Handle base64 data URLs or regular URLs
             if (videoUri.startsWith('data:')) {
               // Already a data URL, use as-is
@@ -245,7 +245,7 @@ export default function GeneratePage() {
               setGeneratedVideo(videoUri);
             } else {
               // Relative URL, prepend API URL
-              const API_URL = 
+              const API_URL =
                 process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
               setGeneratedVideo(`${API_URL}${videoUri}`);
             }
@@ -341,7 +341,7 @@ export default function GeneratePage() {
           guideline_ids: Array.from(selectedGuidelines),
           aspect_ratio: mapAspectRatio(aspectRatio),
           resolution: mapResolution(resolution),
-          number_of_images: 
+          number_of_images:
             inputImages.length > 0 ? inputImages.length : numberOfImages,
           negative_prompt: negativePrompt,
           guidance_scale: guidanceScale,
@@ -378,13 +378,13 @@ export default function GeneratePage() {
           } else if (imageObj && typeof imageObj === 'object') {
             // Type assertion for the image object
             const imgObj = imageObj as any;
-            
+
             // Check if it's an empty object (which might happen if image generation failed)
             if (Object.keys(imgObj).length === 0) {
               console.warn('Received empty image object, likely generation failed');
               throw new Error('Image generation failed - no image data received');
             }
-            
+
             // It's an object - likely the serialized Image from google.genai.types
             // Check for various possible property names
             if (imgObj.imageBytes) {
@@ -412,7 +412,7 @@ export default function GeneratePage() {
             // The imageBytes field contains base64-encoded image data
             const imgObj = typeof imageObj === 'object' ? imageObj as any : {};
             const mimeType = imgObj.mimeType || imgObj.mime_type || request.output_format || 'image/png';
-            
+
             // Clean up the base64 string if needed (remove any whitespace/newlines)
             const cleanBase64 = imageDataStr.replace(/[\s\n\r]/g, '');
 
@@ -470,16 +470,16 @@ export default function GeneratePage() {
 
   const handleRefine = async () => {
     if (!refinementPrompt) return;
-    
+
     // Get the image to refine (current or previous based on selection)
     const imageToRefine = selectedImage === 'current' ? generatedImage : previousImage?.image;
     if (!imageToRefine) return;
-    
+
     setIsLoading(true);
     try {
       // Get selected guidelines
       const guidelineIds = Array.from(selectedGuidelines);
-      
+
       const result = await generationAPI.refineImage({
         imageUri: imageToRefine,
         prompt: refinementPrompt,
@@ -489,7 +489,7 @@ export default function GeneratePage() {
 
       // Handle the response the same way as generateImage
       console.log('Refine result:', result);
-      
+
       // Store GCS URIs and thumbnails if available
       if (result.gcs_uris && result.gcs_uris.length > 0) {
         setImageGcsUri(result.gcs_uris[0]);
@@ -503,10 +503,10 @@ export default function GeneratePage() {
       if (result.images && result.images.length > 0) {
         const firstImage = result.images[0];
         let imageUrl: string;
-        
+
         // Check the structure of the image object
         console.log('Refined image object structure:', Object.keys(firstImage));
-        
+
         if (typeof firstImage === 'string') {
           // If it's already a base64 string
           imageUrl = firstImage.startsWith('data:') ? firstImage : `data:image/png;base64,${firstImage}`;
@@ -518,7 +518,7 @@ export default function GeneratePage() {
           console.error('Unknown refined image object structure:', firstImage);
           throw new Error('Invalid image format in response');
         }
-        
+
         // Save current image as previous before setting new refined image
         if (generatedImage) {
           setPreviousImage({
@@ -528,11 +528,11 @@ export default function GeneratePage() {
             prompt: prompt
           });
         }
-        
+
         setGeneratedImage(imageUrl);
         setSelectedImage('current');
         setRefinementPrompt('');
-        
+
         toast({
           title: 'Success',
           description: 'Image refined successfully',
@@ -632,7 +632,7 @@ export default function GeneratePage() {
   const handleAssetSelect = async (asset: AssetGroup) => {
     // Close the modal immediately to prevent freezing
     setIsAssetSelectorOpen(false);
-    
+
     try {
       // Fetch the asset image and convert to File
       if (asset.active_version?.url) {
@@ -642,7 +642,7 @@ export default function GeneratePage() {
         }
         const blob = await response.blob();
         const file = new File([blob], asset.name, { type: blob.type || 'image/jpeg' });
-        
+
         if (assetSelectorMode === 'image') {
           // For image generation, add to input images
           setInputImages(prev => [...prev, file]);
@@ -653,7 +653,7 @@ export default function GeneratePage() {
           // For video end frame
           setEndFrameFile(file);
         }
-        
+
         toast({
           title: 'Asset Selected',
           description: `"${asset.name}" has been added`,
@@ -667,7 +667,7 @@ export default function GeneratePage() {
       } else if (assetSelectorMode === 'endFrame') {
         setEndFrameFile(null);
       }
-      
+
       toast({
         variant: 'destructive',
         title: 'Error',
@@ -779,7 +779,7 @@ export default function GeneratePage() {
                             Upload Image
                           </span>
                           <p className="text-xs text-muted-foreground mt-1">
-                            PNG, JPG up to 10MB
+                            PNG, JPG up to 1GB
                           </p>
                           <input
                             id="image-upload"
@@ -1027,7 +1027,7 @@ export default function GeneratePage() {
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="5" disabled> 
+                            <SelectItem value="5" disabled>
                               5 Seconds (Coming Soon)
                             </SelectItem>
                             <SelectItem value="8">8 Seconds</SelectItem>
@@ -1057,7 +1057,7 @@ export default function GeneratePage() {
                         }
                       />
                     </div>
-                    
+
                     {generationType === 'image' && (
                       <>
                         <div className="grid grid-cols-2 gap-4">
@@ -1258,7 +1258,7 @@ export default function GeneratePage() {
                       </Button>
                     </div>
                   )}
-                  
+
                   {/* Display selected image */}
                   <div className="relative flex-1 min-h-[400px] w-full">
                     <Image
@@ -1270,7 +1270,7 @@ export default function GeneratePage() {
                       priority
                     />
                   </div>
-                  
+
                   {/* Show which image is selected */}
                   {previousImage && (
                     <div className="text-center text-sm text-muted-foreground">
@@ -1342,7 +1342,7 @@ export default function GeneratePage() {
                     className="w-full"
                     onClick={() => setIsAddToAssetsModalOpen(true)}
                   >
-                    <Plus className="mr-2 h-4 w-4" /> 
+                    <Plus className="mr-2 h-4 w-4" />
                     {previousImage && selectedImage === 'previous' ? 'Add Previous to Assets' : 'Add to Assets'}
                   </Button>
                 </div>
@@ -1354,26 +1354,26 @@ export default function GeneratePage() {
       <AddToAssetsModal
         isOpen={isAddToAssetsModalOpen}
         onClose={() => setIsAddToAssetsModalOpen(false)}
-        assetUrl={generationType === 'image' && selectedImage === 'previous' && previousImage 
-          ? previousImage.image 
+        assetUrl={generationType === 'image' && selectedImage === 'previous' && previousImage
+          ? previousImage.image
           : currentResult}
         assetType={generationType}
-        gcsUri={generationType === 'video' 
-          ? videoGcsUri 
-          : (generationType === 'image' 
-            ? (selectedImage === 'previous' && previousImage 
-              ? previousImage.gcsUri 
-              : imageGcsUri) 
+        gcsUri={generationType === 'video'
+          ? videoGcsUri
+          : (generationType === 'image'
+            ? (selectedImage === 'previous' && previousImage
+              ? previousImage.gcsUri
+              : imageGcsUri)
             : null)}
-        thumbnailUri={generationType === 'video' 
-          ? videoThumbnailUri 
-          : (generationType === 'image' 
-            ? (selectedImage === 'previous' && previousImage 
-              ? previousImage.thumbnailUri 
-              : imageThumbnailUri) 
+        thumbnailUri={generationType === 'video'
+          ? videoThumbnailUri
+          : (generationType === 'image'
+            ? (selectedImage === 'previous' && previousImage
+              ? previousImage.thumbnailUri
+              : imageThumbnailUri)
             : null)}
-        prompt={selectedImage === 'previous' && previousImage 
-          ? previousImage.prompt 
+        prompt={selectedImage === 'previous' && previousImage
+          ? previousImage.prompt
           : prompt}
         onSuccess={() => {
           setIsAddToAssetsModalOpen(false);
@@ -1439,7 +1439,7 @@ function AddToAssetsModal({
   useEffect(() => {
     const fetchCampaigns = async () => {
       if (!isOpen) return;
-      
+
       setIsLoadingCampaigns(true);
       try {
         const campaignsList = await campaignsAPI.listCampaigns();
@@ -1473,7 +1473,7 @@ function AddToAssetsModal({
     setIsSaving(true);
     try {
       let gcsPath;
-      
+
       // If we have a GCS URI directly (for videos), use it
       if (gcsUri) {
         gcsPath = gcsUri;
@@ -1535,7 +1535,7 @@ function AddToAssetsModal({
       // Show success message
       toast({
         title: 'Success',
-        description: campaignName 
+        description: campaignName
           ? `Asset saved and added to campaign "${campaignName}".`
           : 'Asset saved successfully.',
       });
@@ -1603,8 +1603,8 @@ function AddToAssetsModal({
           </div>
           <div className="space-y-2">
             <Label htmlFor="campaign-select">Add to Campaign (Optional)</Label>
-            <Select 
-              value={selectedCampaignId || 'none'} 
+            <Select
+              value={selectedCampaignId || 'none'}
               onValueChange={(value) => setSelectedCampaignId(value === 'none' ? null : value)}
             >
               <SelectTrigger id="campaign-select" disabled={isLoadingCampaigns}>

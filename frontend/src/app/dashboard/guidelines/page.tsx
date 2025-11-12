@@ -354,7 +354,7 @@ function UploadGuidelineDialog({ isOpen, onClose, onUploadSuccess }: UploadGuide
                 <div className="flex flex-col items-center gap-2 text-muted-foreground">
                   <Upload className="h-10 w-10" />
                   <span>Drag & drop a file or click to select</span>
-                  <span className="text-xs">PDF, TXT, or MD up to 10MB</span>
+                  <span className="text-xs">PDF, TXT, or MD up to 1GB</span>
                 </div>
               )}
             </div>
@@ -575,7 +575,7 @@ function EditGuidelineDialog({ isOpen, onClose, onUpdateSuccess, onDeleteSuccess
                   <div className="flex flex-col items-center gap-2 text-muted-foreground">
                     <Upload className="h-10 w-10" />
                     <span>Drag & drop a new file or click to select</span>
-                    <span className="text-xs">PDF, TXT, or MD up to 10MB</span>
+                    <span className="text-xs">PDF, TXT, or MD up to 1GB</span>
                   </div>
                 )}
               </div>
