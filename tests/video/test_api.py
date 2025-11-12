@@ -92,20 +92,7 @@ def create_mock_video_service():
 @pytest.fixture
 def test_client():
   """Create a test client with properly mocked video service and authentication."""
-  from backend.core.auth import get_current_user
   from backend.main import app
-
-  # Mock authentication to bypass Firebase auth
-  async def mock_get_current_user():
-    return {
-      "uid": "test-user-123",
-      "email": "test@example.com",
-      "email_verified": True,
-      "name": "Test User",
-    }
-
-  # Override the authentication dependency
-  app.dependency_overrides[get_current_user] = mock_get_current_user
 
   # Mock the entire video service initialization
   with patch("backend.api.v1.video.VideoService") as mock_service_class:

@@ -72,7 +72,7 @@ async function getServiceToken(): Promise<string> {
   }
 
   try {
-    console.log('Attempting to get service account OIDC token for:', BACKEND_URL);
+    console.debug('Attempting to get service account OIDC token for:', BACKEND_URL);
     const { GoogleAuth } = await import('google-auth-library');
     const auth = new GoogleAuth();
 
@@ -85,7 +85,7 @@ async function getServiceToken(): Promise<string> {
       throw new Error('Failed to get service account token');
     }
 
-    console.log('Successfully obtained service token (length:', token.length, ')');
+    console.debug('Successfully obtained service token (length:', token.length, ')');
     return token;
   } catch (error) {
     console.error('Failed to get service token:', error);

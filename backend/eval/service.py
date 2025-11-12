@@ -337,7 +337,7 @@ def _compute_scores_from_result(df: pd.DataFrame, guideline: Guideline | None = 
 class EvalService:
   """Evaluation service."""
 
-  def __init__(self, project_id: str, location: str, model_name: str):
+  def __init__(self, project_id: str, location: str, model_name: str, batch_size: int = 50):
     vertexai.init(project=project_id, location=location)
     self.model_name = model_name
     self.gecko_metric = RubricBasedMetric(
@@ -353,6 +353,7 @@ class EvalService:
         ),
       ),
     )
+    self.batch_size = batch_size
 
   def evaluate_asset(
     self,
@@ -444,29 +445,56 @@ class EvalService:
       logging.info("Generating rubrics...")
       eval_dataset_with_rubrics = self.gecko_metric.generate_rubrics(eval_dataset)
       logging.info("Rubrics generated: %r", eval_dataset_with_rubrics)
-      eval_task = EvalTask(
-        dataset=eval_dataset_with_rubrics,
-        metrics=[self.gecko_metric],
-      )
-      logging.info("Running evaluation...")
-      eval_result = eval_task.evaluate(response_column_name="asset")
-      logging.info("Evaluation results: %r", eval_result)
+
+      if eval_dataset_with_rubrics.empty or "rubrics_internal" not in eval_dataset_with_rubrics.columns:
+        logger.warning("No rubrics were generated. Skipping evaluation.")
+        return 0.0, []
+
+      all_rubrics = eval_dataset_with_rubrics.at[0, "rubrics_internal"]
+      if not all_rubrics:
+        logger.warning("Rubrics list is empty. Skipping evaluation.")
+        return 0.0, []
+
+      rubric_batches = [all_rubrics[i : i + self.batch_size] for i in range(0, len(all_rubrics), self.batch_size)]
+
+      all_metrics_tables = []
+
+      for i, batch in enumerate(rubric_batches):
+        logging.info(f"Running evaluation for batch {i + 1}/{len(rubric_batches)} with {len(batch)} rubrics...")
+
+        # Create a dataset for this batch
+        batch_dataset = eval_dataset_with_rubrics.copy()
+        batch_dataset.at[0, "rubrics_internal"] = batch
+
+        eval_task = EvalTask(
+          dataset=batch_dataset,
+          metrics=[self.gecko_metric],
+        )
+
+        eval_result = eval_task.evaluate(response_column_name="asset")
+        all_metrics_tables.append(eval_result.metrics_table)
+
+      if not all_metrics_tables:
+        metrics_table = pd.DataFrame()
+      else:
+        metrics_table = pd.concat(all_metrics_tables, ignore_index=True)
+
+      logging.info("Aggregated evaluation results: %r", metrics_table)
 
       # Post-process results: tag rubrics with the correct guideline_id
-      metrics_table = eval_result.metrics_table
       if not metrics_table.empty and "rubrics_internal" in metrics_table.columns:
-        row_index = metrics_table.index[0]
-        new_rubrics = [
-          CriterionRubric(
-            guideline_id=guideline_id,
-            criterion_id=row.criterion_id,
-            question=row.question,
-            gt_answer=row.gt_answer,
-            gt_justification=row.gt_justification,
-          )
-          for row in metrics_table.loc[row_index, "rubrics_internal"]
-        ]
-        metrics_table.at[row_index, "rubrics_internal"] = new_rubrics
+        for row_index in metrics_table.index:
+          new_rubrics = [
+            CriterionRubric(
+              guideline_id=guideline_id,
+              criterion_id=row.criterion_id,
+              question=row.question,
+              gt_answer=row.gt_answer,
+              gt_justification=row.gt_justification,
+            )
+            for row in metrics_table.loc[row_index, "rubrics_internal"]
+          ]
+          metrics_table.at[row_index, "rubrics_internal"] = new_rubrics
 
       return _compute_scores_from_result(metrics_table, guideline)
     except Exception:

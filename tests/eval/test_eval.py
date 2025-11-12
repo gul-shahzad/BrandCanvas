@@ -105,7 +105,7 @@ def mock_eval_service():
     patch("backend.eval.service.EvalTask") as mock_eval_task_class,
   ):
     mock_gecko_metric_instance = mock_rubric_metric_class.return_value
-    evaluator = EvalService(project_id="test-project", location="us-central1", model_name="gemini-pro")
+    evaluator = EvalService(project_id="test-project", location="us-central1", model_name="gemini-pro", batch_size=10)
     yield evaluator, mock_gecko_metric_instance, mock_eval_task_class
 
 
@@ -116,12 +116,14 @@ def test_evaluate_asset_with_na_verdict(mock_eval_service):
   evaluator, mock_gecko_metric, mock_eval_task_class = mock_eval_service
   mock_campaign = create_mock_campaign()
 
-  mock_gecko_metric.generate_rubrics.return_value = pd.DataFrame([{"asset": "a", "prompt": "p"}])
-
   dsg_rubrics = [CriterionRubric(criterion_id="dsg-1", question="is it a watch?", gt_answer="yes")]
   bas_rubrics = [
     CriterionRubric(criterion_id="bas-1", question="if logo, is it visible?", gt_answer="yes"),
     CriterionRubric(criterion_id="bas-2", question="is background simple?", gt_answer="yes"),
+  ]
+  mock_gecko_metric.generate_rubrics.side_effect = [
+    pd.DataFrame([{"rubrics_internal": dsg_rubrics}]),
+    pd.DataFrame([{"rubrics_internal": bas_rubrics}]),
   ]
 
   mock_eval_task_class.return_value.evaluate.side_effect = [
@@ -149,10 +151,13 @@ def test_evaluate_asset_where_all_verdicts_are_na(mock_eval_service):
   """
   evaluator, mock_gecko_metric, mock_eval_task_class = mock_eval_service
   mock_campaign = create_mock_campaign()
-  mock_gecko_metric.generate_rubrics.return_value = pd.DataFrame([{"asset": "a", "prompt": "p"}])
-
   dsg_rubrics = [CriterionRubric(criterion_id="dsg-1", question="q1?", gt_answer="yes")]
   bas_rubrics = [CriterionRubric(criterion_id="bas-1", question="q2?", gt_answer="yes")]
+  mock_gecko_metric.generate_rubrics.side_effect = [
+    pd.DataFrame([{"rubrics_internal": dsg_rubrics}]),
+    pd.DataFrame([{"rubrics_internal": bas_rubrics}]),
+  ]
+
   mock_eval_task_class.return_value.evaluate.side_effect = [
     create_mock_eval_result(dsg_rubrics, {"q1?": {"verdict": "yes"}}),
     create_mock_eval_result(bas_rubrics, {"q2?": {"verdict": "n/a"}}),
@@ -172,12 +177,12 @@ def test_evaluate_asset_parses_and_enforces_blocker_rule(mock_eval_service):
   """
   evaluator, mock_gecko_metric, mock_eval_task_class = mock_eval_service
   mock_campaign = create_mock_campaign()
-  mock_gecko_metric.generate_rubrics.return_value = pd.DataFrame([{"asset": "a", "prompt": "p"}])
-
   bas_rubrics_from_llm = [
     CriterionRubric(criterion_id="cr-logo-visible", question="Is the logo visible?", gt_answer="no"),
     CriterionRubric(criterion_id="cr-background-simple", question="Is the background simple?", gt_answer="yes"),
   ]
+  mock_gecko_metric.generate_rubrics.return_value = pd.DataFrame([{"rubrics_internal": bas_rubrics_from_llm}])
+
   verdicts = {"is the logo visible?": {"verdict": "yes"}, "is the background simple?": {"verdict": "yes"}}
   mock_eval_task_class.return_value.evaluate.return_value = create_mock_eval_result(bas_rubrics_from_llm, verdicts)
 
@@ -201,13 +206,16 @@ def test_evaluate_asset_with_blocker_failure(mock_eval_service):
   """
   evaluator, mock_gecko_metric, mock_eval_task_class = mock_eval_service
   mock_campaign = create_mock_campaign()
-  mock_gecko_metric.generate_rubrics.return_value = pd.DataFrame([{"asset": "a", "prompt": "p"}])
-
   dsg_rubrics = [CriterionRubric(criterion_id="dsg-1", question="is it a watch?", gt_answer="yes")]
   bas_rubrics = [
     CriterionRubric(criterion_id="cr-logo-visible", question="is logo visible?", gt_answer="yes"),
     CriterionRubric(criterion_id="cr-background-simple", question="is background simple?", gt_answer="yes"),
   ]
+  mock_gecko_metric.generate_rubrics.side_effect = [
+    pd.DataFrame([{"rubrics_internal": dsg_rubrics}]),
+    pd.DataFrame([{"rubrics_internal": bas_rubrics}]),
+  ]
+
   mock_eval_task_class.return_value.evaluate.side_effect = [
     create_mock_eval_result(dsg_rubrics, {"is it a watch?": {"verdict": "yes"}}),
     create_mock_eval_result(
@@ -230,20 +238,23 @@ def test_evaluate_campaign_aggregates_results(mock_eval_service):
   """
   evaluator, mock_gecko_metric, mock_eval_task_class = mock_eval_service
   mock_campaign = create_mock_campaign(asset_count=2)
-  mock_gecko_metric.generate_rubrics.return_value = pd.DataFrame([{"asset": "a", "prompt": "p"}])
 
-  asset1_dsg = create_mock_eval_result(
-    [CriterionRubric(criterion_id="dsg-1", question="A1Q1?", gt_answer="yes")], {"a1q1?": {"verdict": "yes"}}
-  )
-  asset1_bas = create_mock_eval_result(
-    [CriterionRubric(criterion_id="bas-1", question="A1Q2?", gt_answer="yes")], {"a1q2?": {"verdict": "yes"}}
-  )
-  asset2_dsg = create_mock_eval_result(
-    [CriterionRubric(criterion_id="dsg-2", question="A2Q1?", gt_answer="yes")], {"a2q1?": {"verdict": "yes"}}
-  )
-  asset2_bas = create_mock_eval_result(
-    [CriterionRubric(criterion_id="bas-2", question="A2Q2?", gt_answer="yes")], {"a2q2?": {"verdict": "no"}}
-  )
+  asset1_dsg_rubrics = [CriterionRubric(criterion_id="dsg-1", question="A1Q1?", gt_answer="yes")]
+  asset1_bas_rubrics = [CriterionRubric(criterion_id="bas-1", question="A1Q2?", gt_answer="yes")]
+  asset2_dsg_rubrics = [CriterionRubric(criterion_id="dsg-2", question="A2Q1?", gt_answer="yes")]
+  asset2_bas_rubrics = [CriterionRubric(criterion_id="bas-2", question="A2Q2?", gt_answer="yes")]
+
+  mock_gecko_metric.generate_rubrics.side_effect = [
+    pd.DataFrame([{"rubrics_internal": asset1_dsg_rubrics}]),
+    pd.DataFrame([{"rubrics_internal": asset1_bas_rubrics}]),
+    pd.DataFrame([{"rubrics_internal": asset2_dsg_rubrics}]),
+    pd.DataFrame([{"rubrics_internal": asset2_bas_rubrics}]),
+  ]
+
+  asset1_dsg = create_mock_eval_result(asset1_dsg_rubrics, {"a1q1?": {"verdict": "yes"}})
+  asset1_bas = create_mock_eval_result(asset1_bas_rubrics, {"a1q2?": {"verdict": "yes"}})
+  asset2_dsg = create_mock_eval_result(asset2_dsg_rubrics, {"a2q1?": {"verdict": "yes"}})
+  asset2_bas = create_mock_eval_result(asset2_bas_rubrics, {"a2q2?": {"verdict": "no"}})
 
   mock_eval_task_class.return_value.evaluate.side_effect = [asset1_dsg, asset1_bas, asset2_dsg, asset2_bas]
   result = evaluator.evaluate(mock_campaign)
@@ -261,9 +272,12 @@ def test_evaluate_asset_no_rubrics_generated(mock_eval_service):
   """
   evaluator, mock_gecko_metric, mock_eval_task_class = mock_eval_service
   mock_campaign = create_mock_campaign()
-  mock_gecko_metric.generate_rubrics.return_value = pd.DataFrame([{"asset": "a", "prompt": "p"}])
-
   dsg_rubrics = [CriterionRubric(criterion_id="dsg-1", question="q1?", gt_answer="yes")]
+  mock_gecko_metric.generate_rubrics.side_effect = [
+    pd.DataFrame([{"rubrics_internal": dsg_rubrics}]),
+    pd.DataFrame([{"rubrics_internal": []}]),
+  ]
+
   mock_eval_task_class.return_value.evaluate.side_effect = [
     create_mock_eval_result(dsg_rubrics, {"q1?": {"verdict": "yes"}}),
     create_mock_eval_result([], {}),
@@ -273,8 +287,50 @@ def test_evaluate_asset_no_rubrics_generated(mock_eval_service):
   asset_evaluation = result.results[0]
   bas_verdict_group = next(v for v in asset_evaluation.guideline_verdicts if v.guideline_id == "gl-visual-identity")
 
-  assert bas_verdict_group.mean_score == -1.0
-  assert asset_evaluation.final_score == 0.0
+  assert bas_verdict_group.mean_score == 0.0
+  assert asset_evaluation.final_score == 0.5
+
+
+def test_evaluate_asset_with_batching(mock_eval_service):
+  """
+  Tests that if a large number of rubrics are generated, they are batched
+  correctly and the final score is aggregated from all batches.
+  """
+  evaluator, mock_gecko_metric, mock_eval_task_class = mock_eval_service
+  mock_campaign = create_mock_campaign()
+
+  total_rubrics = 20
+  all_rubrics = [
+    CriterionRubric(criterion_id=f"rid-{i}", question=f"q{i}?", gt_answer="yes") for i in range(total_rubrics)
+  ]
+  mock_gecko_metric.generate_rubrics.return_value = pd.DataFrame([{"rubrics_internal": all_rubrics}])
+
+  # Batch 1: 10 rubrics, all pass
+  verdicts_batch1 = {f"q{i}?": {"verdict": "yes"} for i in range(10)}
+  # Batch 2: 10 rubrics, 5 fail and 5 n/a
+  verdicts_batch2 = {f"q{i}?": {"verdict": "no"} for i in range(10, 15)}
+  verdicts_batch2.update({f"q{i}?": {"verdict": "n/a"} for i in range(15, 20)})
+
+  rubrics_batch1 = all_rubrics[:10]
+  rubrics_batch2 = all_rubrics[10:]
+
+  mock_eval_task_class.return_value.evaluate.side_effect = [
+    create_mock_eval_result(rubrics_batch1, verdicts_batch1),
+    create_mock_eval_result(rubrics_batch2, verdicts_batch2),
+  ]
+
+  score, guideline_verdicts = evaluator._run_evaluation_task(
+    prompt_template="",
+    prompt_params={},
+    asset_uri="",
+    guideline_id="gl-visual-identity",
+    guideline=mock_campaign.guidelines[0],
+  )
+
+  # 10 correct out of 15 total
+  assert score == pytest.approx(10 / 15)
+  assert len(guideline_verdicts) == 20
+  assert mock_eval_task_class.return_value.evaluate.call_count == 2
 
 
 def test_compute_scores_from_result_logic():
