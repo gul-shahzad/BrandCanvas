@@ -46,7 +46,8 @@ class ServiceToServiceAuth:
 
     Expects:
     - Authorization: Bearer <OIDC_token> (service account identity)
-    - User-Context: JSON with user information from IAP
+    - OR X-Serverless-Authorization: Bearer <OIDC_token>
+    - User-Context: JSON with user information from IAP (optional for direct uploads)
 
     Args:
         request: The FastAPI request object
@@ -57,23 +58,22 @@ class ServiceToServiceAuth:
     Raises:
         HTTPException: If authentication fails
     """
-    auth_header = request.headers.get("Authorization", "")
+    auth_header = request.headers.get("Authorization") or request.headers.get("X-Serverless-Authorization")
     # Check both 'User-Context' (new) and 'X-User-Context' (legacy) headers
     user_context_header = request.headers.get("User-Context") or request.headers.get("X-User-Context")
 
-    if not auth_header.startswith("Bearer "):
-      logger.warning("Missing Authorization header with Bearer token")
+    if not auth_header or not auth_header.startswith("Bearer "):
+      logger.warning("Missing Authorization or X-Serverless-Authorization header with Bearer token")
       raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Authentication required. Missing Authorization header.",
       )
 
     if not user_context_header:
-      logger.warning("Missing User-Context header")
-      raise HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Authentication required. Missing User-Context header.",
-      )
+      logger.warning("Missing User-Context header, assuming direct call from frontend service.")
+      # Create a dummy user context representing the frontend service itself.
+      # The user's identity is not known in this flow.
+      user_context_header = '{"email": "frontend-service@system.gserviceaccount.com", "uid": "frontend-service"}'
 
     try:
       logger.debug("Attempting service-to-service authentication")
