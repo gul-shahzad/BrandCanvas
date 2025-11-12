@@ -17,7 +17,7 @@ import json
 import logging
 import os
 from datetime import datetime, timezone
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 
 from google.adk.tools import ToolContext
 from google.cloud import storage
@@ -120,7 +120,7 @@ async def search_artifacts_tool(tool_context: ToolContext) -> dict[str, list[str
   return {"user_artifacts": user_artifacts}
 
 
-async def get_processed_guideline_tool(file_name: str, tool_context: ToolContext) -> Optional[Guideline]:
+async def get_processed_guideline(file_name: str, tool_context: ToolContext) -> Optional[Guideline]:
   """
   Retrieves the latest processed guideline output for a given guideline filename.
   Returns the Guideline object if found, otherwise None.
@@ -145,66 +145,76 @@ async def get_processed_guideline_tool(file_name: str, tool_context: ToolContext
   return None
 
 
-async def guideline_processor_tool(file_name: str, tool_context: ToolContext) -> Guideline:
+async def guideline_processor_tool(file_name: str, tool_context: ToolContext) -> Dict[str, Any]:
   """
-  Processes a guideline file by calling the GuidelineService, saves the result
-  as an artifact, and returns a structured Guideline object.
+  Processes a single guideline file, checking for a pre-processed version first.
+  Returns a dictionary containing the guideline data and a flag indicating if it was pre-processed.
   """
-  if not GCS_BUCKET:
-    raise ValueError("GCS_BUCKET environment variable is not set.")
+  logging.info(f"Processing guideline: {file_name}")
+  was_preprocessed = False
 
-  storage_client = storage.Client()
-  bucket = storage_client.bucket(GCS_BUCKET)
+  # 1. Check for a pre-processed version
+  guideline = await get_processed_guideline(file_name, tool_context)
 
-  gcs_uri, mime_type = await _get_latest_gcs_uri(file_name, tool_context, bucket, is_user_level=True)
+  if guideline:
+    was_preprocessed = True
+    logging.info(f"Found pre-processed version for {file_name}.")
+  else:
+    # 2. If not found, process from scratch
+    logging.info(f"No pre-processed version found for {file_name}. Processing from scratch.")
+    if not GCS_BUCKET:
+      raise ValueError("GCS_BUCKET environment variable is not set.")
 
-  logging.info("Processing guideline file: %s with MIME type: %s", gcs_uri, mime_type)
+    storage_client = storage.Client()
+    bucket = storage_client.bucket(GCS_BUCKET)
+    gcs_uri, mime_type = await _get_latest_gcs_uri(file_name, tool_context, bucket, is_user_level=True)
 
-  # Process the file by calling the service directly
-  guideline_response = await guideline_service.extract_guideline_from_doc(file_uri=gcs_uri, mime_type=mime_type)
-  guideline = Guideline(
-    name=guideline_response.name,
-    description=guideline_response.description,
-    criteria=guideline_response.criteria,
-    file_uri=gcs_uri,
-  )
+    logging.info("Processing guideline file: %s with MIME type: %s", gcs_uri, mime_type)
 
-  # Save the JSON result as an artifact
-  timestamp = guideline_response.created_at.isoformat()
-  output_artifact_name = f"processed_guideline_{file_name}_{timestamp}.json"
-  json_part = Part.from_bytes(
-    data=guideline.model_dump_json(indent=2).encode("utf-8"),
-    mime_type="application/json",
-  )
-  await tool_context.save_artifact(filename=f"user:{output_artifact_name}", artifact=json_part)
+    guideline_response = await guideline_service.extract_guideline_from_doc(file_uri=gcs_uri, mime_type=mime_type)
+    guideline = Guideline(
+      name=guideline_response.name,
+      description=guideline_response.description,
+      criteria=guideline_response.criteria,
+      file_uri=gcs_uri,
+    )
 
-  return guideline
+    # Save the new result as an artifact
+    timestamp = guideline_response.created_at.isoformat()
+    output_artifact_name = f"processed_guideline_{file_name}_{timestamp}.json"
+    json_part = Part.from_bytes(
+      data=guideline.model_dump_json(indent=2).encode("utf-8"),
+      mime_type="application/json",
+    )
+    await tool_context.save_artifact(filename=f"user:{output_artifact_name}", artifact=json_part)
+
+  # 3. Append the result to the state list
+  await append_to_list_tool("processed_guidelines", guideline, tool_context)
+
+  return {"was_preprocessed": was_preprocessed, "guideline": guideline.model_dump()}
 
 
 async def asset_evaluator_tool(
   tool_context: ToolContext,
+  asset_uri: str,
   asset_id: str,
   category: str,
   asset_prompt: Optional[str] = "",
   video_reference_image_uris: Optional[List[str]] = [],
 ) -> str:
   """
-  Evaluates a single asset by calling the EvalService, appends the result to
-  the state, and returns a confirmation message.
+  Evaluates a single asset against the processed guidelines in the state.
   """
+  logging.info(f"Evaluating asset: {asset_uri}")
   if not GCS_BUCKET:
     raise ValueError("GCS_BUCKET environment variable is not set.")
-
-  asset_filename = tool_context.state.get("loop_item")
-  if not asset_filename:
-    raise ValueError("Asset filename not found in state ('loop_item').")
 
   # The state stores guidelines as dicts, so we need to validate them back into Pydantic models
   processed_guidelines = [Guideline.model_validate(g) for g in tool_context.state.get("processed_guidelines", [])]
   additional_guidance = tool_context.state.get("additional_guidance", "")
 
   asset = Asset(
-    asset_uri=asset_filename,
+    asset_uri=asset_uri,
     asset_id=asset_id,
     category=Category(category.upper()),
     asset_prompt=asset_prompt or "",
@@ -220,8 +230,7 @@ async def asset_evaluator_tool(
   # Resolve all reference image URIs concurrently
   if asset.video_reference_image_uris:
     ref_tasks = [
-      _get_latest_gcs_uri(ref_filename, tool_context, bucket, is_user_level=True)
-      for ref_filename in asset.video_reference_image_uris
+      _get_latest_gcs_uri(ref, tool_context, bucket, is_user_level=True) for ref in asset.video_reference_image_uris
     ]
     resolved_refs = await asyncio.gather(*ref_tasks)
     asset.video_reference_image_uris = [uri for uri, _ in resolved_refs]
@@ -233,7 +242,7 @@ async def asset_evaluator_tool(
     additional_guidance,
   )
 
-  # Call the service directly
+  # Call the evaluation service
   evaluation = await asyncio.to_thread(
     eval_service.evaluate_asset,
     asset=asset,
@@ -247,7 +256,7 @@ async def asset_evaluator_tool(
     evaluation.model_dump_json(),
   )
 
-  # Save the final evaluation result as a new artifact
+  # Save the result as an artifact
   timestamp = datetime.now(timezone.utc).isoformat()
   eval_artifact_name = f"eval_{asset.asset_id}_{timestamp}.json"
   eval_part = Part.from_bytes(
@@ -256,10 +265,10 @@ async def asset_evaluator_tool(
   )
   await tool_context.save_artifact(filename=eval_artifact_name, artifact=eval_part)
 
-  # Append the result to the state
+  # Append result to state
   await append_to_list_tool("evaluation_results", evaluation, tool_context)
 
-  return "Asset evaluation completed and result saved."
+  return f"Successfully evaluated asset: {asset_uri}"
 
 
 async def format_guideline_tool(guideline: dict) -> str:
