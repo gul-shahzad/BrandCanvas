@@ -53,7 +53,9 @@ import json
 import logging
 import mimetypes
 import re
+import time
 
+from google.api_core import exceptions
 import numpy as np
 import pandas as pd
 import vertexai
@@ -361,7 +363,7 @@ def _compute_scores_from_result(df: pd.DataFrame, guideline: Guideline | None = 
 class EvalService:
   """Evaluation service."""
 
-  def __init__(self, project_id: str, location: str, model_name: str, batch_size: int = 50):
+  def __init__(self, project_id: str, location: str, model_name: str, batch_size: int = 20):
     vertexai.init(project=project_id, location=location)
     self.model_name = model_name
     self.gecko_metric = RubricBasedMetric(
@@ -483,6 +485,10 @@ class EvalService:
 
       all_metrics_tables = []
 
+      max_retries = 2
+      backoff_factor = 2
+      initial_delay = 2  # seconds
+
       for i, batch in enumerate(rubric_batches):
         logging.info(f"Running evaluation for batch {i + 1}/{len(rubric_batches)} with {len(batch)} rubrics...")
 
@@ -495,8 +501,29 @@ class EvalService:
           metrics=[self.gecko_metric],
         )
 
-        eval_result = eval_task.evaluate(response_column_name="asset")
-        all_metrics_tables.append(eval_result.metrics_table)
+        for attempt in range(max_retries):
+          try:
+            eval_result = eval_task.evaluate(response_column_name="asset", retry_timeout=600)
+            all_metrics_tables.append(eval_result.metrics_table)
+            logging.info(f"Successfully evaluated batch {i + 1} on attempt {attempt + 1}.")
+            break  # Success, exit retry loop
+          except (exceptions.ResourceExhausted, exceptions.DeadlineExceeded) as e:
+            if attempt < max_retries - 1:
+              delay = initial_delay * (backoff_factor**attempt)
+              logging.warning(
+                f"Retryable error on batch {i + 1}, attempt {attempt + 1}/{max_retries}. "
+                f"Retrying in {delay} seconds. Error: {e}"
+              )
+              time.sleep(delay)
+            else:
+              logging.error(f"Failed to evaluate batch {i + 1} after {max_retries} attempts. Error: {e}")
+              # This break will exit the retry loop and the batch will be skipped.
+              break
+          except Exception as e:
+            # Catch any other unexpected errors
+            logging.error(f"An unexpected error occurred on batch {i + 1}, attempt {attempt + 1}: {e}")
+            # Breaking here to avoid retrying on unknown errors.
+            break
 
       if not all_metrics_tables:
         metrics_table = pd.DataFrame()
