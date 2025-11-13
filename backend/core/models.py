@@ -18,7 +18,6 @@ from enum import Enum
 from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
-from fastapi import UploadFile
 
 
 class Severity(str, Enum):
@@ -282,3 +281,11 @@ class Feedback(BaseModel):
   email: str | None = None
   message: str
   created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class CreateGuidelineFromGCSRequest(BaseModel):
+  name: str
+  description: str
+  applicable_categories: list[Category]
+  gcs_path: str
+  content_type: str

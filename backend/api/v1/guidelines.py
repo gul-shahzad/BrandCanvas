@@ -18,7 +18,7 @@ from typing import Optional
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, status
 from google import genai
 from google.cloud import storage
 from google.genai import types
@@ -30,6 +30,7 @@ from backend.core.models import (
   Criterion,
   Guideline,
   GuidelineStatus,
+  CreateGuidelineFromGCSRequest,
 )
 from backend.core.storage import firestore_db
 from pydantic import BaseModel
@@ -274,72 +275,6 @@ async def get_guideline(
 
   guideline = Guideline.model_validate(doc.to_dict())
   return guideline
-
-
-@router.post(
-  "",
-  status_code=status.HTTP_202_ACCEPTED,
-  response_model=Guideline,
-)
-async def create_guideline(
-  file: UploadFile = File(...),
-  name: str = Form(...),
-  description: str = Form(...),
-  applicable_categories: list[str] = Form(...),
-  current_user: dict = Depends(get_current_user_multi),
-) -> Guideline:
-  """
-  Uploads a guideline document and starts asynchronous processing.
-  Returns immediately with the guideline in PENDING status.
-  Use GET /guidelines/{guideline_id} to poll for processing status.
-  """
-  logger.debug(f"Received request to create guideline: {name}")
-
-  # Upload file to GCS
-  file_content = await file.read()
-  file_uri = await _upload_file_to_gcs(file_content, file.content_type, file.filename)
-
-  # Create initial guideline with PENDING status
-  guideline = Guideline(
-    guideline_id=f"guide_{uuid.uuid4().hex[:10]}",
-    guideline_version_id="1",
-    name=name,
-    description=description,
-    file_uri=file_uri,
-    applicable_categories=[Category[cat] for cat in applicable_categories],
-    criteria=[],
-    status=GuidelineStatus.PENDING,
-    progress=0,
-    current_step="Uploading document...",
-  )
-
-  # Persist to Firestore
-  logger.debug(f"Creating guideline with id: {guideline.guideline_id}")
-  guideline_ref = firestore_db.collection("guidelines").document(guideline.guideline_id)
-  await guideline_ref.set(guideline.model_dump(mode="json"))
-
-  # Start background processing
-  asyncio.create_task(
-    _process_guideline_async(
-      guideline.guideline_id,
-      file_uri,
-      file.content_type,
-      name,
-      description,
-      applicable_categories,
-    )
-  )
-
-  logger.debug(f"Successfully created guideline: {guideline.guideline_id}, processing started")
-  return guideline
-
-
-class CreateGuidelineFromGCSRequest(BaseModel):
-  name: str
-  description: str
-  applicable_categories: list[Category]
-  gcs_path: str
-  content_type: str
 
 
 @router.post("/from-gcs", response_model=Guideline, status_code=status.HTTP_202_ACCEPTED)
