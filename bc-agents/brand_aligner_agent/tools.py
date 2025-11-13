@@ -17,11 +17,14 @@ import json
 import logging
 import os
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
+from google.adk.agents.callback_context import CallbackContext
+from google.adk.models import LlmResponse, LlmRequest
 from google.adk.tools import ToolContext
 from google.cloud import storage
-from google.genai.types import Part
+from google.cloud.storage import Blob
+from google.genai import types
 
 from .models import (
   Asset,
@@ -33,35 +36,102 @@ from .models import (
 from .services import EvalService, GuidelineService
 
 # --- Environment Variables ---
-GCS_BUCKET = os.getenv("GCS_BUCKET_NAME")
 PROJECT_ID = os.getenv("PROJECT_ID") or os.getenv("GOOGLE_CLOUD_PROJECT")
 LOCATION = os.getenv("LOCATION") or os.getenv("GOOGLE_CLOUD_LOCATION")
 MODEL_NAME = os.getenv("MODEL_NAME")
+GCS_BUCKET = os.getenv("GCS_BUCKET_NAME")
 
 # --- Service Initialization ---
-# Ensure required environment variables are set before initializing services
-if not all([PROJECT_ID, LOCATION, MODEL_NAME]):
+if not all([PROJECT_ID, LOCATION, MODEL_NAME, GCS_BUCKET]):
   raise EnvironmentError(
     "Required environment variables for services are not set. Please set PROJECT_ID, LOCATION, and MODEL_NAME."
   )
 
 guideline_service = GuidelineService(project_id=PROJECT_ID, location=LOCATION, model_name=MODEL_NAME)
 eval_service = EvalService(project_id=PROJECT_ID, location=LOCATION, model_name=MODEL_NAME)
+storage_client = storage.Client()
+bucket = storage_client.bucket(GCS_BUCKET)
 
 
 # --- Tool Definitions ---
-async def append_to_list_tool(key: str, value: Any, tool_context: ToolContext) -> str:
+async def save_files_as_artifacts(callback_context: CallbackContext, llm_request: LlmRequest) -> Optional[LlmResponse]:
+  """
+  Inspects the LLM request for user-uploaded files, saves them as artifacts,
+  and uploads them to Google Cloud Storage.
+  """
+  agent_name = callback_context.agent_name
+  invocation_id = callback_context.invocation_id
+
+  logging.info(f"[Callback] Before model call for agent: {agent_name}")
+
+  last_user_message = None
+  if llm_request.contents and llm_request.contents[-1].role == "user":
+    last_user_message = llm_request.contents[-1]
+
+  if not last_user_message or not last_user_message.parts:
+    return None
+
+  for i, part in enumerate(last_user_message.parts):
+    if isinstance(part, dict):
+      try:
+        parsed_part = types.Part.model_validate(part)
+      except Exception as e:
+        logging.warning(f"Could not validate part from dict at index {i}: {e}")
+        continue
+    elif isinstance(part, types.Part):
+      parsed_part = part
+    else:
+      logging.warning(f"Part at index {i} is not a dict or Part object, skipping.")
+      continue
+
+    if parsed_part.inline_data is None:
+      continue
+
+    try:
+      file_name = parsed_part.inline_data.display_name or f"artifact_{invocation_id}_{i}"
+      logging.info(f"Saving artifact: {file_name}, type: {parsed_part.inline_data.mime_type}")
+      # 1. Save to ADK artifacts
+      await callback_context.save_artifact(
+        filename=file_name,
+        artifact=parsed_part,
+      )
+      logging.info(f"Successfully saved artifact: {file_name}")
+
+      # 2. Upload to GCS
+      destination_blob_name = f"{callback_context.session.app_name}/{callback_context.session.user_id}/{callback_context.session.user_id}/{file_name}"
+      blob = bucket.blob(destination_blob_name)
+      blob.upload_from_string(
+        parsed_part.inline_data.data,
+        content_type=parsed_part.inline_data.mime_type,
+      )
+      gcs_uri = blob.name
+      logging.info(f"Successfully uploaded artifact to GCS: gs://{GCS_BUCKET}/{gcs_uri}")
+
+      # 3. Remove processed guidelines if this was a new guideline file with the same name
+      _, processed_guideline_blob = await _get_processed_guideline(gcs_uri)
+      if processed_guideline_blob:
+        logging.info(f"Deleting existing processed guideline for {gcs_uri}")
+        processed_guideline_blob.delete()
+
+    except Exception as e:
+      logging.error(f"Failed to save artifact or upload to GCS for part {i}: {e}")
+      continue
+
+  return None
+
+
+async def _append_to_list_tool(key: str, value: Any, context: CallbackContext) -> str:
   """Appends a value to a list in the session state."""
-  if key not in tool_context.state:
-    tool_context.state[key] = []
-  if not isinstance(tool_context.state[key], list):
+  if key not in context.state:
+    context.state[key] = []
+  if not isinstance(context.state[key], list):
     raise TypeError(f"State entry for key '{key}' is not a list.")
 
   # If the value is a Pydantic model, convert it to a dict for JSON serialization
   if hasattr(value, "model_dump"):
     value = value.model_dump()
 
-  tool_context.state[key].append(value)
+  context.state[key].append(value)
   logging.info("Appended to state key %s", key)
   return f"Successfully appended to {key}."
 
@@ -84,117 +154,100 @@ async def save_plan_to_state_tool(
   return "Plan saved successfully."
 
 
-async def _get_latest_gcs_uri(
-  filename: str,
-  tool_context: ToolContext,
-  bucket: storage.Bucket,
-  is_user_level: bool = False,
-) -> tuple[str, str]:
-  """Infers the GCS URI for the latest version of a saved artifact."""
-  if is_user_level:
-    prefix = (
-      f"{tool_context.session.app_name}/{tool_context.session.user_id}/{tool_context.session.user_id}/user:{filename}/"
-    )
-  else:
-    prefix = f"{tool_context.session.app_name}/{tool_context.session.user_id}/{tool_context.session.id}/{filename}/"
-  blobs = list(bucket.list_blobs(prefix=prefix))
-
-  if not blobs:
-    raise ValueError(f"No artifact found in GCS for filename: {filename} at prefix: {prefix}")
-
-  latest_blob = max(blobs, key=lambda b: int(os.path.basename(b.name)))
-
-  return f"gs://{GCS_BUCKET}/{latest_blob.name}", latest_blob.content_type
-
-
-async def search_artifacts_tool(tool_context: ToolContext) -> dict[str, list[str]]:
-  """Lists all available user-level artifacts (guidelines and assets)."""
-  all_artifacts = await tool_context.list_artifacts()
-  user_artifacts = [
-    name.replace("user:", "")
-    for name in all_artifacts
-    if name.startswith("user:") and not name.startswith("user:processed_guideline_")
+async def search_user_files_tool(tool_context: ToolContext) -> dict[str, list[str]]:
+  """Lists all available files for the current user."""
+  prefix = f"{tool_context.session.app_name}/{tool_context.session.user_id}/{tool_context.session.user_id}/"
+  logging.info("Searching for files in GCS with prefix: %s", prefix)
+  blobs = storage_client.list_blobs(GCS_BUCKET, prefix=prefix, delimiter="/")
+  files = [
+    blob.name
+    for blob in blobs
+    if not blob.name.endswith("/") and not blob.name.startswith(f"{prefix}processed_guideline_")
   ]
+  logging.info("Found %d files in GCS.", len(files))
+  return {"gcs_files": files}
 
-  logging.info("Found %d user-level artifacts.", len(user_artifacts))
-  return {"user_artifacts": user_artifacts}
 
-
-async def get_processed_guideline(file_name: str, tool_context: ToolContext) -> Optional[Guideline]:
+async def _get_processed_guideline(gcs_uri: str) -> Tuple[Optional[Guideline], Optional[Blob]]:
   """
-  Retrieves the latest processed guideline output for a given guideline filename.
+  Retrieves the latest processed guideline output for a given guideline gcs_uri.
   Returns the Guideline object if found, otherwise None.
   """
-  all_artifacts = await tool_context.list_artifacts()
+  file_name_ext = os.path.basename(gcs_uri)
+  file_name, _ = os.path.splitext(file_name_ext)
+  prefix_to_find = gcs_uri.replace(file_name_ext, f"processed_guideline_{file_name}")
+  blobs = storage_client.list_blobs(GCS_BUCKET, prefix=prefix_to_find)
+  retrieved_blobs = [b for b in blobs]
 
-  prefix_to_find = f"user:processed_guideline_{file_name}_"
-  processed_guidelines = [name for name in all_artifacts if name.startswith(prefix_to_find)]
+  if len(retrieved_blobs) == 0:
+    logging.info("No processed guideline found for %s", gcs_uri)
+    return (None, None)
 
-  if not processed_guidelines:
-    return None
+  latest_blob = max(retrieved_blobs, key=lambda blob: blob.name)
+  logging.info("Found latest processed guideline: %s", latest_blob.name)
 
-  latest_guideline_name = max(processed_guidelines)
-  logging.info("Found latest processed guideline: %s", latest_guideline_name)
-
-  guideline_part = await tool_context.load_artifact(latest_guideline_name)
-  if guideline_part and guideline_part.inline_data:
-    guideline_json = guideline_part.inline_data.data
-    guideline_data = json.loads(guideline_json)
-    return Guideline.model_validate(guideline_data)
-
-  return None
+  guideline_json = latest_blob.download_as_bytes()
+  guideline_data = json.loads(guideline_json)
+  return (Guideline.model_validate(guideline_data), latest_blob)
 
 
-async def guideline_processor_tool(file_name: str, tool_context: ToolContext) -> Dict[str, Any]:
-  """
-  Processes a single guideline file, checking for a pre-processed version first.
-  Returns a dictionary containing the guideline data and a flag indicating if it was pre-processed.
-  """
-  logging.info(f"Processing guideline: {file_name}")
+async def _process_single_guideline(gcs_uri: str, tool_context: ToolContext) -> Dict[str, Any]:
+  """Helper to process one guideline file, checking for a pre-processed version first."""
+  file_name_ext = os.path.basename(gcs_uri)
+  file_name, _ = os.path.splitext(file_name_ext)
+  logging.info(f"Processing guideline: {file_name_ext} from {gcs_uri}")
   was_preprocessed = False
 
-  # 1. Check for a pre-processed version
-  guideline = await get_processed_guideline(file_name, tool_context)
+  guideline, _ = await _get_processed_guideline(gcs_uri)
 
   if guideline:
     was_preprocessed = True
-    logging.info(f"Found pre-processed version for {file_name}.")
+    logging.info(f"Found pre-processed version for {file_name_ext}.")
   else:
-    # 2. If not found, process from scratch
-    logging.info(f"No pre-processed version found for {file_name}. Processing from scratch.")
-    if not GCS_BUCKET:
-      raise ValueError("GCS_BUCKET environment variable is not set.")
-
-    storage_client = storage.Client()
-    bucket = storage_client.bucket(GCS_BUCKET)
-    gcs_uri, mime_type = await _get_latest_gcs_uri(file_name, tool_context, bucket, is_user_level=True)
+    logging.info(f"No pre-processed version found for {file_name_ext}. Processing from scratch.")
+    blob = bucket.blob(gcs_uri)
+    if not blob.exists():
+      raise ValueError(f"File not found in GCS: {gcs_uri}")
+    mime_type = blob.content_type
 
     logging.info("Processing guideline file: %s with MIME type: %s", gcs_uri, mime_type)
 
-    guideline_response = await guideline_service.extract_guideline_from_doc(file_uri=gcs_uri, mime_type=mime_type)
+    gcs_guideline_file_uri = f"gs://{GCS_BUCKET}/{gcs_uri}"
+    guideline_response = await guideline_service.extract_guideline_from_doc(
+      file_uri=gcs_guideline_file_uri, mime_type=mime_type
+    )
     guideline = Guideline(
       name=guideline_response.name,
       description=guideline_response.description,
       criteria=guideline_response.criteria,
-      file_uri=gcs_uri,
+      file_uri=gcs_guideline_file_uri,
     )
 
-    # Save the new result as an artifact
     timestamp = guideline_response.created_at.isoformat()
-    output_artifact_name = f"processed_guideline_{file_name}_{timestamp}.json"
-    json_part = Part.from_bytes(
-      data=guideline.model_dump_json(indent=2).encode("utf-8"),
-      mime_type="application/json",
+    processed_guideline_name = f"processed_guideline_{file_name}_{timestamp}.json"
+
+    upload_blob = bucket.blob(
+      f"{tool_context.session.app_name}/{tool_context.session.user_id}/{tool_context.session.user_id}/{processed_guideline_name}"
     )
-    await tool_context.save_artifact(filename=f"user:{output_artifact_name}", artifact=json_part)
+    upload_blob.upload_from_string(
+      data=guideline.model_dump_json(indent=2).encode("utf-8"), content_type="application/json"
+    )
+    print(f"File uploaded to {upload_blob.name}.")
 
-  # 3. Append the result to the state list
-  await append_to_list_tool("processed_guidelines", guideline, tool_context)
-
+  await _append_to_list_tool("processed_guidelines", guideline, tool_context)
   return {"was_preprocessed": was_preprocessed, "guideline": guideline.model_dump()}
 
 
-async def asset_evaluator_tool(
+async def guideline_processor_tool(gcs_uris: List[str], tool_context: ToolContext) -> List[Dict[str, Any]]:
+  """
+  Processes multiple guideline files from GCS in parallel.
+  """
+  tasks = [_process_single_guideline(uri, tool_context) for uri in gcs_uris]
+  results = await asyncio.gather(*tasks)
+  return results
+
+
+async def _evaluate_single_asset(
   tool_context: ToolContext,
   asset_uri: str,
   asset_id: str,
@@ -202,38 +255,19 @@ async def asset_evaluator_tool(
   asset_prompt: Optional[str] = "",
   video_reference_image_uris: Optional[List[str]] = [],
 ) -> str:
-  """
-  Evaluates a single asset against the processed guidelines in the state.
-  """
+  """Helper to evaluate one asset from GCS against the processed guidelines."""
   logging.info(f"Evaluating asset: {asset_uri}")
-  if not GCS_BUCKET:
-    raise ValueError("GCS_BUCKET environment variable is not set.")
 
-  # The state stores guidelines as dicts, so we need to validate them back into Pydantic models
   processed_guidelines = [Guideline.model_validate(g) for g in tool_context.state.get("processed_guidelines", [])]
   additional_guidance = tool_context.state.get("additional_guidance", "")
 
   asset = Asset(
-    asset_uri=asset_uri,
+    asset_uri=f"gs://{GCS_BUCKET}/{asset_uri}",
     asset_id=asset_id,
     category=Category(category.upper()),
     asset_prompt=asset_prompt or "",
-    video_reference_image_uris=video_reference_image_uris or [],
+    video_reference_image_uris=[f"gs://{GCS_BUCKET}/{uri}" for uri in video_reference_image_uris] or [],
   )
-
-  storage_client = storage.Client()
-  bucket = storage_client.bucket(GCS_BUCKET)
-
-  # Resolve the main asset URI
-  asset.asset_uri, _ = await _get_latest_gcs_uri(asset.asset_uri, tool_context, bucket, is_user_level=True)
-
-  # Resolve all reference image URIs concurrently
-  if asset.video_reference_image_uris:
-    ref_tasks = [
-      _get_latest_gcs_uri(ref, tool_context, bucket, is_user_level=True) for ref in asset.video_reference_image_uris
-    ]
-    resolved_refs = await asyncio.gather(*ref_tasks)
-    asset.video_reference_image_uris = [uri for uri, _ in resolved_refs]
 
   logging.info(
     "Evaluating asset {%s} using guidelines {%s} and additional guidance {%s}",
@@ -242,7 +276,6 @@ async def asset_evaluator_tool(
     additional_guidance,
   )
 
-  # Call the evaluation service
   evaluation = await asyncio.to_thread(
     eval_service.evaluate_asset,
     asset=asset,
@@ -256,19 +289,40 @@ async def asset_evaluator_tool(
     evaluation.model_dump_json(),
   )
 
-  # Save the result as an artifact
   timestamp = datetime.now(timezone.utc).isoformat()
-  eval_artifact_name = f"eval_{asset.asset_id}_{timestamp}.json"
-  eval_part = Part.from_bytes(
-    data=evaluation.model_dump_json(indent=2).encode("utf-8"),
-    mime_type="application/json",
+  eval_report_name = f"eval_{asset.asset_id}_{timestamp}.json"
+  upload_blob = bucket.blob(
+    f"{tool_context.session.app_name}/{tool_context.session.user_id}/{tool_context.session.id}/{eval_report_name}"
   )
-  await tool_context.save_artifact(filename=eval_artifact_name, artifact=eval_part)
+  upload_blob.upload_from_string(
+    data=evaluation.model_dump_json(indent=2).encode("utf-8"), content_type="application/json"
+  )
+  print(f"File uploaded to {upload_blob.name}.")
 
-  # Append result to state
-  await append_to_list_tool("evaluation_results", evaluation, tool_context)
-
+  await _append_to_list_tool("evaluation_results", evaluation, tool_context)
   return f"Successfully evaluated asset: {asset_uri}"
+
+
+async def asset_evaluator_tool(
+  tool_context: ToolContext,
+  assets: List[Dict[str, Any]],
+) -> List[str]:
+  """
+  Evaluates multiple assets from GCS in parallel.
+  """
+  tasks = [
+    _evaluate_single_asset(
+      tool_context=tool_context,
+      asset_uri=asset["asset_uri"],
+      asset_id=asset["asset_id"],
+      category=asset["category"],
+      asset_prompt=asset.get("asset_prompt", ""),
+      video_reference_image_uris=asset.get("video_reference_image_uris", []),
+    )
+    for asset in assets
+  ]
+  results = await asyncio.gather(*tasks)
+  return results
 
 
 async def format_guideline_tool(guideline: dict) -> str:

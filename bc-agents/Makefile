@@ -1,8 +1,5 @@
 .PHONY: help install run format lint check
 
-include .env
-export
-
 help:
 	@echo "Available commands for Brand Aligner Agent:"
 	@echo "  make install  - Install dependencies using uv"
@@ -15,7 +12,7 @@ install:
 	uv pip install -e .[dev]
 
 run:
-	uv run adk web --log_level DEBUG --artifact_service_uri="gs://$(GCS_BUCKET_NAME)"
+	uv run adk web --log_level DEBUG
 
 format:
 	uv run ruff format .
