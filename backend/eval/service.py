@@ -49,11 +49,13 @@ The core evaluation techniques include:
 #  pylint: disable=logging-fstring-interpolation
 #  pylint: disable=broad-exception-caught
 
+import concurrent.futures
 import json
 import logging
 import mimetypes
 import re
 import time
+from typing import Literal
 
 from google.api_core import exceptions
 import numpy as np
@@ -73,6 +75,7 @@ from backend.core.models import (
   AssetGroup,
   Campaign,
   CampaignEvaluationResult,
+  Criterion,
   CriterionRubric,
   CriterionVerdict,
   Guideline,
@@ -82,6 +85,26 @@ from backend.core.models import (
 
 logger = logging.getLogger(__name__)
 
+CRITERIA_FILTERING_PROMPT = """
+You are an expert at interpreting brand guidelines for media assets.
+Your task is to filter a list of brand criteria and only keep the ones that are relevant to the specific asset type provided.
+
+**Instructions:**
+1.  Review the asset type (e.g., "image", "video").
+2.  Analyze the list of all available brand criteria.
+3.  Identify which criteria are applicable to the given asset type. For example, criteria about "voiceover" or "pacing" are only relevant for "video", not "image". Criteria about "color palette" or "logo placement" could be relevant for both.
+4.  Return a JSON object containing a single key, "relevant_criterion_ids", which is a list of the `criterion_id` strings for only the relevant criteria.
+
+**Asset Type:**
+{asset_type}
+
+**All Brand Criteria:**
+```json
+{criteria_json}
+```
+
+**Output:**
+"""
 
 DSG_RUBRIC_GENERATION_PROMPT = """
 You are an expert quality assurance tester for AI-generated media.
@@ -363,7 +386,7 @@ def _compute_scores_from_result(df: pd.DataFrame, guideline: Guideline | None = 
 class EvalService:
   """Evaluation service."""
 
-  def __init__(self, project_id: str, location: str, model_name: str, batch_size: int = 20):
+  def __init__(self, project_id: str, location: str, model_name: str, batch_size: int = 50):
     vertexai.init(project=project_id, location=location)
     self.model_name = model_name
     self.gecko_metric = RubricBasedMetric(
@@ -380,6 +403,51 @@ class EvalService:
       ),
     )
     self.batch_size = batch_size
+    # Use a faster, cheaper model for the filtering step
+    self.filtering_model = GenerativeModel(self.model_name)
+
+  def _get_asset_type(self, asset_uri: str) -> Literal["video", "image", "unknown"]:
+    """Determines if the asset is a video or image based on MIME type."""
+    mime_type = get_mime_type(asset_uri)
+    if mime_type.startswith("video/"):
+      return "video"
+    if mime_type.startswith("image/"):
+      return "image"
+    return "unknown"
+
+  def _filter_relevant_criteria(self, all_criteria: list[Criterion], asset_type: str) -> list[Criterion]:
+    """Uses an LLM to filter a list of criteria to only those relevant to the asset type."""
+    if not all_criteria or asset_type == "unknown":
+      return all_criteria
+
+    # Create a JSON representation of the criteria for the prompt
+    criteria_dict_list = [
+      {"criterion_id": c.criterion_id, "criterion_value": c.criterion_value, "severity": c.severity.name}
+      for c in all_criteria
+    ]
+    criteria_json = json.dumps(criteria_dict_list, indent=2)
+
+    prompt = CRITERIA_FILTERING_PROMPT.format(asset_type=asset_type, criteria_json=criteria_json)
+
+    try:
+      response = self.filtering_model.generate_content(prompt)
+      clean_response = re.sub(r"(.*```json|```.*)", "", response.text.strip(), flags=re.DOTALL)
+      result_json = json.loads(clean_response)
+      relevant_ids = set(result_json.get("relevant_criterion_ids", []))
+
+      if not relevant_ids:
+        logger.warning("Criteria filtering returned no relevant IDs. Proceeding with all criteria.")
+        return all_criteria
+
+      filtered_criteria = [c for c in all_criteria if c.criterion_id in relevant_ids]
+      logger.info(
+        f"Filtered criteria for asset type '{asset_type}'. "
+        f"Original count: {len(all_criteria)}, New count: {len(filtered_criteria)}"
+      )
+      return filtered_criteria
+    except (json.JSONDecodeError, exceptions.GoogleAPICallError) as e:
+      logger.exception(f"Error during criteria filtering LLM call: {e}. Proceeding with all criteria.")
+      return all_criteria  # Fallback to using all criteria in case of error
 
   def evaluate_asset(
     self,
@@ -394,6 +462,7 @@ class EvalService:
     source_prompt = description or "Visual asset without source prompt"
     guideline_verdicts = []
     guideline_scores = []
+    asset_type = self._get_asset_type(asset_uri)
 
     # Step 1: Evaluate for DSG + GQM (Prompt Adherence & Quality)
     if source_prompt != "Visual asset without source prompt":
@@ -418,8 +487,17 @@ class EvalService:
         logger.warning(f"Guideline {guideline.guideline_id} has no criteria, skipping.")
         continue
 
+      # Filter criteria to relevant ones if over self.batch_size
+      relevant_criteria = guideline.criteria
+
+      if len(guideline.criteria) > self.batch_size:
+        relevant_criteria = self._filter_relevant_criteria(guideline.criteria, asset_type)
+
+      # Create a temporary guideline object with only the relevant criteria for this evaluation run
+      filtered_guideline = guideline.model_copy(update={"criteria": relevant_criteria})
+
       criteria_str = "\n".join(
-        [f"- {c.criterion_id} (Severity: {c.severity.name}): {c.criterion_value}" for c in guideline.criteria]
+        [f"- {c.criterion_id} (Severity: {c.severity.name}): {c.criterion_value}" for c in filtered_guideline.criteria]
       )
       bas_score, bas_verdicts = self._run_evaluation_task(
         prompt_template=BAS_RUBRIC_GENERATION_PROMPT,
@@ -428,12 +506,12 @@ class EvalService:
           "additional_guidance": additional_guidance or "None",
         },
         asset_uri=asset_uri,
-        guideline_id=guideline.guideline_id,
-        guideline=guideline,
+        guideline_id=filtered_guideline.guideline_id,
+        guideline=filtered_guideline,
       )
       guideline_verdicts.append(
         GuidelineVerdict(
-          guideline_id=guideline.guideline_id,
+          guideline_id=filtered_guideline.guideline_id,
           mean_score=bas_score,
           verdicts=bas_verdicts,
         )
@@ -448,6 +526,36 @@ class EvalService:
       guideline_verdicts=guideline_verdicts,
       final_score=asset_final_score,
     )
+
+  def _run_batch_evaluation(self, batch: list, eval_dataset_with_rubrics: pd.DataFrame) -> pd.DataFrame | None:
+    """Runs evaluation for a single batch of rubrics with retry logic."""
+    max_retries = 2
+    backoff_factor = 2
+    initial_delay = 2
+
+    batch_dataset = eval_dataset_with_rubrics.copy()
+    batch_dataset.at[0, "rubrics_internal"] = batch
+    eval_task = EvalTask(dataset=batch_dataset, metrics=[self.gecko_metric])
+
+    for attempt in range(max_retries):
+      try:
+        eval_result = eval_task.evaluate(response_column_name="asset", retry_timeout=600)
+        logger.info(f"Successfully evaluated batch with {len(batch)} rubrics on attempt {attempt + 1}.")
+        return eval_result.metrics_table
+      except (exceptions.ResourceExhausted, exceptions.DeadlineExceeded) as e:
+        if attempt < max_retries - 1:
+          delay = initial_delay * (backoff_factor**attempt)
+          logger.warning(
+            f"Retryable error on batch, attempt {attempt + 1}/{max_retries}. Retrying in {delay} seconds. Error: {e}"
+          )
+          time.sleep(delay)
+        else:
+          logger.error(f"Failed to evaluate batch after {max_retries} attempts. Error: {e}")
+          return None
+      except Exception as e:
+        logger.error(f"An unexpected error occurred on batch attempt {attempt + 1}: {e}")
+        return None
+    return None
 
   def _run_evaluation_task(
     self,
@@ -482,48 +590,20 @@ class EvalService:
         return 0.0, []
 
       rubric_batches = [all_rubrics[i : i + self.batch_size] for i in range(0, len(all_rubrics), self.batch_size)]
-
       all_metrics_tables = []
 
-      max_retries = 2
-      backoff_factor = 2
-      initial_delay = 2  # seconds
-
-      for i, batch in enumerate(rubric_batches):
-        logging.info(f"Running evaluation for batch {i + 1}/{len(rubric_batches)} with {len(batch)} rubrics...")
-
-        # Create a dataset for this batch
-        batch_dataset = eval_dataset_with_rubrics.copy()
-        batch_dataset.at[0, "rubrics_internal"] = batch
-
-        eval_task = EvalTask(
-          dataset=batch_dataset,
-          metrics=[self.gecko_metric],
-        )
-
-        for attempt in range(max_retries):
+      with concurrent.futures.ThreadPoolExecutor() as executor:
+        future_to_batch = {
+          executor.submit(self._run_batch_evaluation, batch, eval_dataset_with_rubrics): batch
+          for batch in rubric_batches
+        }
+        for future in concurrent.futures.as_completed(future_to_batch):
           try:
-            eval_result = eval_task.evaluate(response_column_name="asset", retry_timeout=600)
-            all_metrics_tables.append(eval_result.metrics_table)
-            logging.info(f"Successfully evaluated batch {i + 1} on attempt {attempt + 1}.")
-            break  # Success, exit retry loop
-          except (exceptions.ResourceExhausted, exceptions.DeadlineExceeded) as e:
-            if attempt < max_retries - 1:
-              delay = initial_delay * (backoff_factor**attempt)
-              logging.warning(
-                f"Retryable error on batch {i + 1}, attempt {attempt + 1}/{max_retries}. "
-                f"Retrying in {delay} seconds. Error: {e}"
-              )
-              time.sleep(delay)
-            else:
-              logging.error(f"Failed to evaluate batch {i + 1} after {max_retries} attempts. Error: {e}")
-              # This break will exit the retry loop and the batch will be skipped.
-              break
-          except Exception as e:
-            # Catch any other unexpected errors
-            logging.error(f"An unexpected error occurred on batch {i + 1}, attempt {attempt + 1}: {e}")
-            # Breaking here to avoid retrying on unknown errors.
-            break
+            result_table = future.result()
+            if result_table is not None:
+              all_metrics_tables.append(result_table)
+          except Exception as exc:
+            logger.error(f"A batch generated an exception: {exc}")
 
       if not all_metrics_tables:
         metrics_table = pd.DataFrame()
@@ -549,7 +629,7 @@ class EvalService:
 
       return _compute_scores_from_result(metrics_table, guideline)
     except Exception:
-      logger.exception("Error during EvalTask for guideline '{guideline_id}'")
+      logger.exception(f"Error during EvalTask for guideline '{guideline_id}'")
       return 0.0, []
 
   def evaluate(self, campaign: Campaign) -> CampaignEvaluationResult:

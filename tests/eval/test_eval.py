@@ -31,20 +31,33 @@ from backend.core.models import (
 from backend.eval.service import EvalService, _compute_scores_from_result, _parse_json_to_rubrics
 
 
-def create_mock_campaign(asset_count=1):
+def create_mock_campaign(asset_count=1, criteria_count=2):
   """Creates a mock Campaign object with test data."""
-  mock_blocker_criterion = Criterion(
-    criterion_id="cr-logo-visible",
-    name="Logo Visibility",
-    criterion_value="The company logo must be clearly visible.",
-    severity=Severity.BLOCKER,
-  )
-  mock_warning_criterion = Criterion(
-    criterion_id="cr-background-simple",
-    name="Background Simplicity",
-    criterion_value="The background should be simple and not distracting.",
-    severity=Severity.WARNING,
-  )
+  criteria = [
+    Criterion(
+      criterion_id="cr-logo-visible",
+      name="Logo Visibility",
+      criterion_value="The company logo must be clearly visible.",
+      severity=Severity.BLOCKER,
+    ),
+    Criterion(
+      criterion_id="cr-background-simple",
+      name="Background Simplicity",
+      criterion_value="The background should be simple and not distracting.",
+      severity=Severity.WARNING,
+    ),
+  ]
+  # Add more generic criteria if needed to reach the desired count
+  for i in range(len(criteria), criteria_count):
+    criteria.append(
+      Criterion(
+        criterion_id=f"cr-generic-{i}",
+        name=f"Generic Criterion {i}",
+        criterion_value="Some rule.",
+        severity=Severity.WARNING,
+      )
+    )
+
   mock_guideline = Guideline(
     guideline_id="gl-visual-identity",
     guideline_version_id="v2",
@@ -52,7 +65,7 @@ def create_mock_campaign(asset_count=1):
     description="Core visual rules.",
     file_uri="",
     applicable_categories=[],
-    criteria=[mock_blocker_criterion, mock_warning_criterion],
+    criteria=criteria,
   )
   assets = []
   for i in range(asset_count):
@@ -101,19 +114,20 @@ def mock_eval_service():
   """Provides a mocked EvalService instance for testing."""
   with (
     patch("backend.eval.service.vertexai.init"),
+    patch("backend.eval.service.GenerativeModel") as mock_generative_model,
     patch("backend.eval.service.RubricBasedMetric") as mock_rubric_metric_class,
     patch("backend.eval.service.EvalTask") as mock_eval_task_class,
   ):
     mock_gecko_metric_instance = mock_rubric_metric_class.return_value
     evaluator = EvalService(project_id="test-project", location="us-central1", model_name="gemini-pro", batch_size=10)
-    yield evaluator, mock_gecko_metric_instance, mock_eval_task_class
+    yield evaluator, mock_gecko_metric_instance, mock_eval_task_class, mock_generative_model
 
 
 def test_evaluate_asset_with_na_verdict(mock_eval_service):
   """
   Tests that a verdict of 'N/A' is correctly excluded from the score calculation.
   """
-  evaluator, mock_gecko_metric, mock_eval_task_class = mock_eval_service
+  evaluator, mock_gecko_metric, mock_eval_task_class, _ = mock_eval_service
   mock_campaign = create_mock_campaign()
 
   dsg_rubrics = [CriterionRubric(criterion_id="dsg-1", question="is it a watch?", gt_answer="yes")]
@@ -149,7 +163,7 @@ def test_evaluate_asset_where_all_verdicts_are_na(mock_eval_service):
   """
   Tests that if all verdicts for a guideline are N/A, the score is -1.0.
   """
-  evaluator, mock_gecko_metric, mock_eval_task_class = mock_eval_service
+  evaluator, mock_gecko_metric, mock_eval_task_class, _ = mock_eval_service
   mock_campaign = create_mock_campaign()
   dsg_rubrics = [CriterionRubric(criterion_id="dsg-1", question="q1?", gt_answer="yes")]
   bas_rubrics = [CriterionRubric(criterion_id="bas-1", question="q2?", gt_answer="yes")]
@@ -175,7 +189,7 @@ def test_evaluate_asset_parses_and_enforces_blocker_rule(mock_eval_service):
   """
   Tests that the scorer corrects a BLOCKER's gt_answer to 'yes' and scores correctly.
   """
-  evaluator, mock_gecko_metric, mock_eval_task_class = mock_eval_service
+  evaluator, mock_gecko_metric, mock_eval_task_class, _ = mock_eval_service
   mock_campaign = create_mock_campaign()
   bas_rubrics_from_llm = [
     CriterionRubric(criterion_id="cr-logo-visible", question="Is the logo visible?", gt_answer="no"),
@@ -204,7 +218,7 @@ def test_evaluate_asset_with_blocker_failure(mock_eval_service):
   """
   Tests scoring when a BLOCKER criterion fails the verdict stage.
   """
-  evaluator, mock_gecko_metric, mock_eval_task_class = mock_eval_service
+  evaluator, mock_gecko_metric, mock_eval_task_class, _ = mock_eval_service
   mock_campaign = create_mock_campaign()
   dsg_rubrics = [CriterionRubric(criterion_id="dsg-1", question="is it a watch?", gt_answer="yes")]
   bas_rubrics = [
@@ -236,7 +250,7 @@ def test_evaluate_campaign_aggregates_results(mock_eval_service):
   """
   Tests that the 'evaluate' method correctly averages scores from multiple assets.
   """
-  evaluator, mock_gecko_metric, mock_eval_task_class = mock_eval_service
+  evaluator, mock_gecko_metric, mock_eval_task_class, _ = mock_eval_service
   mock_campaign = create_mock_campaign(asset_count=2)
 
   asset1_dsg_rubrics = [CriterionRubric(criterion_id="dsg-1", question="A1Q1?", gt_answer="yes")]
@@ -270,7 +284,7 @@ def test_evaluate_asset_no_rubrics_generated(mock_eval_service):
   """
   Tests the case where the EvalTask fails to generate any rubrics for a guideline.
   """
-  evaluator, mock_gecko_metric, mock_eval_task_class = mock_eval_service
+  evaluator, mock_gecko_metric, mock_eval_task_class, _ = mock_eval_service
   mock_campaign = create_mock_campaign()
   dsg_rubrics = [CriterionRubric(criterion_id="dsg-1", question="q1?", gt_answer="yes")]
   mock_gecko_metric.generate_rubrics.side_effect = [
@@ -296,7 +310,7 @@ def test_evaluate_asset_with_batching(mock_eval_service):
   Tests that if a large number of rubrics are generated, they are batched
   correctly and the final score is aggregated from all batches.
   """
-  evaluator, mock_gecko_metric, mock_eval_task_class = mock_eval_service
+  evaluator, mock_gecko_metric, mock_eval_task_class, _ = mock_eval_service
   mock_campaign = create_mock_campaign()
 
   total_rubrics = 20
@@ -394,3 +408,47 @@ def test_parser_handles_empty_qas_list():
   result = _parse_json_to_rubrics(json_string)
   assert result["rubrics_internal"] == []
   assert result["questions"] == ""
+
+
+def test_evaluate_asset_with_criteria_filtering(mock_eval_service):
+  """
+  Tests that the AI-powered criteria filtering works and the evaluation is run
+  only on the filtered subset of criteria.
+  """
+  evaluator, mock_gecko_metric, mock_eval_task_class, _ = mock_eval_service
+  # Create a campaign with 11 criteria to trigger filtering (batch_size is 10)
+  mock_campaign = create_mock_campaign(criteria_count=11)
+
+  # Mock the filtering model's response to return only one relevant criterion
+  mock_filtering_response = MagicMock()
+  mock_filtering_response.text = '{"relevant_criterion_ids": ["cr-logo-visible"]}'
+
+  # Patch the filtering_model on the already-created evaluator instance
+  mock_filtering_model_instance = MagicMock()
+  mock_filtering_model_instance.generate_content.return_value = mock_filtering_response
+  evaluator.filtering_model = mock_filtering_model_instance
+
+  # Mock the main evaluation pipeline
+  dsg_rubrics = [CriterionRubric(criterion_id="dsg-1", question="is it a watch?", gt_answer="yes")]
+  # BAS rubrics should only be generated for the single filtered criterion
+  bas_rubrics = [CriterionRubric(criterion_id="cr-logo-visible", question="is logo visible?", gt_answer="yes")]
+  mock_gecko_metric.generate_rubrics.side_effect = [
+    pd.DataFrame([{"rubrics_internal": dsg_rubrics}]),
+    pd.DataFrame([{"rubrics_internal": bas_rubrics}]),
+  ]
+  mock_eval_task_class.return_value.evaluate.side_effect = [
+    create_mock_eval_result(dsg_rubrics, {"is it a watch?": {"verdict": "yes"}}),
+    create_mock_eval_result(bas_rubrics, {"is logo visible?": {"verdict": "yes"}}),
+  ]
+
+  # Spy on the internal method to check what it's called with
+  with patch.object(evaluator, "_run_evaluation_task", wraps=evaluator._run_evaluation_task) as spy_run_task:
+    evaluator.evaluate(mock_campaign)
+
+    # Find the call for the Brand Alignment (BAS) evaluation
+    bas_call = next(call for call in spy_run_task.call_args_list if call.kwargs["guideline_id"] == "gl-visual-identity")
+    passed_guideline = bas_call.kwargs["guideline"]
+
+    # Assert that the guideline passed to the task has been filtered
+    assert len(passed_guideline.criteria) == 1
+    assert passed_guideline.criteria[0].criterion_id == "cr-logo-visible"
