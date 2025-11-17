@@ -30,8 +30,9 @@ echo "APIs enabled."
 echo "--- Granting IAM Roles to Discovery and Reasoning Engine Service Accounts... ---"
 DISCOVERY_ENGINE_SA="service-${PROJECT_NUMBER}@gcp-sa-discoveryengine.iam.gserviceaccount.com"
 REASONING_ENGINE_SA="service-${PROJECT_NUMBER}@gcp-sa-aiplatform-re.iam.gserviceaccount.com"
+AI_PLATFORM_SA="service-${PROJECT_NUMBER}@gcp-sa-aiplatform.iam.gserviceaccount.com"
 
-SA_ARR=(${DISCOVERY_ENGINE_SA} ${REASONING_ENGINE_SA})
+SA_ARR=(${DISCOVERY_ENGINE_SA} ${REASONING_ENGINE_SA} ${AI_PLATFORM_SA})
 for SA in "${SA_ARR[@]}"; do
     echo "Granting Vertex AI User role to ${SA}..."
     gcloud --no-user-output-enabled projects add-iam-policy-binding "${PROJECT_ID}" \
