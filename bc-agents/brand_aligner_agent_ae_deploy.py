@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import os
+import json
 import vertexai
 
 from dotenv import load_dotenv
@@ -36,40 +37,63 @@ adk_app = agent_engines.AdkApp(
   agent=root_agent,
 )
 
-remote_app = agent_engines.create(  #  use `create` if this is the first deployment, and `update` otherwise
-  # resource_name="projects/695224592519/locations/us-central1/reasoningEngines/6077339416299307008",  #  Remove this property for `create`
-  agent_engine=adk_app,
-  extra_packages=[
-    "brand_aligner_agent/__init__.py",
-    "brand_aligner_agent/agent.py",
-    "brand_aligner_agent/models.py",
-    "brand_aligner_agent/services.py",
-    "brand_aligner_agent/tools.py",
-  ],
-  requirements=[
-    "google-adk==1.16.0",
-    "google-cloud-aiplatform[adk,agent-engines,evaluation]<=1.126.1,>1.118.0",
-    "google-cloud-storage<=3.5.0,>=2.9.1",
-    "google-genai>=1.49.0",
-    "pandas>=2.3.2",
-    "numpy>=2.3.2",
-    "cloudpickle>=3.1.2",
-  ],
-  env_vars={
-    "PROJECT_ID": "fsa-global-ttp",
-    "LOCATION": "us-central1",
-    "GOOGLE_GENAI_USE_VERTEXAI": "true",
-    "GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY": "true",
-    "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT": "true",
-    "GCS_BUCKET_NAME": "fsa-global-ttp-brandaligner-agent-assets",
-    "MODEL_NAME": "gemini-2.5-flash",
-  },
-  gcs_dir_name="brand_aligner_agent",
-  display_name="Brand Aligner (v.1.16.auto-GCS)",
-  description="Searches for and evaluates visual assets (images/videos) against brand guidelines to ensure compliance and stylistic alignment.",
+if os.path.exists(".app_engine_resource.json"):
+  with open(".app_engine_resource.json", "r") as f:
+    app_resource_data = json.load(f)
+    existing_resource_name = app_resource_data.get("resource_name")
+else:
+  existing_resource_name = None
+
+common_args = dict(
+    agent_engine=adk_app,
+    extra_packages=[
+        "brand_aligner_agent/__init__.py",
+        "brand_aligner_agent/agent.py",
+        "brand_aligner_agent/models.py",
+        "brand_aligner_agent/services.py",
+        "brand_aligner_agent/tools.py",
+    ],
+    requirements=[
+        "google-adk==1.16.0",
+        "google-cloud-aiplatform[adk,agent-engines,evaluation]<=1.126.1,>1.118.0",
+        "google-cloud-storage<=3.5.0,>=2.9.1",
+        "google-genai>=1.49.0",
+        "pandas>=2.3.2",
+        "numpy>=2.3.2",
+        "cloudpickle>=3.1.2",
+    ],
+    env_vars={
+        "PROJECT_ID": PROJECT_ID,
+        "LOCATION": LOCATION,
+        "GOOGLE_GENAI_USE_VERTEXAI": os.getenv("GOOGLE_GENAI_USE_VERTEXAI", "true"),
+        "GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY": os.getenv("GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY", "true"),
+        "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT": os.getenv("OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", "true"),
+        "GCS_BUCKET_NAME": os.getenv("GCS_BUCKET_NAME", "fsa-global-ttp-brandaligner-agent-assets"),
+        "MODEL_NAME": os.getenv("MODEL_NAME", "gemini-2.5-flash"),
+    },
+    gcs_dir_name=os.getenv("GCS_DIR_NAME", "brand_aligner_agent"),
+    display_name="Brand Aligner (v.1.16.auto-GCS)",
+    description="Searches for and evaluates visual assets (images/videos) against brand guidelines to ensure compliance and stylistic alignment.",
 )
 
+if existing_resource_name:
+  print(f"Updating existing Agent Engine resource: {existing_resource_name}")
+  remote_app = agent_engines.update(
+      resource_name=existing_resource_name,
+      **common_args,
+  )
+else:
+  print("Creating new Agent Engine resource")
+  remote_app = agent_engines.create(
+      **common_args,
+  )
+
 print(f"Deployment finished!")
+
+app_resource_data = {"resource_name": remote_app.resource_name}
+with open(".app_engine_resource.json", "w") as f:
+  json.dump(app_resource_data, f, indent=2)
+
 print(f"Resource Name: {remote_app.resource_name}")
 
 # Base: projects/695224592519/locations/us-central1/reasoningEngines/
