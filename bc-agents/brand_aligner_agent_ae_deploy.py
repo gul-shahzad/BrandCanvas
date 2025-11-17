@@ -18,23 +18,23 @@ import vertexai
 
 from dotenv import load_dotenv
 from vertexai import agent_engines
-
 from brand_aligner_agent.agent import root_agent
 
 
 load_dotenv(override=True)
 PROJECT_ID = os.getenv("GOOGLE_CLOUD_PROJECT")
 LOCATION = os.getenv("GOOGLE_CLOUD_LOCATION")
-STAGING_BUCKET = os.getenv("STAGING_BUCKET")
+GCS_BUCKET = os.getenv("GCS_BUCKET_NAME")
 
 vertexai.init(
   project=PROJECT_ID,
   location=LOCATION,
-  staging_bucket=f"gs://{STAGING_BUCKET}",
+  staging_bucket=f"gs://{GCS_BUCKET}",
 )
 
 adk_app = agent_engines.AdkApp(
   agent=root_agent,
+  enable_tracing=True,
 )
 
 if os.path.exists(".app_engine_resource.json"):
@@ -68,10 +68,10 @@ common_args = dict(
         "GOOGLE_GENAI_USE_VERTEXAI": os.getenv("GOOGLE_GENAI_USE_VERTEXAI", "true"),
         "GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY": os.getenv("GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY", "true"),
         "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT": os.getenv("OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT", "true"),
-        "GCS_BUCKET_NAME": os.getenv("GCS_BUCKET_NAME", "fsa-global-ttp-brandaligner-agent-assets"),
+        "GCS_BUCKET_NAME": GCS_BUCKET,
         "MODEL_NAME": os.getenv("MODEL_NAME", "gemini-2.5-flash"),
     },
-    gcs_dir_name=os.getenv("GCS_DIR_NAME", "brand_aligner_agent"),
+    gcs_dir_name="build-dev",
     display_name="Brand Aligner (v.1.16.auto-GCS)",
     description="Searches for and evaluates visual assets (images/videos) against brand guidelines to ensure compliance and stylistic alignment.",
 )
