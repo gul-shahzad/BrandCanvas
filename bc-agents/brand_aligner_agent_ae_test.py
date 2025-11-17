@@ -14,6 +14,7 @@
 
 import asyncio
 import os
+import json
 import vertexai
 
 from dotenv import load_dotenv
@@ -33,7 +34,12 @@ vertexai.init(
 
 
 async def main():
-  remote_app = agent_engines.get("projects/695224592519/locations/us-central1/reasoningEngines/6077339416299307008")
+
+  with open(".app_engine_resource.json", "r") as f:
+    resource_data = json.load(f)
+    remote_app_resource_name = resource_data["resource_name"]
+
+  remote_app = agent_engines.get(remote_app_resource_name)
   remote_session = await remote_app.async_create_session(user_id="user")
   print(remote_session)
 
