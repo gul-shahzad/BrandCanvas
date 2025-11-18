@@ -22,6 +22,7 @@ from .tools import (
   guideline_processor_tool,
   format_asset_evaluation_tool,
   format_guideline_tool,
+  save_artifacts_to_gcs_tool,
   save_files_as_artifacts,
   save_plan_to_state_tool,
   search_user_files_tool,
@@ -123,7 +124,7 @@ root_agent = LlmAgent(
             *   If the user uploads files, or asks to search for files, or mentions evaluation, proceed to the next steps.
 
         2.  **Handle and Categorize Files:**
-            *   **File Handling:** After the user uploads files (which are saved automatically) or asks to find existing files, your first step is to call the `search_user_files_tool`. This tool is the single source of truth and will return a complete list of all available GCS URIs for the user.
+            *   **File Handling:** After the user uploads files or asks to find existing files, your first step is to call `save_artifacts_to_gcs_tool` to save any in-session files to persistent storage. After that, call `search_user_files_tool` to get a complete list of all user files, which will return a list of all available GCS URIs for this user.
             *   **Display:** The tool returns GCS URIs (e.g., `path/to/logo.png`). Always extract the filename from the URI and only present the filename to the user.
             *   **Confirmation:** After retrieving the complete list of files, interact with the user to confirm the exact list of **guideline files** and **asset files** to be used in the evaluation. Note that PDF, MD and TEXT files are guidelines, while image and video files are assets.
 
@@ -144,9 +145,10 @@ root_agent = LlmAgent(
             *   If there are no assets to evaluate, simply state that the planning is complete and do not call the executor.
     """,
   tools=[
-    search_user_files_tool,
     load_artifacts,
+    save_artifacts_to_gcs_tool,
     save_plan_to_state_tool,
+    search_user_files_tool,
   ],
   sub_agents=[plan_executor],
   before_model_callback=save_files_as_artifacts,

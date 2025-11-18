@@ -28,12 +28,12 @@ export GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY="true"
 export OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT="true"
 
 # -- Agent Details --
-export AGENT_DISPLAY_NAME="Brand Aligner (v.1.16.auto-GCS)"
+export AGENT_DISPLAY_NAME="Brand Aligner (v1.16.0-artifact-then-GCS)"
 export AGENT_DESCRIPTION="Searches for and evaluates visual assets (images/videos) against brand guidelines to ensure compliance and stylistic alignment."
-export AGENT_TOOL_DESCRIPTION="Use this agent whenever the user asks to check visual assets against brand guidelines, including scenarios where the user needs to search for or retrieve existing assets and guidelines from their workspace to perform the evaluation, or when they are uploading new files for the same purpose."
+export AGENT_TOOL_DESCRIPTION="Use whenever a user uploads files or asks to check visual assets against brand guidelines, including scenarios where the user needs to search for or retrieve existing assets and guidelines from their workspace to perform the evaluation."
 
 # -- For a fresh deployment to Agent Engine, leave the REASONING_ENGINE_ID empty, otherwise use ID of the last deployment that needs to be updated. --
-export REASONING_ENGINE_ID="2171170426997178368"
+export REASONING_ENGINE_ID="4574966728106180608"
 
 # -- Agent Engine Details --
 export ADK_DEPLOYMENT_ID="projects/${PROJECT_NUMBER}/locations/${REASONING_ENGINE_LOCATION}/reasoningEngines/${REASONING_ENGINE_ID}"

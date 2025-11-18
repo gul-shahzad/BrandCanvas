@@ -35,7 +35,7 @@ vertexai.init(
 
 async def main():
 
-  with open(".app_engine_resource.json", "r") as f:
+  with open(".agent_engine_resource.json", "r") as f:
     resource_data = json.load(f)
     remote_app_resource_name = resource_data["resource_name"]
 

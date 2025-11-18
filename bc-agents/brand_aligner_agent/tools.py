@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from google.adk.agents.callback_context import CallbackContext
 from google.adk.models import LlmResponse, LlmRequest
+from google.adk.sessions import Session
 from google.adk.tools import ToolContext
 from google.cloud import storage
 from google.cloud.storage import Blob
@@ -56,8 +57,7 @@ bucket = storage_client.bucket(GCS_BUCKET)
 # --- Tool Definitions ---
 async def save_files_as_artifacts(callback_context: CallbackContext, llm_request: LlmRequest) -> Optional[LlmResponse]:
   """
-  Inspects the LLM request for user-uploaded files, saves them as artifacts,
-  and uploads them to Google Cloud Storage.
+  Inspects the LLM request for user-uploaded files and saves them as artifacts.
   """
   agent_name = callback_context.agent_name
   invocation_id = callback_context.invocation_id
@@ -73,48 +73,23 @@ async def save_files_as_artifacts(callback_context: CallbackContext, llm_request
 
   for i, part in enumerate(last_user_message.parts):
     if isinstance(part, dict):
-      try:
-        parsed_part = types.Part.model_validate(part)
-      except Exception as e:
-        logging.warning(f"Could not validate part from dict at index {i}: {e}")
-        continue
-    elif isinstance(part, types.Part):
-      parsed_part = part
-    else:
-      logging.warning(f"Part at index {i} is not a dict or Part object, skipping.")
-      continue
+      part = types.Part.model_validate(part)
 
-    if parsed_part.inline_data is None:
+    if part.inline_data is None:
       continue
 
     try:
-      file_name = parsed_part.inline_data.display_name or f"artifact_{invocation_id}_{i}"
-      logging.info(f"Saving artifact: {file_name}, type: {parsed_part.inline_data.mime_type}")
-      # 1. Save to ADK artifacts
+      file_name = part.inline_data.display_name or f"artifact_{invocation_id}_{i}"
+      logging.info(f"Saving artifact: {file_name}, type: {part.inline_data.mime_type}")
+
       await callback_context.save_artifact(
         filename=file_name,
-        artifact=parsed_part,
+        artifact=part,
       )
       logging.info(f"Successfully saved artifact: {file_name}")
 
-      # 2. Upload to GCS
-      destination_blob_name = f"{callback_context.session.app_name}/{callback_context.session.user_id}/{callback_context.session.user_id}/{file_name}"
-      blob = bucket.blob(destination_blob_name)
-      blob.upload_from_string(
-        parsed_part.inline_data.data,
-        content_type=parsed_part.inline_data.mime_type,
-      )
-      gcs_uri = blob.name
-      logging.info(f"Successfully uploaded artifact to GCS: gs://{GCS_BUCKET}/{gcs_uri}")
-
-      # 3. Remove processed guidelines if this was a new guideline file with the same name
-      _, processed_guideline_blob = await _get_processed_guideline(gcs_uri)
-      if processed_guideline_blob:
-        logging.info(f"Deleting existing processed guideline for {gcs_uri}")
-        processed_guideline_blob.delete()
-
     except Exception as e:
-      logging.error(f"Failed to save artifact or upload to GCS for part {i}: {e}")
+      logging.error(f"Failed to save artifact for part {i}: {e}")
       continue
 
   return None
@@ -152,6 +127,87 @@ async def save_plan_to_state_tool(
     len(asset_files),
   )
   return "Plan saved successfully."
+
+
+async def _upload_part_to_gcs(filename: str, part: types.Part, session: Session, file_name_suffix: str) -> None:
+  """Uploads a file part to GCS."""
+  if part.inline_data is None:
+    return None
+
+  try:
+    file_name = filename or part.inline_data.display_name or f"artifact_{file_name_suffix}"
+    logging.info(f"Uploading artifact to GCS: {file_name}, type: {part.inline_data.mime_type}")
+
+    # Upload to GCS
+    destination_blob_name = f"{session.app_name}/{session.user_id}/{session.user_id}/{file_name}"
+    blob = bucket.blob(destination_blob_name)
+    blob.upload_from_string(
+      part.inline_data.data,
+      content_type=part.inline_data.mime_type,
+    )
+    gcs_uri = blob.name
+    logging.info(f"Successfully uploaded artifact to GCS: gs://{GCS_BUCKET}/{gcs_uri}")
+
+    # Remove processed guidelines if this was a new guideline file with the same name
+    _, processed_guideline_blob = await _get_processed_guideline(gcs_uri)
+    if processed_guideline_blob:
+      logging.info(f"Deleting existing processed guideline for {gcs_uri}")
+      processed_guideline_blob.delete()
+  except Exception as e:
+    logging.error(f"Failed to upload artifact with suffix {file_name_suffix} to GCS: {e}")
+
+  return None
+
+
+async def _upload_artifact_to_gcs(filename: str, tool_context: ToolContext, file_name_suffix: str) -> None:
+  """Saves an artifact to GCS by first retrieving its contents by name."""
+  artifact = await tool_context.load_artifact(filename)
+  logging.info("Retrieved artifact: %r", artifact)
+
+  if isinstance(artifact, dict):
+    logging.info("Parsed artifact to google.genai.types.Part.")
+    artifact = types.Part.model_validate(artifact)
+
+  await _upload_part_to_gcs(
+    filename=filename,
+    part=artifact,
+    session=tool_context.session,
+    file_name_suffix=file_name_suffix,
+  )
+  return None
+
+
+async def save_artifacts_to_gcs_tool(tool_context: ToolContext) -> str:
+  """
+  Checks for in-session files (artifacts) and uploads them to GCS.
+  This ensures that files from the current session are available in persistent storage.
+  """
+  logging.info("Checking for in-session artifacts to save to GCS.")
+  try:
+    artifacts = await tool_context.list_artifacts()
+
+    if not artifacts:
+      logging.info("No in-session artifacts found to save.")
+      return "No new in-session files to save."
+
+    logging.info(f"Found {len(artifacts)} in-session artifacts. Uploading to GCS...")
+
+    upload_tasks = []
+    for i, artifact in enumerate(artifacts):
+      logging.info(f"Uploading artifact: [{artifact}]...")
+      upload_tasks.append(
+        _upload_artifact_to_gcs(
+          filename=artifact,
+          tool_context=tool_context,
+          file_name_suffix=f"{tool_context.session.id}_{i}",
+        )
+      )
+    await asyncio.gather(*upload_tasks)
+    return f"Successfully saved {len(artifacts)} in-session files to GCS."
+
+  except Exception as e:
+    logging.error(f"Error in save_artifacts_to_gcs_tool: {e}")
+    return "An error occurred while saving files to GCS."
 
 
 async def search_user_files_tool(tool_context: ToolContext) -> dict[str, list[str]]:

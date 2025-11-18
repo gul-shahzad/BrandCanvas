@@ -37,8 +37,8 @@ adk_app = agent_engines.AdkApp(
   enable_tracing=True,
 )
 
-if os.path.exists(".app_engine_resource.json"):
-  with open(".app_engine_resource.json", "r") as f:
+if os.path.exists(".agent_engine_resource.json"):
+  with open(".agent_engine_resource.json", "r") as f:
     app_resource_data = json.load(f)
     existing_resource_name = app_resource_data.get("resource_name")
 else:
@@ -91,7 +91,7 @@ else:
 print(f"Deployment finished!")
 
 app_resource_data = {"resource_name": remote_app.resource_name}
-with open(".app_engine_resource.json", "w") as f:
+with open(".agent_engine_resource.json", "w") as f:
   json.dump(app_resource_data, f, indent=2)
 
 print(f"Resource Name: {remote_app.resource_name}")
@@ -108,4 +108,5 @@ print(f"Resource Name: {remote_app.resource_name}")
 
 # WORKING
 # No-GCS v.1.16.0 => 6077339416299307008 => works but doesn't save files to GCS
-# No-GCS v.1.16.auto-GCS => 7030272949953232896 => working!
+# No-GCS v.1.16.auto-GCS => 7030272949953232896 => working, uploads via GE not working!
+# No-GCS v.1.16.artifact-then-GCS => 4574966728106180608 => EVERYTHING WORKING!
