@@ -14,19 +14,23 @@ graph TD
         style AGENTS fill:#d4edff,stroke:#333,stroke-width:2px
         style TOOLS fill:#e2ffe2,stroke:#333,stroke-width:1px
         style SERVICES fill:#fff0d4,stroke:#333,stroke-width:1px
+        style AUTH fill:#ffe6cc,stroke:#333,stroke-width:1px
 
-        subgraph AGENTS [ADK Agents]
-            Orchestrator["OrchestratorAgent"]
-            Planner["PlannerAgent"]
-            GuidelineLoop["GuidelineLoop"]
-            AssetLoop["AssetLoop"]
-            Summarizer["SummarizerAgent"]
+        subgraph AUTH [Authentication]
+            AuthModule["Auth Logic (auth.py)"]
+        end
+
+        subgraph AGENTS [ADK Agent Chain]
+            Root["brand_aligner_agent (Planner)"]
+            GuidelineAgent["guideline_processor_agent"]
+            AssetAgent["asset_evaluator_agent"]
+            Summarizer["summarizer_agent"]
         end
 
         subgraph TOOLS [Agent Tools]
+            PlanTools["save/search_files_tools"]
             GuidelineTool["guideline_processor_tool"]
             AssetTool["asset_evaluator_tool"]
-            ArtifactTools["search/save artifacts"]
         end
 
         subgraph SERVICES [In-Process Services]
@@ -34,17 +38,18 @@ graph TD
             EvalService["EvalService"]
         end
 
-        Orchestrator -- "1. Run Planner" --> Planner
-        Orchestrator -- "2. Run Guideline Loop" --> GuidelineLoop
-        Orchestrator -- "3. Run Asset Loop" --> AssetLoop
-        Orchestrator -- "4. Run Summarizer" --> Summarizer
+        Root -- "1. Handoff" --> GuidelineAgent
+        GuidelineAgent -- "2. Handoff" --> AssetAgent
+        AssetAgent -- "3. Handoff" --> Summarizer
 
-        GuidelineLoop -- "calls tool" --> GuidelineTool
-        AssetLoop -- "calls tool" --> AssetTool
-        Planner -- "calls" --> ArtifactTools
+        Root -- "calls" --> PlanTools
+        GuidelineAgent -- "calls (iterative)" --> GuidelineTool
+        AssetAgent -- "calls (iterative)" --> AssetTool
 
         GuidelineTool -- "Invokes" --> GuidelineService
         AssetTool -- "Invokes" --> EvalService
+        
+        TOOLS -.-> AuthModule
     end
 
 
@@ -57,16 +62,16 @@ graph TD
 
     %% --- Connections ---
 
-    User -- "Provides Prompt & Files" --> Planner
-    ArtifactTools -- "Reads/Writes Artifacts" --> GCS
+    User -- "Interacts" --> Root
+    PlanTools -- "Reads/Writes" --> GCS
 
-    GuidelineService -- "Reads Guideline Doc" --> GCS
-    GuidelineService -- "Extracts Criteria via LLM" --> GenModels
+    GuidelineService -- "Reads Docs" --> GCS
+    GuidelineService -- "Extracts Criteria" --> GenModels
 
-    EvalService -- "Reads Asset" --> GCS
-    EvalService -- "Performs Evaluation via Vertex Eval" --> GenModels
+    EvalService -- "Reads Assets" --> GCS
+    EvalService -- "Evaluates" --> GenModels
 
-    Summarizer -- "Presents Final Report" --> User
+    Summarizer -- "Final Response" --> User
 
     style CLOUD fill:#e3f2fd,stroke:#333,stroke-width:2px
 ```

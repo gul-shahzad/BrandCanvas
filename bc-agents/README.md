@@ -4,28 +4,48 @@ This directory contains all agents built for Brand Canvas using the Google Agent
 
 ## Brand Aligner Agent
 
-The Brand Aligner Agent provides an end-to-end workflow for evaluating visual assets (images and videos) against a company's brand guidelines. It is designed as a self-contained application where all logic for orchestration, evaluation, and AI processing runs within a single process.
+The Brand Aligner Agent provides an end-to-end workflow for evaluating visual assets (images and videos) against a company's brand guidelines. It operates as a self-contained application where orchestration, evaluation logic, and AI processing run within a single process.
 
-### Core Framework & Architecture
+### Architecture & Workflow
 
-- **Google Agent Developer Kit (ADK)**: The foundation for building the agent.
-- **Orchestration**: A top-level `OrchestratorAgent` manages the overall flow, conditionally running sub-agents based on the user's request and the current state.
-- **Specialized Agents**: The workflow is composed of several `LlmAgent` instances, each with a specific instruction and a set of tools:
-    1. **`planner_agent`**: The entry point for user interaction. It determines which guideline and asset files to use and confirms the plan with the user.
-    2. **`guideline_processor_agent`**: For each guideline file, this agent calls a tool that uses an in-process `GuidelineService` to extract structured rules from the document.
-    3. **`asset_evaluator_agent`**: For each asset file, this agent calls a tool that uses an in-process `EvalService` to perform the evaluation against the guidelines.
-    4. **`summarizer_agent`**: After all evaluations are complete, this agent calculates a final summary and presents it to the user.
-- **Iteration**: A `CustomLoopAgent` is used to iterate over lists of guidelines and assets, running a specific sub-agent for each item.
+The agent utilizes the **Google Agent Developer Kit (ADK)** and follows a sequential chain of specialized agents:
 
-### Services & Tools
+1. **`brand_aligner_agent` (Root/Planner)**:
+    * **Role**: Entry point for the user. It handles file uploads, searches for existing files in Google Cloud Storage (GCS), and formulates the execution plan.
+    * **Tools**: `save_artifacts_to_gcs_tool`, `search_user_files_tool`, `save_plan_to_state_tool`.
+    * **Next Step**: Transitions to the `guideline_processor_agent`.
 
-- **`services.py`**: This file contains the `GuidelineService` and `EvalService` classes. They handle the core logic of processing documents and evaluating assets using Google's generative models (Gemini and the Vertex AI Eval SDK).
-- **`tools.py`**: The tools are direct clients of the in-process services, allowing the agent to perform its functions without making external network calls to a backend.
+2. **`guideline_processor_agent`**:
+    * **Role**: Iterates through the selected guideline files one by one. It extracts structured criteria from documents (PDF, Markdown, Text).
+    * **Tools**: `guideline_processor_tool` (calls `GuidelineService`).
+    * **Next Step**: Transitions to the `asset_evaluator_agent`.
 
-### State & Artifact Management
+3. **`asset_evaluator_agent`**:
+    * **Role**: Iterates through the selected asset files (images/videos) one by one. It evaluates each asset against the processed guidelines using a multimodal model.
+    * **Tools**: `asset_evaluator_tool` (calls `EvalService`).
+    * **Next Step**: Transitions to the `summarizer_agent`.
 
-- The agent's session state is used to pass information between agents (e.g., the list of files to process, the extracted guidelines, and the final evaluation results).
-- All user-uploaded files, processed guidelines, and evaluation results are stored as versioned artifacts in Google Cloud Storage (GCS) using the ADK's built-in artifact management system.
+4. **`summarizer_agent`**:
+    * **Role**: Aggregates the results from all evaluations and presents a final summary to the user.
+
+### Services & Logic
+
+* **In-Process Services**: The agent logic relies on `services.py` (`GuidelineService` and `EvalService`), which handle the interactions with Google's generative models (Gemini and Vertex AI Eval SDK).
+* **Tools**: Defined in `tools.py`, these bridge the agents to the services and handle state management (reading/writing to GCS).
+
+### Authentication
+
+The agent implements a hybrid authentication strategy in `auth.py`:
+
+* **Gemini Enterprise Mode**: When running within the Gemini Enterprise ecosystem, it utilizes the user's existing session token for seamless authentication.
+* **Standalone/ADK Mode**: When running independently, it implements a standard OAuth2 flow, prompting the user to authenticate via Google to access GCS resources.
+
+### State & Artifacts
+
+* **Session State**: Used to pass the plan (file lists), processed guidelines, and evaluation reports between agents.
+* **Google Cloud Storage (GCS)**: Acts as the persistent storage layer.
+  * User uploads are saved as artifacts.
+  * Processed guideline JSONs and Evaluation Report JSONs are stored for audit and retrieval.
 
 ## Getting Started
 
@@ -55,7 +75,7 @@ To get started with the agent:
 
 The agents require the following environment variables:
 
-- `MODEL_NAME`: The name of the generative model to use for agent reasoning and evaluation.
-- `GCS_BUCKET_NAME`: The GCS bucket for storing artifacts.
-- `PROJECT_ID`: The Google Cloud Project ID.
-- `LOCATION`: The Google Cloud region (e.g., `us-central1`).
+* `MODEL_NAME`: The name of the generative model to use for agent reasoning and evaluation.
+* `GCS_BUCKET_NAME`: The GCS bucket for storing artifacts.
+* `PROJECT_ID`: The Google Cloud Project ID.
+* `LOCATION`: The Google Cloud region (e.g., `us-central1`).
