@@ -66,7 +66,7 @@ if [[ -n "${OAUTH_CLIENT_ID}" && -n "${OAUTH_CLIENT_SECRET}" ]]; then
     "clientSecret": "${OAUTH_CLIENT_SECRET}",
     "authorizationUri": "${OAUTH_AUTH_URI}",
     "tokenUri": "${OAUTH_TOKEN_URI}",
-    "scopes": []
+    "scopes": ["https://www.googleapis.com/auth/userinfo.email"]
   }
 }
 EOF
@@ -93,8 +93,8 @@ AGENT_REGISTRATION_RESPONSE=$(curl -X POST \
   "icon": {
     "uri": "https://fonts.gstatic.com/s/i/short-term/release/googlesymbols/smart_toy/default/24px.svg"
   },
+  ${AUTHORIZATION_CONFIG_JSON}
   "adk_agent_definition": {
-    ${AUTHORIZATION_CONFIG_JSON}
     "tool_settings": {
       "tool_description": "${AGENT_TOOL_DESCRIPTION}"
     },

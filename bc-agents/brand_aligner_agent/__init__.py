@@ -18,4 +18,4 @@ from dotenv import load_dotenv
 # The override=True flag ensures that existing environment variables are updated.
 load_dotenv(override=True)
 
-from . import agent, models, services, tools
+from . import agent, auth, models, services, tools, utils

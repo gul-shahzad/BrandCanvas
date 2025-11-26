@@ -18,7 +18,6 @@
 #  pylint: disable=broad-exception-caught
 
 import json
-import logging
 import mimetypes
 import os
 import pathlib
@@ -38,6 +37,7 @@ from vertexai.preview.evaluation import (
   RubricGenerationConfig,
 )
 
+from .utils import logger
 from .models import (
   Asset,
   AssetEvaluation,
@@ -50,9 +50,6 @@ from .models import (
   GuidelineVerdict,
   Severity,
 )
-
-logging.basicConfig(level=logging.DEBUG)
-logger = logging.getLogger(__name__)
 
 
 # --- Guideline Service ---
@@ -132,7 +129,7 @@ class GuidelineService:
         contents=contents,
         config={
           "response_mime_type": "application/json",
-          "response_schema": GuidelineResponse,
+          "response_schema": GuidelineResponse.model_json_schema(),
         },
       )
       if not response.parsed:
@@ -626,9 +623,9 @@ class EvalService:
         [{"generated_asset": generated_asset_json_str, "source_images": source_images_json_str}]
       )
 
-      logging.info("Generating rubrics...")
+      logger.info("Generating rubrics...")
       eval_dataset_with_rubrics = self.gecko_metric.generate_rubrics(eval_dataset)
-      logging.info("Rubrics generated: %r", eval_dataset_with_rubrics)
+      logger.info("Rubrics generated: %r", eval_dataset_with_rubrics)
 
       if eval_dataset_with_rubrics.empty or "rubrics_internal" not in eval_dataset_with_rubrics.columns:
         logger.warning("No rubrics were generated. Skipping evaluation.")
