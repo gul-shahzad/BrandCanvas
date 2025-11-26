@@ -49,33 +49,62 @@ The agent implements a hybrid authentication strategy in `auth.py`:
 
 ## Getting Started
 
-To get started with the agent:
+### 1. Prerequisites & Environment Setup
 
-1. **Set up environment variables.** Copy the template file to a new `.env` file:
+Before running or deploying the agent, you must configure the environment.
+
+1. **Copy the environment template:**
 
     ```bash
     cp .env.template .env
     ```
 
-    Then, open `.env` and fill in the required values.
+2. **Configure `.env`:** Open the newly created `.env` file and fill in the required values (Project ID, Region, GCS Bucket, Model Name, etc.).
 
-2. **Install dependencies.**
+### 2. Local Testing (ADK Web Interface)
+
+To test the agent locally using the ADK's built-in web interface:
+
+1. **Install Dependencies:**
+    This project uses `uv` for dependency management. The `Makefile` handles the installation.
 
     ```bash
     make install
     ```
 
-3. **Run the agent.** This will start the agent's web UI.
+2. **Run the Agent:**
+    This starts the agent server and launches the local ADK web UI.
 
     ```bash
     make run
     ```
 
-## Configuration
+    Access the UI at `http://localhost:8080` (or the port specified in the output).
 
-The agents require the following environment variables:
+### 3. Deployment to Gemini Enterprise
 
-* `MODEL_NAME`: The name of the generative model to use for agent reasoning and evaluation.
-* `GCS_BUCKET_NAME`: The GCS bucket for storing artifacts.
+To deploy the agent to the Gemini Enterprise platform:
+
+1. **Deploy using the Python script:**
+
+    ```bash
+    uv run brand_aligner_agent_ae_deploy.py
+    ```
+
+### 4. Helper Scripts
+
+The `scripts/` directory contains essential scripts for managing the agent's registration and configuration with Gemini Enterprise.
+
+* **`scripts/config.sh`**: **CRITICAL**. This file contains all the variables required for Gemini Enterprise registration and deployment (e.g., Agent Engine ID, Service Account details). Ensure this is configured correctly before running the registration scripts.
+* **`scripts/ge_register.sh`**: Registers the deployed agent with Gemini Enterprise.
+* **`scripts/ge_unregister.sh`**: Unregisters the agent from Gemini Enterprise.
+
+## Configuration Reference
+
+The agent relies on the following key environment variables (defined in `.env`):
+
+* `MODEL_NAME`: The name of the generative model to use for agent reasoning and evaluation (e.g., `gemini-1.5-pro-002`).
+* `GCS_BUCKET_NAME`: The GCS bucket for storing artifacts and processed files.
 * `PROJECT_ID`: The Google Cloud Project ID.
 * `LOCATION`: The Google Cloud region (e.g., `us-central1`).
+* `AUTH_ID`, `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET`: Authentication credentials for the OAuth2 flow (if running in standalone mode).
