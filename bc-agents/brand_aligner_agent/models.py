@@ -44,6 +44,8 @@ class CriterionVerdict(CriterionRubric):
 
   verdict: str
   justification: str = ""  # simplifies testing
+  criterion_name: str = ""  # Human readable name of the criterion
+  category: str = ""  # High level category for the criterion
 
 
 class GuidelineVerdict(BaseModel):
@@ -58,6 +60,7 @@ class AssetEvaluation(BaseModel):
   """Detailed evaluation result for a single asset."""
 
   asset_id: str
+  asset_name: str
   description: str
   guideline_verdicts: list[GuidelineVerdict]
   final_score: float
@@ -71,6 +74,7 @@ class Criterion(BaseModel):
   name: str
   criterion_value: str
   severity: Severity
+  category: str
 
 
 class GuidelineBase(BaseModel):
@@ -95,6 +99,7 @@ class GuidelineResponse(GuidelineBase):
 class Asset(BaseModel):
   asset_id: str
   asset_uri: str
+  asset_name: str
   asset_prompt: str
   category: Category
   video_reference_image_uris: list[str] = Field(default_factory=list)

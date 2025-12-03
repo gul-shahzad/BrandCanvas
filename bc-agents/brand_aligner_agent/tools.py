@@ -36,7 +36,7 @@ from .models import (
   Severity,
 )
 from .services import EvalService, GuidelineService
-from .utils import logger
+from .utils import logger, generate_radar_chart
 
 # --- Environment Variables ---
 PROJECT_ID = os.getenv("PROJECT_ID") or os.getenv("GOOGLE_CLOUD_PROJECT")
@@ -316,17 +316,33 @@ async def _process_single_guideline(user_id: str, gcs_uri: str, tool_context: To
 
 
 def _format_guideline_string(guideline_obj: Guideline) -> str:
-  """Helper to format a Guideline object into a Markdown table."""
-  headers = ["Severity", "Criterion ID", "Criterion Value"]
+  """Helper to format a Guideline object into a Markdown table with severity breakdown."""
+  headers = ["Severity", "Category", "Criterion Name", "Criterion Value"]
   table = [f"| {' | '.join(headers)} |", f"| {' | '.join(['---'] * len(headers))} |"]
+
+  blocker_count = 0
+  warning_count = 0
 
   for criterion in guideline_obj.criteria:
     severity = criterion.severity
+    if severity == Severity.BLOCKER:
+      blocker_count += 1
+    elif severity == Severity.WARNING:
+      warning_count += 1
+
     severity_icon = "🛑 " if severity == Severity.BLOCKER else "⚠️ "
-    row = [f"{severity_icon} {severity.value}", criterion.name, criterion.criterion_value]
+    row = [f"{severity_icon} {severity.value}", criterion.category, criterion.name, criterion.criterion_value]
     table.append(f"| {' | '.join(row)} |")
 
-  return "\n".join(table)
+  total = blocker_count + warning_count
+  stats = ["#### Severity Breakdown"]
+  if total > 0:
+    stats.append(f"BLOCKER Criteria: {blocker_count}/{total}")
+    stats.append(f"WARNING Criteria: {warning_count}/{total}")
+  else:
+    stats.append("No criteria found.")
+
+  return "\n\n".join(stats) + "\n\n" + "\n".join(table)
 
 
 async def guideline_processor_tool(gcs_uri: str, tool_context: ToolContext) -> str:
@@ -351,6 +367,7 @@ async def _evaluate_single_asset(
   tool_context: ToolContext,
   user_id: str,
   asset_uri: str,
+  asset_name: str,
   asset_id: str,
   category: str,
   asset_prompt: Optional[str] = "",
@@ -364,6 +381,7 @@ async def _evaluate_single_asset(
 
   asset = Asset(
     asset_uri=f"gs://{GCS_BUCKET}/{asset_uri}",
+    asset_name=asset_name,
     asset_id=asset_id,
     category=Category(category.upper()),
     asset_prompt=asset_prompt or "",
@@ -398,31 +416,85 @@ async def _evaluate_single_asset(
   )
   logger.info(f"File uploaded to {upload_blob.name}.")
 
+  # Generate and save radar chart
+  try:
+    chart_bytes = await generate_radar_chart(evaluation)
+    if chart_bytes:
+      chart_filename = f"chart_{asset.asset_id}_{timestamp}.png"
+
+      # 1. Upload to GCS (Persistence)
+      chart_blob = bucket.blob(f"{tool_context.session.app_name}/{user_id}/{tool_context.session.id}/{chart_filename}")
+      chart_blob.upload_from_string(chart_bytes, content_type="image/png")
+      logger.info(f"Chart uploaded to {chart_blob.name}")
+
+      # 2. Save as Artifact (Context)
+      chart_part = types.Part(
+        inline_data=types.Blob(
+          mime_type="image/png",
+          data=chart_bytes
+        )
+      )
+      await tool_context.save_artifact(filename=chart_filename, artifact=chart_part)
+      logger.info(f"Chart saved as artifact: {chart_filename}")
+
+  except Exception as e:
+    logger.error(f"Failed to generate or save chart: {e}")
+
   await _append_to_session_state("evaluation_results", evaluation, tool_context)
   return evaluation
 
 
 def _format_evaluation_string(asset_evaluation: AssetEvaluation) -> str:
-  """Helper to format an AssetEvaluation object into a Markdown table."""
-  headers = ["Guideline", "Criterion", "Question", "Verdict", "Justification"]
+  """Helper to format an AssetEvaluation object into a Markdown table with summary stats."""
+  headers = ["Guideline", "Category", "Criterion Name", "Question", "Verdict", "Justification"]
   table = [f"| {' | '.join(headers)} |", f"| {' | '.join(['---'] * len(headers))} |"]
 
   verdict_icons = {"yes": "✅", "no": "❌", "n/a": "➖"}
 
+  total_checks = 0
+  pass_count = 0
+  fail_count = 0
+
   for gv in asset_evaluation.guideline_verdicts:
     guideline_id = gv.guideline_id
     for verdict in gv.verdicts:
-      v_str = f"{verdict_icons.get(verdict.verdict, '')} {verdict.verdict}"
+      total_checks += 1
+      v_lower = verdict.verdict.lower()
+      if v_lower == "yes":
+        pass_count += 1
+      elif v_lower == "no":
+        fail_count += 1
+
+      v_str = f"{verdict_icons.get(v_lower, '')} {verdict.verdict}"
+
+      # Use criterion name if available, otherwise fallback to ID
+      c_display = verdict.criterion_name if verdict.criterion_name else verdict.criterion_id
+
       row = [
         guideline_id,
-        verdict.criterion_id,
+        verdict.category,
+        c_display,
         verdict.question,
         v_str,
         verdict.justification,
       ]
       table.append(f"| {' | '.join([str(item) for item in row])} |")
 
-  return "\n".join(table)
+  # Create Summary
+  summary_lines = ["#### Evaluation Summary"]
+  # Score
+  # Adjust max_value if needed based on data.
+  max_score = 1.0 if asset_evaluation.final_score <= 1.0 else 100.0
+
+  # Format with rounded numbers and newlines
+  summary_lines.append(f"Final Score: {asset_evaluation.final_score:.1f}/{max_score:.1f}")
+
+  # Pass/Fail stats
+  if total_checks > 0:
+    summary_lines.append(f"Passing Checks: {pass_count}/{total_checks}")
+    summary_lines.append(f"Failing Checks: {fail_count}/{total_checks}")
+
+  return "\n\n".join(summary_lines) + "\n\n" + "\n".join(table)
 
 
 async def asset_evaluator_tool(
@@ -441,6 +513,7 @@ async def asset_evaluator_tool(
       tool_context=tool_context,
       user_id=user_id,
       asset_uri=asset["asset_uri"],
+      asset_name=asset["asset_name"],
       asset_id=asset["asset_id"],
       category=asset["category"],
       asset_prompt=asset.get("asset_prompt", ""),

@@ -61,7 +61,8 @@ asset_evaluator_agent = LlmAgent(
         2.  Iterate through the `session.state['asset_files']` list. For EACH asset file:
             a. Prepare an asset dictionary containing:
                * `asset_uri`: The GCS URI of the asset.
-               * `asset_id`: A number representing the index of the current asset (e.g., '1', '2', '3').
+               * `asset_name`: The name of the asset file extracted from the URI.
+               * `asset_id`: A string representation of the index of the current asset (e.g., '1', '2', '3').
                * `category`: 'IMAGE' or 'VIDEO' based on filename/type.
                * `asset_prompt`: User provided prompt or empty string.
                * `video_reference_image_uris`: Reference image URIs for video assets (if any), else empty list.

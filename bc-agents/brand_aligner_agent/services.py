@@ -69,6 +69,7 @@ Analyze the document and generate a JSON object containing:
 4.  `criteria`: A list of specific, actionable rules from the document.
     For each criterion, provide:
     - `name`: A short title for the rule (e.g., "Logo Clear Space").
+    - `category`: A high-level category grouping for this rule (e.g. "Logo", "Typography", "Color", "Tone", "Composition").
     - `criterion_value`: The exact rule or instruction from the document.
     - `severity`: The importance of the rule. Assign 'BLOCKER' if the rule is a "must"
 or "always" and 'WARNING' if it is a "should" or a recommendation.
@@ -84,12 +85,14 @@ Example Output Format:
   "criteria": [
     {{
       "name": "Logo Usage",
+      "category": "Logo",
       "criterion_value": "The company logo must always be displayed in the top-left
       corner and should not be altered.",
       "severity": "BLOCKER"
     }},
     {{
       "name": "Primary Color Palette",
+      "category": "Color",
       "criterion_value": "Use primarily blue (#0000FF) and white (#FFFFFF) for all
       marketing materials.",
       "severity": "WARNING"
@@ -389,12 +392,14 @@ def _parse_validator_results(results: list[str]):
   return {"verdicts": verdicts}
 
 
-def _compute_scores_from_result(df: pd.DataFrame, guideline: Guideline | None = None):
+def _compute_scores_from_result(df: pd.DataFrame, guideline: Guideline | None):
   """Computes final scores and verdicts from the evaluation result table."""
   scores = []
   criterion_verdicts = []
 
   severity_map = {c.criterion_id: c.severity for c in guideline.criteria} if guideline else {}
+  criterion_name_map = {c.criterion_id: c.name for c in guideline.criteria} if guideline else {}
+  criterion_category_map = {c.criterion_id: c.category for c in guideline.criteria} if guideline else {}
 
   for _, row in df.iterrows():
     verdicts = row.get("gecko_metric/verdicts", {})
@@ -406,13 +411,30 @@ def _compute_scores_from_result(df: pd.DataFrame, guideline: Guideline | None = 
       justification = verdict_dict.get("justification", rubric.gt_justification)  # backwards compatibility
 
       gt_answer = rubric.gt_answer
-      if severity_map.get(rubric.criterion_id) == Severity.BLOCKER:
+      if severity_map.get(rubric.criterion_id, "") == Severity.BLOCKER:
         gt_answer = "yes"
+
+      # Determine criterion name and category
+      c_name = criterion_name_map.get(rubric.criterion_id, "")
+      c_category = criterion_category_map.get(rubric.criterion_id, "")
+
+      if not c_name:
+        if rubric.criterion_id.startswith("prompt-component"):
+          c_name = "Prompt Adherence"
+          c_category = "Prompt Adherence"
+        elif rubric.criterion_id.startswith("gqm-"):
+          c_name = "General Quality"
+          c_category = "General Quality"
+        elif rubric.criterion_id.startswith("additional-guidance"):
+          c_name = "Additional Guidance"
+          c_category = "Additional Guidance"
 
       criterion_verdicts.append(
         CriterionVerdict(
           guideline_id=rubric.guideline_id,
           criterion_id=rubric.criterion_id,
+          criterion_name=c_name,
+          category=c_category,
           question=rubric.question,
           gt_answer=gt_answer,
           gt_justification=rubric.gt_justification,
@@ -504,28 +526,30 @@ class EvalService:
     asset_id = asset.asset_id
     asset_uri = asset.asset_uri
     prompt = asset.asset_prompt or "No prompt"
+    valid_prompt = prompt and prompt != "No prompt"
     video_reference_image_uris = asset.video_reference_image_uris
     logger.info(f"Processing asset: {asset_id} ({asset_uri})")
     guideline_verdicts = []
     guideline_scores = []
     asset_type = self._get_asset_type(asset_uri)
 
-    if prompt and prompt != "No prompt":
-      dsg_score, dsg_verdicts = self._run_evaluation_task(
-        prompt_template=DSG_RUBRIC_GENERATION_PROMPT,
-        prompt_params={"source_prompt": prompt},
-        asset_uri=asset_uri,
-        reference_image_paths=video_reference_image_uris,
-        guideline_id="dsg_prompt_adherence",
+    guideline_id = "dsg_prompt_adherence_and_gqm_quality" if valid_prompt else "gqm_quality"
+
+    dsg_score, dsg_verdicts = self._run_evaluation_task(
+      prompt_template=DSG_RUBRIC_GENERATION_PROMPT,
+      prompt_params={"source_prompt": prompt},
+      asset_uri=asset_uri,
+      reference_image_paths=video_reference_image_uris,
+      guideline_id=guideline_id,
+    )
+    guideline_verdicts.append(
+      GuidelineVerdict(
+        guideline_id=guideline_id,
+        mean_score=dsg_score,
+        verdicts=dsg_verdicts,
       )
-      guideline_verdicts.append(
-        GuidelineVerdict(
-          guideline_id="dsg_prompt_adherence",
-          mean_score=dsg_score,
-          verdicts=dsg_verdicts,
-        )
-      )
-      guideline_scores.append(dsg_score)
+    )
+    guideline_scores.append(dsg_score)
 
     for guideline in guidelines:
       if not guideline.criteria:
@@ -564,6 +588,7 @@ class EvalService:
     asset_final_score = np.mean(guideline_scores) if guideline_scores else 0
     return AssetEvaluation(
       asset_id=asset_id,
+      asset_name=asset.asset_name,
       description=prompt,
       guideline_verdicts=guideline_verdicts,
       final_score=asset_final_score,
@@ -625,7 +650,6 @@ class EvalService:
 
       logger.info("Generating rubrics...")
       eval_dataset_with_rubrics = self.gecko_metric.generate_rubrics(eval_dataset)
-      logger.info("Rubrics generated: %r", eval_dataset_with_rubrics)
 
       if eval_dataset_with_rubrics.empty or "rubrics_internal" not in eval_dataset_with_rubrics.columns:
         logger.warning("No rubrics were generated. Skipping evaluation.")
@@ -635,6 +659,8 @@ class EvalService:
       if not all_rubrics:
         logger.warning("Rubrics list is empty. Skipping evaluation.")
         return 0.0, []
+
+      logger.info("%d rubrics generated for guideline %s.", len(all_rubrics), guideline_id)
 
       rubric_batches = [all_rubrics[i : i + self.batch_size] for i in range(0, len(all_rubrics), self.batch_size)]
       all_metrics_tables = []

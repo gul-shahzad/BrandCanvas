@@ -66,6 +66,7 @@ common_args = dict(
     "google-cloud-aiplatform[adk,agent-engines,evaluation]==1.126.1",
     "google-cloud-storage<=3.5.0,>=2.9.1",
     "google-genai==1.49.0",
+    "matplotlib>=3.10.7",
     "numpy>=2.3.2",
     "pandas>=2.3.2",
     "pydantic==2.12.4",
