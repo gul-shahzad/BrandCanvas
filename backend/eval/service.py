@@ -115,7 +115,7 @@ Given a source prompt, your task is to create a set of precise Yes/No questions 
 **Instructions:**
 
 **Part 1: Prompt Fidelity Questions (DSG)**
-IMPORTANT: Skip this step if the prompt is "Uploaded by user" or similar generic text.
+IMPORTANT: Skip this step if the prompt is "Uploaded by user", "Visual asset without source prompt" or similar generic text.
 - Analyze the source prompt and break it down into its key components.
 - In the JSON output, create a "keywords" string where each component is enclosed in numbered brackets, like `{{1}}[component]`.
 - Generate multiple Yes/No questions for each identified component.
@@ -465,21 +465,20 @@ class EvalService:
     asset_type = self._get_asset_type(asset_uri)
 
     # Step 1: Evaluate for DSG + GQM (Prompt Adherence & Quality)
-    if source_prompt != "Visual asset without source prompt":
-      dsg_score, dsg_verdicts = self._run_evaluation_task(
-        prompt_template=DSG_RUBRIC_GENERATION_PROMPT,
-        prompt_params={"source_prompt": source_prompt},
-        asset_uri=asset_uri,
+    dsg_score, dsg_verdicts = self._run_evaluation_task(
+      prompt_template=DSG_RUBRIC_GENERATION_PROMPT,
+      prompt_params={"source_prompt": source_prompt},
+      asset_uri=asset_uri,
+      guideline_id="dsg_prompt_adherence",
+    )
+    guideline_verdicts.append(
+      GuidelineVerdict(
         guideline_id="dsg_prompt_adherence",
+        mean_score=dsg_score,
+        verdicts=dsg_verdicts,
       )
-      guideline_verdicts.append(
-        GuidelineVerdict(
-          guideline_id="dsg_prompt_adherence",
-          mean_score=dsg_score,
-          verdicts=dsg_verdicts,
-        )
-      )
-      guideline_scores.append(dsg_score)
+    )
+    guideline_scores.append(dsg_score)
 
     # Step 2: Evaluate for BAS (Guideline Compliance) for each guideline
     for guideline in guidelines:

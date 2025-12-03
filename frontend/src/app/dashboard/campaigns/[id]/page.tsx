@@ -701,7 +701,7 @@ export default function CampaignDetailPage() {
                                       <div className="flex items-center gap-2 flex-1 min-w-0">
                                         <ShieldCheck className="h-3 w-3 text-muted-foreground flex-shrink-0" />
                                         <span className="text-xs truncate">
-                                          {guideline?.name || 'Guideline'}
+                                          {guideline?.name || 'Prompt Adherence and General Quality'}
                                         </span>
                                       </div>
                                       <div className="flex items-center gap-1">
@@ -729,7 +729,7 @@ export default function CampaignDetailPage() {
                                       verdict.verdicts?.length > 0 && (
                                         <div key={verdict.guideline_id} className="space-y-2">
                                           <p className="text-xs font-medium text-muted-foreground">
-                                            {campaign.guidelines?.find(g => g.guideline_id === verdict.guideline_id)?.name}:
+                                            {campaign.guidelines?.find(g => g.guideline_id === verdict.guideline_id)?.name || 'Prompt Adherence and General Quality'}:
                                           </p>
                                           <div className="pl-3 space-y-2">
                                             {verdict.verdicts.map((criterionVerdict: any, cidx: number) => (
