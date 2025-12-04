@@ -2,6 +2,83 @@
 
 Technical architecture and implementation details for Brand Canvas.
 
+```mermaid
+graph TD
+    %% Users
+    User([User / Marketing Team])
+
+    subgraph GCP [Google Cloud Platform]
+        style GCP fill:#f9f9f9,stroke:#333,stroke-width:2px,color:black
+
+        %% Frontend Service
+        subgraph FrontendLayer [Frontend Layer]
+            style FrontendLayer fill:#e3f2fd,stroke:#1565c0,color:black
+            IAP[Identity-Aware Proxy]
+            NextJS["Next.js Application<br/>(Cloud Run)"]
+            Proxy["API Proxy Route<br/>(BFF Pattern)"]
+        end
+
+        %% Backend Service
+        subgraph BackendLayer [Backend Layer]
+            style BackendLayer fill:#fff3e0,stroke:#ff9800,color:black
+            FastAPI["FastAPI Backend<br/>(Cloud Run)"]
+
+            subgraph Services [Services]
+                style Services fill:#fff,stroke:#ff9800,stroke-dasharray: 5 5,color:black
+                ImageSvc[Image Service]
+                VideoSvc[Video Service]
+                EvalSvc[Evaluation Service]
+                GuideSvc[Guideline Service]
+            end
+        end
+
+        %% Data & Storage
+        subgraph DataLayer [Data Persistence]
+            style DataLayer fill:#e8f5e9,stroke:#2e7d32,color:black
+            Firestore[("Firestore<br/>Metadata & NoSQL")]
+            GCS[("Cloud Storage<br/>Media Assets")]
+        end
+
+        %% AI Models
+        subgraph AILayer [Vertex AI / GenAI]
+            style AILayer fill:#f3e5f5,stroke:#7b1fa2,color:black
+            Imagen["Imagen 4<br/>(Image Gen)"]
+            Veo["Veo 3<br/>(Video Gen)"]
+            Gemini["Gemini 2.5 Pro<br/>(Evaluation & Multimodal)"]
+        end
+    end
+
+    %% Flows
+    User -->|"HTTPS (Auth)"| IAP
+    IAP -->|Authenticated Request| NextJS
+
+    NextJS -->|Internal API Call| Proxy
+    Proxy -->|Service-to-Service OIDC| FastAPI
+
+    %% Backend Internal
+    FastAPI --> ImageSvc
+    FastAPI --> VideoSvc
+    FastAPI --> EvalSvc
+    FastAPI --> GuideSvc
+
+    %% Service Integrations
+    ImageSvc -->|Generate| Imagen
+    ImageSvc -->|Refine/Align| Gemini
+    VideoSvc -->|Generate| Veo
+    VideoSvc -->|Prompt Enhancement| Gemini
+    EvalSvc -->|Assess Alignment| Gemini
+    GuideSvc -->|Extract Criteria| Gemini
+
+    %% Data Access
+    Services -->|Read/Write| Firestore
+    Services -->|Upload/Download| GCS
+    NextJS -->|"Load Assets (Signed URLs)"| GCS
+
+    %% Styling for specific nodes
+    classDef service fill:#fff,stroke:#333,stroke-width:1px;
+    class ImageSvc,VideoSvc,EvalSvc,GuideSvc service;
+```
+
 ## System Overview
 
 Brand Canvas is a microservices-based application built on Google Cloud Platform, leveraging cutting-edge generative AI models for content creation and evaluation.
