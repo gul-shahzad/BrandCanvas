@@ -565,7 +565,8 @@ class EvalService:
         verdicts=dsg_verdicts,
       )
     )
-    guideline_scores.append(dsg_score)
+    if dsg_score != -1:
+      guideline_scores.append(dsg_score)
 
     for guideline in guidelines:
       if not guideline.criteria:
@@ -602,7 +603,8 @@ class EvalService:
           verdicts=bas_verdicts,
         )
       )
-      guideline_scores.append(bas_score)
+      if bas_score != -1:
+        guideline_scores.append(bas_score)
 
     asset_final_score = np.mean(guideline_scores) if guideline_scores else 0
     return AssetEvaluation(
