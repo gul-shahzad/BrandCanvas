@@ -57,7 +57,7 @@ if not all(
     "Required environment variables for services are not set. Please set PROJECT_ID, LOCATION, MODEL_NAME and GCS_BUCKET."
   )
 guideline_service = GuidelineService(project_id=PROJECT_ID, location=LOCATION, model_name=MODEL_NAME)
-eval_service = EvalService(project_id=PROJECT_ID, location=LOCATION, model_name=MODEL_NAME)
+eval_service = EvalService(project_id=PROJECT_ID, location=LOCATION, model_name=MODEL_NAME, bucket_name=GCS_BUCKET)
 storage_client = storage.Client()
 bucket = storage_client.bucket(GCS_BUCKET)
 
@@ -241,7 +241,9 @@ async def search_user_files_tool(tool_context: ToolContext) -> dict[str, list[st
   files = [
     blob.name
     for blob in blobs
-    if not blob.name.endswith("/") and not blob.name.startswith(f"{prefix}processed_guideline_")
+    if not blob.name.endswith("/")
+    and not blob.name.startswith(f"{prefix}processed_guideline_")
+    and not blob.name.startswith(f"{prefix}processed_rubrics_")
   ]
   logger.info("Found %d files in GCS.", len(files))
   return {"gcs_files": files}
@@ -400,6 +402,8 @@ async def _evaluate_single_asset(
     asset=asset,
     guidelines=processed_guidelines,
     additional_guidance=additional_guidance,
+    user_id=user_id,
+    app_name=tool_context.session.app_name,
   )
 
   logger.info(
@@ -454,6 +458,7 @@ def _format_evaluation_string(asset_evaluation: AssetEvaluation) -> str:
   total_checks = 0
   pass_count = 0
   fail_count = 0
+  na_count = 0
 
   for gv in asset_evaluation.guideline_verdicts:
     guideline_id = gv.guideline_id
@@ -464,6 +469,8 @@ def _format_evaluation_string(asset_evaluation: AssetEvaluation) -> str:
         pass_count += 1
       elif v_lower == "no":
         fail_count += 1
+      else:
+        na_count += 1
 
       v_str = f"{verdict_icons.get(v_lower, '')} {verdict.verdict}"
 
@@ -493,6 +500,7 @@ def _format_evaluation_string(asset_evaluation: AssetEvaluation) -> str:
   if total_checks > 0:
     summary_lines.append(f"Passing Checks: {pass_count}/{total_checks}")
     summary_lines.append(f"Failing Checks: {fail_count}/{total_checks}")
+    summary_lines.append(f"Not Applicable Checks: {na_count}/{total_checks}")
 
   return "\n\n".join(summary_lines) + "\n\n" + "\n".join(table)
 

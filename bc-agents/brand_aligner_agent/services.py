@@ -147,10 +147,12 @@ class GuidelineService:
 
 
 import concurrent.futures
+import hashlib
 import time
 from typing import Literal
 
 from google.api_core import exceptions
+from google.cloud import storage
 
 # --- Eval Service ---
 
@@ -456,7 +458,14 @@ def _compute_scores_from_result(df: pd.DataFrame, guideline: Guideline | None):
 class EvalService:
   """Evaluation service."""
 
-  def __init__(self, project_id: str, location: str, model_name: str, batch_size: int = 50):
+  def __init__(
+    self,
+    project_id: str,
+    location: str,
+    model_name: str,
+    bucket_name: str,
+    batch_size: int = 50,
+  ):
     vertexai.init(project=project_id, location=location)
     self.model_name = model_name
     self.gecko_metric = RubricBasedMetric(
@@ -474,6 +483,8 @@ class EvalService:
     )
     self.batch_size = batch_size
     self.filtering_model = GenerativeModel(self.model_name)
+    self.storage_client = storage.Client(project=project_id)
+    self.bucket = self.storage_client.bucket(bucket_name)
 
   def _get_asset_type(self, asset_uri: str) -> Literal["video", "image", "unknown"]:
     """Determines if the asset is a video or image based on MIME type."""
@@ -521,6 +532,8 @@ class EvalService:
     asset: Asset,
     guidelines: list[Guideline],
     additional_guidance: str,
+    user_id: str,
+    app_name: str,
   ) -> AssetEvaluation:
     """Evaluates a single visual asset against a set of guidelines using the Vertex AI Eval Service."""
     asset_id = asset.asset_id
@@ -541,6 +554,9 @@ class EvalService:
       asset_uri=asset_uri,
       reference_image_paths=video_reference_image_uris,
       guideline_id=guideline_id,
+      user_id=user_id,
+      app_name=app_name,
+      use_cache=False,
     )
     guideline_verdicts.append(
       GuidelineVerdict(
@@ -575,6 +591,9 @@ class EvalService:
         reference_image_paths=video_reference_image_uris,
         guideline_id=filtered_guideline.guideline_id,
         guideline=filtered_guideline,
+        user_id=user_id,
+        app_name=app_name,
+        use_cache=True,
       )
       guideline_verdicts.append(
         GuidelineVerdict(
@@ -594,20 +613,21 @@ class EvalService:
       final_score=asset_final_score,
     )
 
-  def _run_batch_evaluation(self, batch: list, eval_dataset_with_rubrics: pd.DataFrame) -> pd.DataFrame | None:
+  def _run_batch_evaluation(self, batch_dataset: pd.DataFrame) -> pd.DataFrame | None:
     """Runs evaluation for a single batch of rubrics with retry logic."""
     max_retries = 2
     backoff_factor = 2
     initial_delay = 2
 
-    batch_dataset = eval_dataset_with_rubrics.copy()
-    batch_dataset.at[0, "rubrics_internal"] = batch
     eval_task = EvalTask(dataset=batch_dataset, metrics=[self.gecko_metric])
+
+    # Extract batch size for logging
+    batch_size = len(batch_dataset.at[0, "rubrics_internal"]) if "rubrics_internal" in batch_dataset.columns else "unknown"
 
     for attempt in range(max_retries):
       try:
         eval_result = eval_task.evaluate(response_column_name="generated_asset", retry_timeout=300)
-        logger.info(f"Successfully evaluated batch with {len(batch)} rubrics on attempt {attempt + 1}.")
+        logger.info(f"Successfully evaluated batch with {batch_size} rubrics on attempt {attempt + 1}.")
         return eval_result.metrics_table
       except (exceptions.ResourceExhausted, exceptions.DeadlineExceeded) as e:
         if attempt < max_retries - 1:
@@ -624,16 +644,38 @@ class EvalService:
         return None
     return None
 
-  def _run_evaluation_task(
+  def _get_or_generate_rubrics(
     self,
     prompt_template: str,
     prompt_params: dict,
     asset_uri: str,
     reference_image_paths: list[str],
     guideline_id: str,
-    guideline: Guideline | None = None,
-  ):
-    """Helper to configure and run a single EvalTask by separating rubric generation from validation."""
+    user_id: str,
+    app_name: str,
+    use_cache: bool = True,
+  ) -> list[CriterionRubric]:
+    """Retrieves rubrics from cache or generates them using Gecko metric."""
+    blob = None
+    if use_cache:
+      # 1. Compute hash for cache key
+      content_str = f"{guideline_id}|{prompt_template}|{json.dumps(prompt_params, sort_keys=True)}"
+      content_hash = hashlib.md5(content_str.encode()).hexdigest()
+      blob_name = f"{app_name}/{user_id}/{user_id}/processed_rubrics_{guideline_id}_{content_hash}.json"
+      blob = self.bucket.blob(blob_name)
+
+      # 2. Check cache
+      if blob.exists():
+        logger.info(f"Cache hit: Loading rubrics for {guideline_id} from {blob_name}")
+        try:
+          json_data = blob.download_as_text()
+          data = json.loads(json_data)
+          return [CriterionRubric(**item) for item in data]
+        except Exception as e:
+          logger.warning(f"Failed to load cached rubrics: {e}. Regenerating.")
+
+    # 3. Generate rubrics if miss, disabled, or load failed
+    logger.info(f"Generating rubrics for {guideline_id} (cache used: {use_cache})")
     rubric_gen_config = RubricGenerationConfig(
       prompt_template=prompt_template.format(**prompt_params),
       parsing_fn=_parse_json_to_rubrics,
@@ -641,63 +683,132 @@ class EvalService:
     )
     self.gecko_metric.generation_config = rubric_gen_config
 
+    generated_asset_json_str = _create_multimodal_json_string([asset_uri])
+    source_images_json_str = _create_multimodal_json_string(reference_image_paths)
+    eval_dataset = pd.DataFrame(
+      [{"generated_asset": generated_asset_json_str, "source_images": source_images_json_str}]
+    )
+
+    eval_dataset_with_rubrics = self.gecko_metric.generate_rubrics(eval_dataset)
+
+    if eval_dataset_with_rubrics.empty or "rubrics_internal" not in eval_dataset_with_rubrics.columns:
+      logger.warning("No rubrics were generated.")
+      return []
+
+    rubrics = eval_dataset_with_rubrics.at[0, "rubrics_internal"]
+    if not rubrics:
+      logger.warning("Rubrics list is empty.")
+      return []
+
+    # 4. Save to cache if enabled
+    if use_cache and blob:
+      try:
+        # Ensure guideline_id is set
+        for r in rubrics:
+          r.guideline_id = guideline_id
+
+        serialized_rubrics = [r.model_dump() for r in rubrics]
+        blob.upload_from_string(json.dumps(serialized_rubrics, indent=2), content_type="application/json")
+        logger.info(f"Saved generated rubrics to cache: {blob.name}")
+      except Exception as e:
+        logger.error(f"Failed to save rubrics to cache: {e}")
+
+    return rubrics
+
+  def _execute_evaluation(
+    self,
+    rubrics: list[CriterionRubric],
+    asset_uri: str,
+    reference_image_paths: list[str],
+    guideline: Guideline | None,
+  ):
+    """Executes the evaluation using the provided rubrics."""
+    generated_asset_json_str = _create_multimodal_json_string([asset_uri])
+    source_images_json_str = _create_multimodal_json_string(reference_image_paths)
+
+    eval_dataset = pd.DataFrame(
+      [{"generated_asset": generated_asset_json_str, "source_images": source_images_json_str}]
+    )
+
+    eval_dataset["rubrics_internal"] = None
+    eval_dataset["rubrics_internal"] = eval_dataset["rubrics_internal"].astype(object)
+    eval_dataset["rubrics"] = ""
+
+    rubric_batches = [rubrics[i : i + self.batch_size] for i in range(0, len(rubrics), self.batch_size)]
+    all_metrics_tables = []
+
+    with concurrent.futures.ThreadPoolExecutor() as executor:
+      future_to_batch = {}
+      for batch in rubric_batches:
+        rubrics_str = "\n".join([f"<question>{r.question}</question>" for r in batch])
+
+        batch_dataset = eval_dataset.copy()
+        batch_dataset.at[0, "rubrics_internal"] = batch
+        batch_dataset.at[0, "rubrics"] = rubrics_str
+
+        future = executor.submit(self._run_batch_evaluation, batch_dataset)
+        future_to_batch[future] = batch
+
+      for future in concurrent.futures.as_completed(future_to_batch):
+        try:
+          result_table = future.result()
+          if result_table is not None:
+            all_metrics_tables.append(result_table)
+        except Exception as exc:
+          logger.error(f"A batch generated an exception: {exc}")
+
+    if not all_metrics_tables:
+      metrics_table = pd.DataFrame()
+    else:
+      metrics_table = pd.concat(all_metrics_tables, ignore_index=True)
+
+    if not metrics_table.empty and "rubrics_internal" in metrics_table.columns:
+      for row_index in metrics_table.index:
+        new_rubrics = [
+          CriterionRubric(
+            guideline_id=row.guideline_id,
+            criterion_id=row.criterion_id,
+            question=row.question,
+            gt_answer=row.gt_answer,
+            gt_justification=row.gt_justification,
+          )
+          for row in metrics_table.loc[row_index, "rubrics_internal"]
+        ]
+        metrics_table.at[row_index, "rubrics_internal"] = new_rubrics
+
+    return _compute_scores_from_result(metrics_table, guideline)
+
+  def _run_evaluation_task(
+    self,
+    prompt_template: str,
+    prompt_params: dict,
+    asset_uri: str,
+    reference_image_paths: list[str],
+    guideline_id: str,
+    user_id: str,
+    app_name: str,
+    guideline: Guideline | None = None,
+    use_cache: bool = True,
+  ):
+    """Helper to run evaluation task with caching support."""
     try:
-      generated_asset_json_str = _create_multimodal_json_string([asset_uri])
-      source_images_json_str = _create_multimodal_json_string(reference_image_paths)
-      eval_dataset = pd.DataFrame(
-        [{"generated_asset": generated_asset_json_str, "source_images": source_images_json_str}]
+      rubrics = self._get_or_generate_rubrics(
+        prompt_template=prompt_template,
+        prompt_params=prompt_params,
+        asset_uri=asset_uri,
+        reference_image_paths=reference_image_paths,
+        guideline_id=guideline_id,
+        user_id=user_id,
+        app_name=app_name,
+        use_cache=use_cache,
       )
 
-      logger.info("Generating rubrics...")
-      eval_dataset_with_rubrics = self.gecko_metric.generate_rubrics(eval_dataset)
-
-      if eval_dataset_with_rubrics.empty or "rubrics_internal" not in eval_dataset_with_rubrics.columns:
-        logger.warning("No rubrics were generated. Skipping evaluation.")
+      if not rubrics:
         return 0.0, []
 
-      all_rubrics = eval_dataset_with_rubrics.at[0, "rubrics_internal"]
-      if not all_rubrics:
-        logger.warning("Rubrics list is empty. Skipping evaluation.")
-        return 0.0, []
+      logger.info("%d rubrics ready for guideline %s.", len(rubrics), guideline_id)
+      return self._execute_evaluation(rubrics, asset_uri, reference_image_paths, guideline)
 
-      logger.info("%d rubrics generated for guideline %s.", len(all_rubrics), guideline_id)
-
-      rubric_batches = [all_rubrics[i : i + self.batch_size] for i in range(0, len(all_rubrics), self.batch_size)]
-      all_metrics_tables = []
-
-      with concurrent.futures.ThreadPoolExecutor() as executor:
-        future_to_batch = {
-          executor.submit(self._run_batch_evaluation, batch, eval_dataset_with_rubrics): batch
-          for batch in rubric_batches
-        }
-        for future in concurrent.futures.as_completed(future_to_batch):
-          try:
-            result_table = future.result()
-            if result_table is not None:
-              all_metrics_tables.append(result_table)
-          except Exception as exc:
-            logger.error(f"A batch generated an exception: {exc}")
-
-      if not all_metrics_tables:
-        metrics_table = pd.DataFrame()
-      else:
-        metrics_table = pd.concat(all_metrics_tables, ignore_index=True)
-
-      if not metrics_table.empty and "rubrics_internal" in metrics_table.columns:
-        for row_index in metrics_table.index:
-          new_rubrics = [
-            CriterionRubric(
-              guideline_id=guideline_id,
-              criterion_id=row.criterion_id,
-              question=row.question,
-              gt_answer=row.gt_answer,
-              gt_justification=row.gt_justification,
-            )
-            for row in metrics_table.loc[row_index, "rubrics_internal"]
-          ]
-          metrics_table.at[row_index, "rubrics_internal"] = new_rubrics
-
-      return _compute_scores_from_result(metrics_table, guideline)
     except Exception:
       logger.exception(f"Error during EvalTask for guideline '{guideline_id}'")
       return 0.0, []
