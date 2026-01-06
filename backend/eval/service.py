@@ -606,7 +606,8 @@ class EvalService:
         verdicts=dsg_verdicts,
       )
     )
-    guideline_scores.append(dsg_score)
+    if dsg_score != -1:
+      guideline_scores.append(dsg_score)
 
     # Step 2: Evaluate for BAS (Guideline Compliance) for each guideline
     for guideline in guidelines:
@@ -670,7 +671,8 @@ class EvalService:
           verdicts=bas_verdicts,
         )
       )
-      guideline_scores.append(bas_score)
+      if bas_score != -1:
+        guideline_scores.append(bas_score)
 
     # Step 3: Finalize evaluation
     asset_final_score = np.mean(guideline_scores) if guideline_scores else 0

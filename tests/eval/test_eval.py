@@ -205,7 +205,7 @@ async def test_evaluate_asset_where_all_verdicts_are_na(mock_eval_service):
   bas_verdict_group = next(v for v in asset_evaluation.guideline_verdicts if v.guideline_id == "gl-visual-identity")
 
   assert bas_verdict_group.mean_score == -1.0
-  assert asset_evaluation.final_score == 0.0  # avg(1.0, -1.0)
+  assert asset_evaluation.final_score == 1.0
 
 
 @pytest.mark.asyncio
