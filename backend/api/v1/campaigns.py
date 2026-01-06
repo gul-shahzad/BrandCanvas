@@ -447,11 +447,8 @@ async def run_evaluation_async(report_id: str, campaign: Campaign) -> None:
         )
       )
 
-      # Run the synchronous evaluate_asset method in a thread pool to avoid blocking
       try:
-        asset_evaluation = await loop.run_in_executor(
-          None,  # Use default ThreadPoolExecutor
-          evaluator.evaluate_asset,
+        asset_evaluation = await evaluator.evaluate_asset(
           asset_group.id,
           asset_version.gcs_path,
           asset_version.source_prompt,

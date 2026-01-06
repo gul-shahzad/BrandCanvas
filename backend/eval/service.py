@@ -49,7 +49,9 @@ The core evaluation techniques include:
 #  pylint: disable=logging-fstring-interpolation
 #  pylint: disable=broad-exception-caught
 
+import asyncio
 import concurrent.futures
+import hashlib
 import json
 import logging
 import mimetypes
@@ -58,6 +60,7 @@ import time
 from typing import Literal
 
 from google.api_core import exceptions
+from google.cloud import firestore
 import numpy as np
 import pandas as pd
 import vertexai
@@ -70,6 +73,7 @@ from vertexai.preview.evaluation import (
   RubricGenerationConfig,
 )
 
+from backend.core.storage import firestore_db
 from backend.core.models import (
   AssetEvaluation,
   AssetGroup,
@@ -406,6 +410,10 @@ class EvalService:
     # Use a faster, cheaper model for the filtering step
     self.filtering_model = GenerativeModel(self.model_name)
 
+    # Initialize synchronous Firestore client for caching
+    self.db = firestore_db
+    self._local_rubric_cache: dict[str, list[CriterionRubric]] = {}
+
   def _get_asset_type(self, asset_uri: str) -> Literal["video", "image", "unknown"]:
     """Determines if the asset is a video or image based on MIME type."""
     mime_type = get_mime_type(asset_uri)
@@ -449,7 +457,127 @@ class EvalService:
       logger.exception(f"Error during criteria filtering LLM call: {e}. Proceeding with all criteria.")
       return all_criteria  # Fallback to using all criteria in case of error
 
-  def evaluate_asset(
+  def _generate_cache_key(self, guideline_id: str, criteria: list[Criterion], additional_guidance: str) -> str:
+    """Generates a deterministic hash key for rubrics caching."""
+    # Serialize criteria to a stable string
+    criteria_dicts = [c.model_dump(mode="json") for c in criteria]
+    criteria_dicts.sort(key=lambda x: x["criterion_id"])
+    criteria_str = json.dumps(criteria_dicts, sort_keys=True)
+
+    # Combine all factors
+    content = f"{guideline_id}|{criteria_str}|{additional_guidance}"
+    return hashlib.md5(content.encode()).hexdigest()
+
+  async def _get_cached_rubrics(self, cache_key: str) -> list[CriterionRubric] | None:
+    """Retrieves rubrics from local cache or Firestore."""
+    # 1. Check local cache
+    if cache_key in self._local_rubric_cache:
+      logger.debug(f"Rubric cache hit (local): {cache_key}")
+      return self._local_rubric_cache[cache_key]
+
+    # 2. Check Firestore
+    try:
+      doc_ref = self.db.collection("generated_rubrics").document(cache_key)
+      doc = await doc_ref.get()
+      if doc.exists:
+        data = doc.to_dict()
+        rubrics_data = data.get("rubrics", [])
+        rubrics = [CriterionRubric(**r) for r in rubrics_data]
+
+        # Update local cache
+        self._local_rubric_cache[cache_key] = rubrics
+        logger.debug(f"Rubric cache hit (Firestore): {cache_key}")
+        return rubrics
+    except Exception as e:
+      logger.warning(f"Failed to read from Firestore rubric cache: {e}")
+
+    return None
+
+  async def _save_rubrics_to_cache(
+    self,
+    cache_key: str,
+    rubrics: list[CriterionRubric],
+    guideline_id: str,
+    criteria: list[Criterion],
+    additional_guidance: str,
+  ):
+    """Saves rubrics to local cache and Firestore."""
+    # 1. Update local cache
+    self._local_rubric_cache[cache_key] = rubrics
+
+    # 2. Save to Firestore
+    try:
+      doc_ref = self.db.collection("generated_rubrics").document(cache_key)
+      await doc_ref.set(
+        {
+          "guideline_id": guideline_id,
+          "rubrics": [r.model_dump(mode="json") for r in rubrics],
+          "additional_guidance": additional_guidance,
+          "created_at": firestore.SERVER_TIMESTAMP,
+          # Store a summary of criteria for debugging/verification
+          "criteria_ids": [c.criterion_id for c in criteria],
+        }
+      )
+      logger.debug(f"Saved rubrics to Firestore cache: {cache_key}")
+    except Exception as e:
+      logger.warning(f"Failed to save rubrics to Firestore cache: {e}")
+
+  async def _get_bas_rubrics(
+    self,
+    guideline_id: str,
+    criteria: list[Criterion],
+    additional_guidance: str,
+    prompt_template: str,
+    prompt_params: dict,
+    asset_uri: str,
+  ) -> list[CriterionRubric]:
+    """
+    Orchestrates retrieving BAS rubrics: checks cache, generates if missing, fills cache.
+    Returns (score, rubrics). Note: score is 0.0 if retrieved from cache as no eval happened yet.
+    """
+    cache_key = self._generate_cache_key(guideline_id, criteria, additional_guidance)
+
+    # Try to get from cache
+    cached_rubrics = await self._get_cached_rubrics(cache_key)
+    if cached_rubrics:
+      return cached_rubrics
+
+    # If missing, generate them using the existing mechanism
+    logger.info(f"Generating fresh rubrics for guideline {guideline_id} (cache miss)")
+    rubric_gen_config = RubricGenerationConfig(
+      prompt_template=prompt_template.format(**prompt_params),
+      parsing_fn=_parse_json_to_rubrics,
+      model=GenerativeModel(self.model_name),
+    )
+    self.gecko_metric.generation_config = rubric_gen_config
+
+    try:
+      # Create dummy dataset for generation
+      generated_video_json_str = create_multimodal_json_string([asset_uri])
+      eval_dataset = pd.DataFrame([{"asset": generated_video_json_str}])
+
+      eval_dataset_with_rubrics = self.gecko_metric.generate_rubrics(eval_dataset)
+
+      if eval_dataset_with_rubrics.empty or "rubrics_internal" not in eval_dataset_with_rubrics.columns:
+        logger.warning("No rubrics were generated.")
+        return []
+
+      generated_rubrics = eval_dataset_with_rubrics.at[0, "rubrics_internal"]
+
+      # Tag with guideline_id
+      for r in generated_rubrics:
+        r.guideline_id = guideline_id
+
+      # Cache them
+      await self._save_rubrics_to_cache(cache_key, generated_rubrics, guideline_id, criteria, additional_guidance)
+
+      return generated_rubrics
+
+    except Exception as e:
+      logger.exception(f"Error generating rubrics for {guideline_id}: {e}")
+      return []
+
+  async def evaluate_asset(
     self,
     asset_id: str,
     asset_uri: str,
@@ -498,6 +626,32 @@ class EvalService:
       criteria_str = "\n".join(
         [f"- {c.criterion_id} (Severity: {c.severity.name}): {c.criterion_value}" for c in filtered_guideline.criteria]
       )
+
+      # For BAS, we try to get cached rubrics first
+      bas_rubrics = await self._get_bas_rubrics(
+        guideline_id=filtered_guideline.guideline_id,
+        criteria=relevant_criteria,
+        additional_guidance=additional_guidance or "None",
+        prompt_template=BAS_RUBRIC_GENERATION_PROMPT,
+        prompt_params={
+          "criteria": criteria_str,
+          "additional_guidance": additional_guidance or "None",
+        },
+        asset_uri=asset_uri,
+      )
+
+      if not bas_rubrics:
+        logger.warning(f"Failed to get/generate rubrics for {filtered_guideline.guideline_id}")
+        guideline_verdicts.append(
+          GuidelineVerdict(
+            guideline_id=filtered_guideline.guideline_id,
+            mean_score=0.0,
+            verdicts=[],
+          )
+        )
+        guideline_scores.append(0.0)
+        continue
+
       bas_score, bas_verdicts = self._run_evaluation_task(
         prompt_template=BAS_RUBRIC_GENERATION_PROMPT,
         prompt_params={
@@ -507,6 +661,7 @@ class EvalService:
         asset_uri=asset_uri,
         guideline_id=filtered_guideline.guideline_id,
         guideline=filtered_guideline,
+        precomputed_rubrics=bas_rubrics,
       )
       guideline_verdicts.append(
         GuidelineVerdict(
@@ -563,6 +718,7 @@ class EvalService:
     asset_uri: str,
     guideline_id: str,
     guideline: Guideline | None = None,
+    precomputed_rubrics: list[CriterionRubric] | None = None,
   ):
     """Helper to configure and run a single EvalTask by separating rubric generation from validation."""
     rubric_gen_config = RubricGenerationConfig(
@@ -575,9 +731,15 @@ class EvalService:
     try:
       generated_video_json_str = create_multimodal_json_string([asset_uri])
       eval_dataset = pd.DataFrame([{"asset": generated_video_json_str}])
-      logging.info("Generating rubrics...")
-      eval_dataset_with_rubrics = self.gecko_metric.generate_rubrics(eval_dataset)
-      logging.info("Rubrics generated: %r", eval_dataset_with_rubrics)
+
+      if precomputed_rubrics:
+        logging.info("Using precomputed rubrics for evaluation: %r.", precomputed_rubrics)
+        eval_dataset_with_rubrics = eval_dataset.copy()
+        eval_dataset_with_rubrics["rubrics_internal"] = [precomputed_rubrics]
+      else:
+        logging.info("Generating rubrics...")
+        eval_dataset_with_rubrics = self.gecko_metric.generate_rubrics(eval_dataset)
+        logging.info("Rubrics generated: %r", eval_dataset_with_rubrics)
 
       if eval_dataset_with_rubrics.empty or "rubrics_internal" not in eval_dataset_with_rubrics.columns:
         logger.warning("No rubrics were generated. Skipping evaluation.")
@@ -631,12 +793,12 @@ class EvalService:
       logger.exception(f"Error during EvalTask for guideline '{guideline_id}'")
       return 0.0, []
 
-  def evaluate(self, campaign: Campaign) -> CampaignEvaluationResult:
+  async def evaluate(self, campaign: Campaign) -> CampaignEvaluationResult:
     """
     Evaluates a list of visual assets against a dynamic set of guidelines.
     """
     logger.info("Starting campaign evaluation...")
-    all_asset_evaluations = [
+    tasks = [
       self.evaluate_asset(
         asset_id=asset_group.id,
         asset_uri=asset_group.active_version.gcs_path,
@@ -646,6 +808,7 @@ class EvalService:
       )
       for asset_group in campaign.assets
     ]
+    all_asset_evaluations = await asyncio.gather(*tasks)
 
     campaign_mean_score = np.mean([res.final_score for res in all_asset_evaluations]) if all_asset_evaluations else 0
     logger.info(f"Overall campaign mean score: {campaign_mean_score}")
@@ -654,17 +817,6 @@ class EvalService:
       mean_score=campaign_mean_score,
       results=all_asset_evaluations,
     )
-
-  def evaluate_asset_simple(self, asset_group: AssetGroup, guideline: Guideline) -> AssetEvaluation:
-    """Simple wrapper for evaluating a single asset against a single guideline."""
-    result = self.evaluate_asset(
-      asset_id=asset_group.id,
-      asset_uri=asset_group.active_version.gcs_path,
-      description=asset_group.active_version.source_prompt or asset_group.name,
-      guidelines=[guideline],
-      additional_guidance="",
-    )
-    return result
 
 
 def get_mime_type(file_path: str) -> str:

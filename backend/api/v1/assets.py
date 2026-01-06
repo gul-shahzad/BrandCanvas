@@ -197,7 +197,7 @@ async def evaluate_asset(
 
   # Evaluate the asset using the eval service
   eval_service = get_eval_service()
-  evaluation = eval_service.evaluate_asset(
+  evaluation = await eval_service.evaluate_asset(
     asset_id=asset_group.id,
     asset_uri=asset_group.active_version.gcs_path,
     description=asset_group.active_version.source_prompt or asset_group.name,

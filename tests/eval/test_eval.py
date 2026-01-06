@@ -117,13 +117,35 @@ def mock_eval_service():
     patch("backend.eval.service.GenerativeModel") as mock_generative_model,
     patch("backend.eval.service.RubricBasedMetric") as mock_rubric_metric_class,
     patch("backend.eval.service.EvalTask") as mock_eval_task_class,
+    patch("backend.eval.service.firestore_db") as mock_firestore_db,
   ):
     mock_gecko_metric_instance = mock_rubric_metric_class.return_value
+
+    # Mock document retrieval to simulate cache miss by default
+    # doc_ref.get() is now awaited, so it should return an awaitable or just be an AsyncMock
+    mock_doc = MagicMock()
+    mock_doc.exists = False
+
+    async def get_doc():
+      return mock_doc
+
+    mock_doc_ref = MagicMock()
+    mock_doc_ref.get = MagicMock(side_effect=get_doc)
+
+    # Make .set awaitable
+    async def set_doc(data):
+      return None
+
+    mock_doc_ref.set = MagicMock(side_effect=set_doc)
+
+    mock_firestore_db.collection.return_value.document.return_value = mock_doc_ref
+
     evaluator = EvalService(project_id="test-project", location="us-central1", model_name="gemini-pro", batch_size=10)
     yield evaluator, mock_gecko_metric_instance, mock_eval_task_class, mock_generative_model
 
 
-def test_evaluate_asset_with_na_verdict(mock_eval_service):
+@pytest.mark.asyncio
+async def test_evaluate_asset_with_na_verdict(mock_eval_service):
   """
   Tests that a verdict of 'N/A' is correctly excluded from the score calculation.
   """
@@ -151,7 +173,7 @@ def test_evaluate_asset_with_na_verdict(mock_eval_service):
     ),
   ]
 
-  result = evaluator.evaluate(mock_campaign)
+  result = await evaluator.evaluate(mock_campaign)
   asset_evaluation = result.results[0]
 
   assert asset_evaluation.final_score == 1.0
@@ -159,7 +181,8 @@ def test_evaluate_asset_with_na_verdict(mock_eval_service):
   assert bas_verdict_group.mean_score == 1.0
 
 
-def test_evaluate_asset_where_all_verdicts_are_na(mock_eval_service):
+@pytest.mark.asyncio
+async def test_evaluate_asset_where_all_verdicts_are_na(mock_eval_service):
   """
   Tests that if all verdicts for a guideline are N/A, the score is -1.0.
   """
@@ -177,7 +200,7 @@ def test_evaluate_asset_where_all_verdicts_are_na(mock_eval_service):
     create_mock_eval_result(bas_rubrics, {"q2?": {"verdict": "n/a"}}),
   ]
 
-  result = evaluator.evaluate(mock_campaign)
+  result = await evaluator.evaluate(mock_campaign)
   asset_evaluation = result.results[0]
   bas_verdict_group = next(v for v in asset_evaluation.guideline_verdicts if v.guideline_id == "gl-visual-identity")
 
@@ -185,6 +208,7 @@ def test_evaluate_asset_where_all_verdicts_are_na(mock_eval_service):
   assert asset_evaluation.final_score == 0.0  # avg(1.0, -1.0)
 
 
+@pytest.mark.asyncio
 def test_evaluate_asset_parses_and_enforces_blocker_rule(mock_eval_service):
   """
   Tests that the scorer corrects a BLOCKER's gt_answer to 'yes' and scores correctly.
@@ -214,7 +238,8 @@ def test_evaluate_asset_parses_and_enforces_blocker_rule(mock_eval_service):
   assert blocker_verdict.verdict == "yes"
 
 
-def test_evaluate_asset_with_blocker_failure(mock_eval_service):
+@pytest.mark.asyncio
+async def test_evaluate_asset_with_blocker_failure(mock_eval_service):
   """
   Tests scoring when a BLOCKER criterion fails the verdict stage.
   """
@@ -237,7 +262,7 @@ def test_evaluate_asset_with_blocker_failure(mock_eval_service):
     ),
   ]
 
-  result = evaluator.evaluate(mock_campaign)
+  result = await evaluator.evaluate(mock_campaign)
   asset_evaluation = result.results[0]
 
   # DSG score = 1.0. BAS score = 0.5. Final = avg(1.0, 0.5) = 0.75
@@ -246,7 +271,8 @@ def test_evaluate_asset_with_blocker_failure(mock_eval_service):
   assert bas_verdict_group.mean_score == 0.5
 
 
-def test_evaluate_campaign_aggregates_results(mock_eval_service):
+@pytest.mark.asyncio
+async def test_evaluate_campaign_aggregates_results(mock_eval_service):
   """
   Tests that the 'evaluate' method correctly averages scores from multiple assets.
   """
@@ -271,7 +297,7 @@ def test_evaluate_campaign_aggregates_results(mock_eval_service):
   asset2_bas = create_mock_eval_result(asset2_bas_rubrics, {"a2q2?": {"verdict": "no"}})
 
   mock_eval_task_class.return_value.evaluate.side_effect = [asset1_dsg, asset1_bas, asset2_dsg, asset2_bas]
-  result = evaluator.evaluate(mock_campaign)
+  result = await evaluator.evaluate(mock_campaign)
 
   assert isinstance(result, CampaignEvaluationResult)
   assert result.mean_score == 0.75
@@ -280,7 +306,8 @@ def test_evaluate_campaign_aggregates_results(mock_eval_service):
   assert result.results[1].final_score == 0.5
 
 
-def test_evaluate_asset_no_rubrics_generated(mock_eval_service):
+@pytest.mark.asyncio
+async def test_evaluate_asset_no_rubrics_generated(mock_eval_service):
   """
   Tests the case where the EvalTask fails to generate any rubrics for a guideline.
   """
@@ -297,7 +324,7 @@ def test_evaluate_asset_no_rubrics_generated(mock_eval_service):
     create_mock_eval_result([], {}),
   ]
 
-  result = evaluator.evaluate(mock_campaign)
+  result = await evaluator.evaluate(mock_campaign)
   asset_evaluation = result.results[0]
   bas_verdict_group = next(v for v in asset_evaluation.guideline_verdicts if v.guideline_id == "gl-visual-identity")
 
@@ -305,6 +332,7 @@ def test_evaluate_asset_no_rubrics_generated(mock_eval_service):
   assert asset_evaluation.final_score == 0.5
 
 
+@pytest.mark.asyncio
 def test_evaluate_asset_with_batching(mock_eval_service):
   """
   Tests that if a large number of rubrics are generated, they are batched
@@ -410,7 +438,8 @@ def test_parser_handles_empty_qas_list():
   assert result["questions"] == ""
 
 
-def test_evaluate_asset_with_criteria_filtering(mock_eval_service):
+@pytest.mark.asyncio
+async def test_evaluate_asset_with_criteria_filtering(mock_eval_service):
   """
   Tests that the AI-powered criteria filtering works and the evaluation is run
   only on the filtered subset of criteria.
@@ -443,7 +472,7 @@ def test_evaluate_asset_with_criteria_filtering(mock_eval_service):
 
   # Spy on the internal method to check what it's called with
   with patch.object(evaluator, "_run_evaluation_task", wraps=evaluator._run_evaluation_task) as spy_run_task:
-    evaluator.evaluate(mock_campaign)
+    await evaluator.evaluate(mock_campaign)
 
     # Find the call for the Brand Alignment (BAS) evaluation
     bas_call = next(call for call in spy_run_task.call_args_list if call.kwargs["guideline_id"] == "gl-visual-identity")
