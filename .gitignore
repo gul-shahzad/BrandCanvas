@@ -213,3 +213,4 @@ gcs-cors.json
 #frontend/firebase.json
 #frontend/apphosting.yaml
 
+agents/.agent_engine_resource.json
