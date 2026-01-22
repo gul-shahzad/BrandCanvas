@@ -105,7 +105,7 @@ else:
     **common_args,
   )
 
-print(f"Deployment finished!")
+print("Deployment finished!")
 
 app_resource_data = {"resource_name": remote_app.resource_name}
 with open(".agent_engine_resource.json", "w") as f:
