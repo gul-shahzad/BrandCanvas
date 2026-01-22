@@ -16,13 +16,13 @@
 # --- COMMON CONFIGURATION ---
 
 # -- Project and App Details --
-export PROJECT_ID="fsa-global-ttp"
+export PROJECT_ID="your-project-id"
 export PROJECT_NUMBER=$(gcloud projects describe "${PROJECT_ID}" --format="value(projectNumber)")
 export LOCATION="us-central1"
-export STAGING_BUCKET="gs://fsa-global-ttp-staging"
-export GEMINI_ENTERPRISE_APP_ID="fsa-global-ttp-ge"
+export STAGING_BUCKET="gs://${PROJECT_ID}-staging"
+export GEMINI_ENTERPRISE_APP_ID="your-ge-app-id"
 export REASONING_ENGINE_LOCATION="us-central1" # Should be the same as LOCATION
-export GCS_BUCKET_NAME="fsa-global-ttp-brandaligner-agent-assets"
+export GCS_BUCKET_NAME="${PROJECT_ID}-brandaligner-agent-assets"
 export MODEL_NAME="gemini-2.5-flash"
 export GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY="true"
 export OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT="true"
