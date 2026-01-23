@@ -35,6 +35,7 @@ export interface GuidelineUpdateRequest {
   file?: File;
   gcs_path?: string;
   content_type?: string;
+  criteria?: Criteria[];
 }
 
 export class GuidelinesAPIClient extends AuthenticatedAPIClient {
@@ -168,6 +169,31 @@ export class GuidelinesAPIClient extends AuthenticatedAPIClient {
   }
 
   /**
+   * Create a manual guideline
+   */
+  async createManualGuideline(request: {
+    name: string;
+    description: string;
+    applicable_categories: string[];
+    criteria: Criteria[];
+  }): Promise<Guideline> {
+    const response = await this.authenticatedFetch(
+      `${this.baseUrl}/api/v1/guidelines/manual`,
+      {
+        method: "POST",
+        body: JSON.stringify(request),
+      }
+    );
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.detail || "Failed to create manual guideline");
+    }
+
+    return response.json();
+  }
+
+  /**
    * Update guideline
    */
   async updateGuideline(guideline_id: string, request: {
@@ -176,6 +202,7 @@ export class GuidelinesAPIClient extends AuthenticatedAPIClient {
     applicable_categories?: string[];
     gcs_path?: string;
     content_type?: string;
+    criteria?: Criteria[];
   }): Promise<Guideline> {
     const response = await this.authenticatedFetch(
       `${this.baseUrl}/api/v1/guidelines/${guideline_id}`,
@@ -187,7 +214,7 @@ export class GuidelinesAPIClient extends AuthenticatedAPIClient {
 
     if (!response.ok) {
       const error = await response.json();
-      throw new Error(error.detail || "Failed to create guideline from GCS");
+      throw new Error(error.detail || "Failed to update guideline");
     }
 
     return response.json();

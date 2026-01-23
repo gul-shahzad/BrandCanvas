@@ -6,10 +6,9 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.116.1",
-    "google-adk>=1.13.0",
     "google-api-core>=2.25.1",
     "google-auth>=2.30.0",
-    "google-cloud-aiplatform[adk,agent-engines,evaluation]>=1.113.0",
+    "google-cloud-aiplatform[adk,agent-engines,evaluation]<=1.126.1,>1.118.0",
     "google-cloud-firestore>=2.16.0",
     "google-cloud-storage>=2.19.0",
     "google-genai>=1.32.0",

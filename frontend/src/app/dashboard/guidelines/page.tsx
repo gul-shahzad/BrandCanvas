@@ -23,7 +23,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { PlusCircle, Upload, Pencil, X, Trash2 } from 'lucide-react';
+import { PlusCircle, Upload, Pencil, X, Trash2, FileText, Settings, ArrowLeft } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
@@ -43,6 +43,10 @@ import {
 import { GuidelineProcessingModal } from '@/components/GuidelineProcessingModal';
 import { uploadsAPI } from '@/lib/api/uploads';
 import { Progress } from '@/components/ui/progress';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { v4 as uuidv4 } from 'uuid';
 
 export default function GuidelinesPage() {
   const [guidelines, setGuidelines] = useState<Guideline[]>([]);
@@ -121,7 +125,7 @@ export default function GuidelinesPage() {
               <p className="text-sm text-muted-foreground">{guideline.description}</p>
               <Accordion type="single" collapsible className="w-full mt-4">
                 <AccordionItem value="item-1">
-                  <AccordionTrigger>Evaluation Criteria</AccordionTrigger>
+                  <AccordionTrigger>Evaluation Criteria ({guideline.criteria?.length || 0})</AccordionTrigger>
                   <AccordionContent>
                     <div className="space-y-2 pr-2">
                       {guideline.criteria?.map(c => (
@@ -157,7 +161,7 @@ export default function GuidelinesPage() {
         onUpdateSuccess={() => {
           setEditingGuideline(null);
           fetchGuidelines();
-          alert("Guideline updated successfully.");
+          // alert("Guideline updated successfully.");
         }}
         onDeleteSuccess={() => {
           setEditingGuideline(null);
@@ -176,6 +180,7 @@ interface UploadGuidelineDialogProps {
 }
 
 function UploadGuidelineDialog({ isOpen, onClose, onUploadSuccess }: UploadGuidelineDialogProps) {
+  const [activeTab, setActiveTab] = useState("file");
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [applicableCategories, setApplicableCategories] = useState<Set<Category>>(new Set());
@@ -186,6 +191,12 @@ function UploadGuidelineDialog({ isOpen, onClose, onUploadSuccess }: UploadGuide
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [processingGuidelineId, setProcessingGuidelineId] = useState<string | null>(null);
   const [isProcessingModalOpen, setIsProcessingModalOpen] = useState(false);
+  
+  // Manual creation state
+  const [manualCriteria, setManualCriteria] = useState<Criteria[]>([]);
+  const [newCriterionName, setNewCriterionName] = useState('');
+  const [newCriterionValue, setNewCriterionValue] = useState('');
+  const [newCriterionSeverity, setNewCriterionSeverity] = useState('WARNING');
 
   useEffect(() => {
     if (!isOpen) {
@@ -196,6 +207,8 @@ function UploadGuidelineDialog({ isOpen, onClose, onUploadSuccess }: UploadGuide
       setError(null);
       setIsUploading(false);
       setUploadProgress(0);
+      setActiveTab("file");
+      setManualCriteria([]);
     }
   }, [isOpen]);
 
@@ -236,140 +249,269 @@ function UploadGuidelineDialog({ isOpen, onClose, onUploadSuccess }: UploadGuide
     });
   };
 
+  const handleAddCriterion = () => {
+    if (!newCriterionName || !newCriterionValue) return;
+    
+    setManualCriteria(prev => [
+      ...prev,
+      {
+        criterion_id: uuidv4(),
+        name: newCriterionName,
+        criterion_value: newCriterionValue,
+        severity: newCriterionSeverity
+      }
+    ]);
+    
+    setNewCriterionName('');
+    setNewCriterionValue('');
+    setNewCriterionSeverity('WARNING');
+  };
+
+  const removeCriterion = (id: string) => {
+    setManualCriteria(prev => prev.filter(c => c.criterion_id !== id));
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!file || !name || !description) {
-      setError('Please fill in all fields and select a file.');
-      return;
-    }
-
-    setIsUploading(true);
     setError(null);
-    setUploadProgress(0);
 
-    try {
-      // 1. Get signed URL
-      const { signed_url, gcs_url } = await uploadsAPI.getSignedUrl(file, file.name);
+    if (activeTab === "file") {
+        if (!file || !name || !description) {
+          setError('Please fill in all fields and select a file.');
+          return;
+        }
 
-      // 2. Upload to GCS
-      await uploadsAPI.uploadFileToGCS(signed_url, file, (progress) => {
-        setUploadProgress(progress);
-      });
+        setIsUploading(true);
+        setUploadProgress(0);
 
-      // 3. Create guideline from GCS
-      const guideline = await guidelinesAPI.createGuidelineFromGCS({
-        name,
-        description,
-        applicable_categories: Array.from(applicableCategories),
-        gcs_path: gcs_url,
-        content_type: file.type,
-      });
+        try {
+          // 1. Get signed URL
+          const { signed_url, gcs_url } = await uploadsAPI.getSignedUrl(file, file.name);
 
-      // Close upload dialog and open processing modal
-      onClose();
-      setProcessingGuidelineId(guideline.guideline_id);
-      setIsProcessingModalOpen(true);
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'An unknown error occurred';
-      setError(errorMessage);
-      alert(`Upload Failed: ${errorMessage}`);
-    } finally {
-      setIsUploading(false);
+          // 2. Upload to GCS
+          await uploadsAPI.uploadFileToGCS(signed_url, file, (progress) => {
+            setUploadProgress(progress);
+          });
+
+          // 3. Create guideline from GCS
+          const guideline = await guidelinesAPI.createGuidelineFromGCS({
+            name,
+            description,
+            applicable_categories: Array.from(applicableCategories),
+            gcs_path: gcs_url,
+            content_type: file.type,
+          });
+
+          // Close upload dialog and open processing modal
+          onClose();
+          setProcessingGuidelineId(guideline.guideline_id);
+          setIsProcessingModalOpen(true);
+        } catch (err) {
+          const errorMessage = err instanceof Error ? err.message : 'An unknown error occurred';
+          setError(errorMessage);
+        } finally {
+          setIsUploading(false);
+        }
+    } else {
+        // Manual creation
+        if (!name || !description) {
+            setError('Please fill in name and description.');
+            return;
+        }
+
+        setIsUploading(true);
+        try {
+            await guidelinesAPI.createManualGuideline({
+                name,
+                description,
+                applicable_categories: Array.from(applicableCategories),
+                criteria: manualCriteria
+            });
+            onUploadSuccess();
+        } catch (err) {
+            const errorMessage = err instanceof Error ? err.message : 'An unknown error occurred';
+            setError(errorMessage);
+        } finally {
+            setIsUploading(false);
+        }
     }
   };
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent onInteractOutside={(e) => e.preventDefault()}>
+      <DialogContent className="max-w-2xl" onInteractOutside={(e) => e.preventDefault()}>
         <DialogHeader>
-          <DialogTitle className="font-headline text-2xl">Upload New Guideline</DialogTitle>
+          <DialogTitle className="font-headline text-2xl">Add New Guideline</DialogTitle>
           <DialogDescription>
-            Provide the details for your new brand guideline.
+            Create a new brand guideline from a file or manually.
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="name">Guideline Name</Label>
-            <Input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g., 'Q4 Marketing Kit'" required />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="description">Description</Label>
-            <Textarea id="description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="A brief description of the guideline." required />
-          </div>
-          <div className="space-y-2">
-            <Label>Applicable Categories</Label>
-            <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                    <Button variant="outline" className="w-full justify-start font-normal">
-                        <PlusCircle className="mr-2 h-4 w-4" />
-                        {applicableCategories.size > 0
-                            ? `${applicableCategories.size} categories selected`
-                            : 'Select categories...'}
-                    </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent className="w-[--radix-dropdown-menu-trigger-width]">
-                    <DropdownMenuLabel>Apply to Categories</DropdownMenuLabel>
-                    <DropdownMenuSeparator />
-                    {Object.values(CategoryEnum).map(cat => (
-                        <DropdownMenuCheckboxItem
-                            key={cat}
-                            checked={applicableCategories.has(cat)}
-                            onCheckedChange={() => handleCategoryToggle(cat)}
-                        >
-                            {cat}
-                        </DropdownMenuCheckboxItem>
-                    ))}
-                </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-          <div className="space-y-2">
-            <Label>Guideline File</Label>
-            <div
-              className="relative border-2 border-dashed border-muted-foreground/30 rounded-lg p-6 text-center cursor-pointer hover:border-primary"
-              onClick={() => fileInputRef.current?.click()}
-              onDragOver={handleDragOver}
-              onDrop={handleDrop}
-            >
-              <input
-                type="file"
-                ref={fileInputRef}
-                onChange={handleFileChange}
-                className="hidden"
-                accept=".pdf,.txt,.md"
-              />
-              {file ? (
-                <>
-                  <p className="text-sm text-muted-foreground break-all">{file.name}</p>
-                  <Button variant="ghost" size="icon" className="absolute top-2 right-2" onClick={handleRemoveFile}>
-                    <X className="h-4 w-4" />
-                  </Button>
-                </>
-              ) : (
-                <div className="flex flex-col items-center gap-2 text-muted-foreground">
-                  <Upload className="h-10 w-10" />
-                  <span>Drag & drop a file or click to select</span>
-                  <span className="text-xs">PDF, TXT, or MD up to 1GB</span>
+
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+            <TabsList className="grid w-full grid-cols-2 mb-4">
+                <TabsTrigger value="file">
+                    <Upload className="mr-2 h-4 w-4" />
+                    Upload Document
+                </TabsTrigger>
+                <TabsTrigger value="manual">
+                    <FileText className="mr-2 h-4 w-4" />
+                    Manual Entry
+                </TabsTrigger>
+            </TabsList>
+            
+            <form onSubmit={handleSubmit} className="space-y-4">
+                <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                        <Label htmlFor="name">Guideline Name</Label>
+                        <Input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g., 'Q4 Marketing Kit'" required />
+                    </div>
+                    <div className="space-y-2">
+                        <Label>Applicable Categories</Label>
+                        <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                                <Button variant="outline" className="w-full justify-start font-normal">
+                                    <PlusCircle className="mr-2 h-4 w-4" />
+                                    {applicableCategories.size > 0
+                                        ? `${applicableCategories.size} selected`
+                                        : 'Select categories...'}
+                                </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent className="w-[200px]">
+                                <DropdownMenuLabel>Apply to Categories</DropdownMenuLabel>
+                                <DropdownMenuSeparator />
+                                {Object.values(CategoryEnum).map(cat => (
+                                    <DropdownMenuCheckboxItem
+                                        key={cat}
+                                        checked={applicableCategories.has(cat)}
+                                        onCheckedChange={() => handleCategoryToggle(cat)}
+                                    >
+                                        {cat}
+                                    </DropdownMenuCheckboxItem>
+                                ))}
+                            </DropdownMenuContent>
+                        </DropdownMenu>
+                    </div>
                 </div>
-              )}
-            </div>
-          </div>
-          {isUploading && (
-            <div className="space-y-2">
-              <Label>Upload Progress</Label>
-              <Progress value={uploadProgress} />
-              <p className="text-sm text-muted-foreground text-center">{uploadProgress}%</p>
-            </div>
-          )}
-          {error && <p className="text-sm text-red-500">{error}</p>}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={isUploading}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={isUploading || !file || !name || !description}>
-              {isUploading ? 'Processing...' : 'Process with AI'}
-            </Button>
-          </DialogFooter>
-        </form>
+                
+                <div className="space-y-2">
+                    <Label htmlFor="description">Description</Label>
+                    <Textarea id="description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="A brief description of the guideline." required />
+                </div>
+
+                <TabsContent value="file" className="space-y-4 mt-0">
+                    <div className="space-y-2">
+                        <Label>Guideline File</Label>
+                        <div
+                        className="relative border-2 border-dashed border-muted-foreground/30 rounded-lg p-6 text-center cursor-pointer hover:border-primary transition-colors"
+                        onClick={() => fileInputRef.current?.click()}
+                        onDragOver={handleDragOver}
+                        onDrop={handleDrop}
+                        >
+                        <input
+                            type="file"
+                            ref={fileInputRef}
+                            onChange={handleFileChange}
+                            className="hidden"
+                            accept=".pdf,.txt,.md"
+                        />
+                        {file ? (
+                            <>
+                            <p className="text-sm text-foreground font-medium break-all">{file.name}</p>
+                            <Button variant="ghost" size="icon" className="absolute top-2 right-2" onClick={handleRemoveFile}>
+                                <X className="h-4 w-4" />
+                            </Button>
+                            </>
+                        ) : (
+                            <div className="flex flex-col items-center gap-2 text-muted-foreground">
+                            <Upload className="h-10 w-10" />
+                            <span>Drag & drop a file or click to select</span>
+                            <span className="text-xs">PDF, TXT, or MD up to 1GB</span>
+                            </div>
+                        )}
+                        </div>
+                    </div>
+                </TabsContent>
+
+                <TabsContent value="manual" className="space-y-4 mt-0">
+                    <div className="space-y-3 border rounded-lg p-4 bg-muted/20">
+                        <Label className="text-base font-semibold">Add Criteria</Label>
+                        <div className="grid gap-3">
+                             <Input 
+                                placeholder="Criterion Name (e.g. Logo Clearance)" 
+                                value={newCriterionName} 
+                                onChange={(e) => setNewCriterionName(e.target.value)}
+                             />
+                             <Textarea 
+                                placeholder="Rule description (e.g. Logo must be surrounded by 20px clear space)" 
+                                value={newCriterionValue} 
+                                onChange={(e) => setNewCriterionValue(e.target.value)}
+                             />
+                             <div className="flex gap-2">
+                                <Select value={newCriterionSeverity} onValueChange={setNewCriterionSeverity}>
+                                    <SelectTrigger className="w-[180px]">
+                                        <SelectValue placeholder="Severity" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="BLOCKER">BLOCKER</SelectItem>
+                                        <SelectItem value="WARNING">WARNING</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                                <Button type="button" onClick={handleAddCriterion} disabled={!newCriterionName || !newCriterionValue} className="flex-1">
+                                    <PlusCircle className="mr-2 h-4 w-4" /> Add Rule
+                                </Button>
+                             </div>
+                        </div>
+                    </div>
+
+                    {manualCriteria.length > 0 && (
+                        <div className="space-y-2">
+                             <Label>Defined Criteria ({manualCriteria.length})</Label>
+                             <ScrollArea className="h-[200px] border rounded-md p-2">
+                                <div className="space-y-2">
+                                    {manualCriteria.map((c) => (
+                                        <div key={c.criterion_id} className="flex justify-between items-start p-2 border rounded bg-background text-sm">
+                                            <div className="space-y-1">
+                                                <div className="font-medium flex items-center gap-2">
+                                                    {c.name} 
+                                                    <Badge variant={c.severity === 'BLOCKER' ? 'destructive' : 'secondary'} className="text-[10px] h-5">
+                                                        {c.severity}
+                                                    </Badge>
+                                                </div>
+                                                <p className="text-muted-foreground text-xs">{c.criterion_value}</p>
+                                            </div>
+                                            <Button variant="ghost" size="icon" className="h-6 w-6 text-muted-foreground hover:text-destructive" onClick={() => removeCriterion(c.criterion_id)}>
+                                                <X className="h-3 w-3" />
+                                            </Button>
+                                        </div>
+                                    ))}
+                                </div>
+                             </ScrollArea>
+                        </div>
+                    )}
+                </TabsContent>
+
+                {isUploading && (
+                    <div className="space-y-2">
+                    <Label>Processing Progress</Label>
+                    <Progress value={activeTab === 'file' ? uploadProgress : 100} className="h-2" />
+                    <p className="text-xs text-muted-foreground text-center">
+                        {activeTab === 'file' ? 'Uploading & Analyzing...' : 'Creating...'}
+                    </p>
+                    </div>
+                )}
+                {error && <p className="text-sm text-red-500 bg-red-50 p-2 rounded">{error}</p>}
+                
+                <DialogFooter>
+                    <Button type="button" variant="outline" onClick={onClose} disabled={isUploading}>
+                    Cancel
+                    </Button>
+                    <Button type="submit" disabled={isUploading || !name || !description || (activeTab === 'file' && !file)}>
+                    {isUploading ? 'Processing...' : (activeTab === 'file' ? 'Process with AI' : 'Create Guideline')}
+                    </Button>
+                </DialogFooter>
+            </form>
+        </Tabs>
+
       </DialogContent>
       <GuidelineProcessingModal
         isOpen={isProcessingModalOpen}
@@ -396,6 +538,7 @@ interface EditGuidelineDialogProps {
 }
 
 function EditGuidelineDialog({ isOpen, onClose, onUpdateSuccess, onDeleteSuccess, guideline }: EditGuidelineDialogProps) {
+  const [activeTab, setActiveTab] = useState("details");
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [applicableCategories, setApplicableCategories] = useState<Set<Category>>(new Set());
@@ -406,17 +549,25 @@ function EditGuidelineDialog({ isOpen, onClose, onUpdateSuccess, onDeleteSuccess
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDeleteAlertOpen, setIsDeleteAlertOpen] = useState(false);
 
+  // Criteria Editing State
+  const [criteria, setCriteria] = useState<Criteria[]>([]);
+  const [newCriterionName, setNewCriterionName] = useState('');
+  const [newCriterionValue, setNewCriterionValue] = useState('');
+  const [newCriterionSeverity, setNewCriterionSeverity] = useState('WARNING');
+
   useEffect(() => {
     if (guideline) {
       setName(guideline.name);
       setDescription(guideline.description);
       setApplicableCategories(new Set(guideline.applicable_categories));
+      setCriteria(guideline.criteria || []);
     }
     if (!isOpen) {
       setFile(null);
       setError(null);
       setIsUpdating(false);
       setUploadProgress(0);
+      setActiveTab("details");
     }
   }, [guideline, isOpen]);
 
@@ -457,6 +608,35 @@ function EditGuidelineDialog({ isOpen, onClose, onUpdateSuccess, onDeleteSuccess
     });
   };
 
+  const handleAddCriterion = () => {
+    if (!newCriterionName || !newCriterionValue) return;
+    
+    setCriteria(prev => [
+      ...prev,
+      {
+        criterion_id: uuidv4(),
+        name: newCriterionName,
+        criterion_value: newCriterionValue,
+        severity: newCriterionSeverity
+      }
+    ]);
+    
+    setNewCriterionName('');
+    setNewCriterionValue('');
+    setNewCriterionSeverity('WARNING');
+  };
+
+  const handleUpdateCriterion = (id: string, field: keyof Criteria, value: string) => {
+    setCriteria(prev => prev.map(c => 
+        c.criterion_id === id ? { ...c, [field]: value } : c
+    ));
+  };
+
+  const removeCriterion = (id: string) => {
+    setCriteria(prev => prev.filter(c => c.criterion_id !== id));
+  };
+
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name || !description || !guideline) {
@@ -473,6 +653,7 @@ function EditGuidelineDialog({ isOpen, onClose, onUpdateSuccess, onDeleteSuccess
         name,
         description,
         applicable_categories: Array.from(applicableCategories),
+        criteria: criteria // Send updated criteria
       };
 
       if (file) {
@@ -491,10 +672,10 @@ function EditGuidelineDialog({ isOpen, onClose, onUpdateSuccess, onDeleteSuccess
 
       await guidelinesAPI.updateGuideline(guideline.guideline_id, request);
       onUpdateSuccess();
+      onClose(); // Explicitly close dialog on success
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'An unknown error occurred';
       setError(errorMessage);
-      alert(`Update Failed: ${errorMessage}`);
     } finally {
       setIsUpdating(false);
     }
@@ -517,108 +698,197 @@ function EditGuidelineDialog({ isOpen, onClose, onUpdateSuccess, onDeleteSuccess
   return (
     <>
       <Dialog open={isOpen} onOpenChange={onClose}>
-        <DialogContent onInteractOutside={(e) => e.preventDefault()}>
+        <DialogContent className="max-w-3xl h-[90vh] flex flex-col" onInteractOutside={(e) => e.preventDefault()}>
           <DialogHeader>
             <DialogTitle className="font-headline text-2xl">Edit Guideline</DialogTitle>
             <DialogDescription>
-              Update the details for your brand guideline. A new file upload will trigger a new evaluation.
+              Update guideline details, replace the source file, or manually edit criteria.
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="edit-name">Guideline Name</Label>
-              <Input id="edit-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g., 'Q4 Marketing Kit'" required />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="edit-description">Description</Label>
-              <Textarea id="edit-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="A brief description of the guideline." required />
-            </div>
-            <div className="space-y-2">
-              <Label>Applicable Categories</Label>
-              <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                      <Button variant="outline" className="w-full justify-start font-normal">
-                          <PlusCircle className="mr-2 h-4 w-4" />
-                          {applicableCategories.size > 0
-                              ? `${applicableCategories.size} categories selected`
-                              : 'Select categories...'}
-                      </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent className="w-[--radix-dropdown-menu-trigger-width]">
-                      <DropdownMenuLabel>Apply to Categories</DropdownMenuLabel>
-                      <DropdownMenuSeparator />
-                      {Object.values(CategoryEnum).map(cat => (
-                          <DropdownMenuCheckboxItem
-                              key={cat}
-                              checked={applicableCategories.has(cat)}
-                              onCheckedChange={() => handleCategoryToggle(cat)}
-                          >
-                              {cat}
-                          </DropdownMenuCheckboxItem>
-                      ))}
-                  </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-            <div className="space-y-2">
-              <Label>Guideline File (Optional: upload to replace)</Label>
-              <div
-                className="relative border-2 border-dashed border-muted-foreground/30 rounded-lg p-6 text-center cursor-pointer hover:border-primary"
-                onClick={() => fileInputRef.current?.click()}
-                onDragOver={handleDragOver}
-                onDrop={handleDrop}
-              >
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  onChange={handleFileChange}
-                  className="hidden"
-                  accept=".pdf,.txt,.md"
-                />
-                {file ? (
-                  <>
-                    <p className="text-sm text-muted-foreground break-all">{file.name}</p>
-                    <Button variant="ghost" size="icon" className="absolute top-2 right-2" onClick={handleRemoveFile}>
-                      <X className="h-4 w-4" />
-                    </Button>
-                  </>
-                ) : (
-                  <div className="flex flex-col items-center gap-2 text-muted-foreground">
-                    <Upload className="h-10 w-10" />
-                    <span>Drag & drop a new file or click to select</span>
-                    <span className="text-xs">PDF, TXT, or MD up to 1GB</span>
-                  </div>
-                )}
-              </div>
-            </div>
-            {isUpdating && file && (
-              <div className="space-y-2">
-                <Label>Upload Progress</Label>
-                <Progress value={uploadProgress} />
-                <p className="text-sm text-muted-foreground text-center">{uploadProgress}%</p>
-              </div>
-            )}
-            {error && <p className="text-sm text-red-500">{error}</p>}
-            <DialogFooter className="!justify-between">
-              <div>
-                <Button
-                  type="button"
-                  variant="destructive"
-                  onClick={() => setIsDeleteAlertOpen(true)}
-                >
-                  <Trash2 className="mr-2 h-4 w-4" />
-                  Delete
-                </Button>
-              </div>
-              <div className="flex gap-2">
-                <Button type="button" variant="outline" onClick={onClose} disabled={isUpdating}>
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={isUpdating || !name || !description}>
-                  {isUpdating ? 'Updating...' : 'Update Guideline'}
-                </Button>
-              </div>
-            </DialogFooter>
-          </form>
+
+          <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col overflow-hidden">
+            <TabsList className="w-full justify-start">
+                <TabsTrigger value="details">General & File</TabsTrigger>
+                <TabsTrigger value="criteria">
+                    Criteria ({criteria.length})
+                </TabsTrigger>
+            </TabsList>
+
+            <form onSubmit={handleSubmit} className="flex-1 flex flex-col overflow-hidden mt-4">
+                <div className="flex-1 overflow-y-auto px-1">
+                    <TabsContent value="details" className="space-y-4 m-0">
+                        <div className="space-y-2">
+                            <Label htmlFor="edit-name">Guideline Name</Label>
+                            <Input id="edit-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g., 'Q4 Marketing Kit'" required />
+                        </div>
+                        <div className="space-y-2">
+                            <Label htmlFor="edit-description">Description</Label>
+                            <Textarea id="edit-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="A brief description of the guideline." required />
+                        </div>
+                        <div className="space-y-2">
+                            <Label>Applicable Categories</Label>
+                            <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                    <Button variant="outline" className="w-full justify-start font-normal">
+                                        <PlusCircle className="mr-2 h-4 w-4" />
+                                        {applicableCategories.size > 0
+                                            ? `${applicableCategories.size} selected`
+                                            : 'Select categories...'}
+                                    </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent className="w-[200px]">
+                                    <DropdownMenuLabel>Apply to Categories</DropdownMenuLabel>
+                                    <DropdownMenuSeparator />
+                                    {Object.values(CategoryEnum).map(cat => (
+                                        <DropdownMenuCheckboxItem
+                                            key={cat}
+                                            checked={applicableCategories.has(cat)}
+                                            onCheckedChange={() => handleCategoryToggle(cat)}
+                                        >
+                                            {cat}
+                                        </DropdownMenuCheckboxItem>
+                                    ))}
+                                </DropdownMenuContent>
+                            </DropdownMenu>
+                        </div>
+                        <div className="space-y-2">
+                            <Label>Guideline File (Optional: upload to replace)</Label>
+                            <div
+                                className="relative border-2 border-dashed border-muted-foreground/30 rounded-lg p-6 text-center cursor-pointer hover:border-primary"
+                                onClick={() => fileInputRef.current?.click()}
+                                onDragOver={handleDragOver}
+                                onDrop={handleDrop}
+                            >
+                                <input
+                                type="file"
+                                ref={fileInputRef}
+                                onChange={handleFileChange}
+                                className="hidden"
+                                accept=".pdf,.txt,.md"
+                                />
+                                {file ? (
+                                <>
+                                    <p className="text-sm text-foreground font-medium break-all">{file.name}</p>
+                                    <Button variant="ghost" size="icon" className="absolute top-2 right-2" onClick={handleRemoveFile}>
+                                    <X className="h-4 w-4" />
+                                    </Button>
+                                </>
+                                ) : (
+                                <div className="flex flex-col items-center gap-2 text-muted-foreground">
+                                    <Upload className="h-10 w-10" />
+                                    <span>Drag & drop a new file or click to select</span>
+                                    <span className="text-xs">PDF, TXT, or MD up to 1GB</span>
+                                </div>
+                                )}
+                            </div>
+                            <p className="text-xs text-muted-foreground">Note: Uploading a new file will re-process the guideline and may overwrite manual criteria edits.</p>
+                        </div>
+                    </TabsContent>
+
+                    <TabsContent value="criteria" className="space-y-4 m-0">
+                         {/* Add New Criterion */}
+                         <div className="space-y-3 border rounded-lg p-4 bg-muted/20">
+                            <Label className="text-base font-semibold">Add New Rule</Label>
+                            <div className="grid gap-3">
+                                <div className="flex gap-3">
+                                    <Input 
+                                        className="flex-1"
+                                        placeholder="Criterion Name" 
+                                        value={newCriterionName} 
+                                        onChange={(e) => setNewCriterionName(e.target.value)}
+                                    />
+                                    <Select value={newCriterionSeverity} onValueChange={setNewCriterionSeverity}>
+                                        <SelectTrigger className="w-[140px]">
+                                            <SelectValue placeholder="Severity" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="BLOCKER">BLOCKER</SelectItem>
+                                            <SelectItem value="WARNING">WARNING</SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                                <Textarea 
+                                    placeholder="Rule description..." 
+                                    value={newCriterionValue} 
+                                    onChange={(e) => setNewCriterionValue(e.target.value)}
+                                />
+                                <Button type="button" onClick={handleAddCriterion} disabled={!newCriterionName || !newCriterionValue} className="w-full">
+                                    <PlusCircle className="mr-2 h-4 w-4" /> Add to List
+                                </Button>
+                            </div>
+                        </div>
+                        
+                        <div className="space-y-4">
+                            {criteria.map((c) => (
+                                <div key={c.criterion_id} className="p-3 border rounded-lg bg-background group">
+                                    <div className="flex justify-between items-start mb-2">
+                                        <div className="flex-1 flex gap-2 items-center">
+                                            <Input 
+                                                value={c.name} 
+                                                onChange={(e) => handleUpdateCriterion(c.criterion_id, 'name', e.target.value)}
+                                                className="h-8 font-semibold w-[200px]"
+                                            />
+                                            <Select 
+                                                value={c.severity} 
+                                                onValueChange={(val) => handleUpdateCriterion(c.criterion_id, 'severity', val)}
+                                            >
+                                                <SelectTrigger className="h-8 w-[110px]">
+                                                    <SelectValue />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    <SelectItem value="BLOCKER">BLOCKER</SelectItem>
+                                                    <SelectItem value="WARNING">WARNING</SelectItem>
+                                                </SelectContent>
+                                            </Select>
+                                        </div>
+                                        <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive" onClick={() => removeCriterion(c.criterion_id)}>
+                                            <Trash2 className="h-4 w-4" />
+                                        </Button>
+                                    </div>
+                                    <Textarea 
+                                        value={c.criterion_value}
+                                        onChange={(e) => handleUpdateCriterion(c.criterion_id, 'criterion_value', e.target.value)}
+                                        className="text-sm min-h-[60px]"
+                                    />
+                                </div>
+                            ))}
+                        </div>
+                    </TabsContent>
+                </div>
+
+                <div className="pt-4 mt-auto border-t bg-background z-10">
+                    {isUpdating && file && (
+                        <div className="space-y-2 mb-4">
+                            <Label>Upload Progress</Label>
+                            <Progress value={uploadProgress} />
+                            <p className="text-sm text-muted-foreground text-center">{uploadProgress}%</p>
+                        </div>
+                    )}
+                    {error && <p className="text-sm text-red-500 mb-4">{error}</p>}
+                    
+                    <DialogFooter className="!justify-between">
+                        <div>
+                            <Button
+                            type="button"
+                            variant="destructive"
+                            onClick={() => setIsDeleteAlertOpen(true)}
+                            >
+                            <Trash2 className="mr-2 h-4 w-4" />
+                            Delete Guideline
+                            </Button>
+                        </div>
+                        <div className="flex gap-2">
+                            <Button type="button" variant="outline" onClick={onClose} disabled={isUpdating}>
+                            Cancel
+                            </Button>
+                            <Button type="submit" disabled={isUpdating || !name || !description}>
+                            {isUpdating ? 'Updating...' : 'Save Changes'}
+                            </Button>
+                        </div>
+                    </DialogFooter>
+                </div>
+            </form>
+          </Tabs>
         </DialogContent>
       </Dialog>
       <AlertDialog open={isDeleteAlertOpen} onOpenChange={setIsDeleteAlertOpen}>

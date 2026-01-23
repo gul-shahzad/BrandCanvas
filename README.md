@@ -21,7 +21,7 @@ Brand Canvas is a comprehensive platform designed to streamline the creation and
 
 ### Core Workflow
 
-1. **Define Guidelines** - Upload brand documents and refine AI-extracted criteria
+1. **Define Guidelines** - Upload brand documents or manually define criteria to refine AI-extracted rules
 2. **Create Assets** - Generate images, text, and videos using generative AI
 3. **Build Campaigns** - Associate specific assets with relevant guidelines
 4. **Evaluate Alignment** - Run AI-powered assessments to score brand compliance
@@ -31,7 +31,7 @@ Brand Canvas is a comprehensive platform designed to streamline the creation and
 ## Features
 
 - **Multi-modal Asset Generation** - Create images (Imagen 4) and videos (Veo 3) with AI
-- **Brand Guideline Management** - Upload PDFs and extract evaluation criteria automatically
+- **Brand Guideline Management** - Upload PDFs and extract evaluation criteria automatically or create guidelines manually
 - **Campaign Organization** - Group assets and link them to specific brand guidelines
 - **AI-Powered Evaluation** - Automated assessment with detailed scoring and feedback
 - **Version Control** - Track all iterations of assets with full version history

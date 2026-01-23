@@ -321,12 +321,51 @@ async def create_guideline_from_gcs(
   return guideline
 
 
+class CreateManualGuidelineRequest(BaseModel):
+  name: str
+  description: str
+  applicable_categories: list[Category]
+  criteria: list[Criterion] = []
+
+
+@router.post("/manual", response_model=Guideline, status_code=status.HTTP_201_CREATED)
+async def create_manual_guideline(
+  request: CreateManualGuidelineRequest, current_user: dict = Depends(get_current_user_multi)
+):
+  """
+  Creates a new guideline manually without a source file.
+  """
+  logger.debug(f"Received request to create manual guideline: {request.name}")
+
+  guideline = Guideline(
+    guideline_id=f"guide_{uuid.uuid4().hex[:10]}",
+    guideline_version_id="1",
+    name=request.name,
+    description=request.description,
+    file_uri="",  # No file associated
+    applicable_categories=request.applicable_categories,
+    criteria=request.criteria,
+    status=GuidelineStatus.COMPLETED,  # No processing needed
+    progress=100,
+    current_step="Created manually",
+  )
+
+  # Persist to Firestore
+  logger.debug(f"Creating manual guideline with id: {guideline.guideline_id}")
+  guideline_ref = firestore_db.collection("guidelines").document(guideline.guideline_id)
+  await guideline_ref.set(guideline.model_dump(mode="json"))
+
+  logger.debug(f"Successfully created manual guideline: {guideline.guideline_id}")
+  return guideline
+
+
 class UpdateGuidelineRequest(BaseModel):
   name: Optional[str] = None
   description: Optional[str] = None
   applicable_categories: Optional[list[Category]] = None
   gcs_path: Optional[str] = None
   content_type: Optional[str] = None
+  criteria: Optional[list[Criterion]] = None
 
 
 @router.put(
@@ -361,6 +400,10 @@ async def update_guideline(
       guideline.guideline_version_id = str(version + 1)
     except (ValueError, TypeError):
       guideline.guideline_version_id = "2"
+  
+  # Allow manual override of criteria (even if file was re-processed, this would overwrite if sent)
+  if request.criteria is not None:
+    guideline.criteria = request.criteria
 
   # Update other fields if provided
   if request.name is not None:
