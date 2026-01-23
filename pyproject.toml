@@ -30,3 +30,7 @@ dev = [
     "pytest-cov>=6.2.1",
     "ruff>=0.12.11",
 ]
+
+[[tool.uv.index]]
+url = "https://pypi.org/simple"
+default = true
