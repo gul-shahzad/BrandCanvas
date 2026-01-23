@@ -33,6 +33,7 @@ Brand Canvas is a comprehensive platform designed to streamline the creation and
 - **Multi-modal Asset Generation** - Create images (Imagen 4) and videos (Veo 3) with AI
 - **Brand Guideline Management** - Upload PDFs and extract evaluation criteria automatically or create guidelines manually
 - **Campaign Organization** - Group assets and link them to specific brand guidelines
+- **Bulk Asset Upload** - Drag-and-drop support for uploading multiple assets with auto-categorization
 - **AI-Powered Evaluation** - Automated assessment with detailed scoring and feedback
 - **Version Control** - Track all iterations of assets with full version history
 - **Approval Workflow** - Submit campaigns for review with status tracking

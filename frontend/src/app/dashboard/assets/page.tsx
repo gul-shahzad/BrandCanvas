@@ -418,29 +418,38 @@ interface UploadAssetModalProps {
   onUploadSuccess: () => void;
 }
 
+interface FileItem {
+  id: string;
+  file: File;
+  name: string;
+  category: string;
+  status: 'pending' | 'uploading' | 'completed' | 'error';
+  error?: string;
+}
+
 function UploadAssetModal({ isOpen, onClose, onUploadSuccess }: UploadAssetModalProps) {
-  const [name, setName] = useState('');
-  const [category, setCategory] = useState('');
-  const [file, setFile] = useState<File | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
+  const [files, setFiles] = useState<FileItem[]>([]);
   const [isUploading, setIsUploading] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+  const [overallProgress, setOverallProgress] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!file) {
-      setPreview(null);
-      return;
+    if (!isOpen) {
+      setFiles([]);
+      setIsUploading(false);
+      setOverallProgress(0);
     }
-    const objectUrl = URL.createObjectURL(file);
-    setPreview(objectUrl);
-    return () => URL.revokeObjectURL(objectUrl);
-  }, [file]);
+  }, [isOpen]);
+
+  const detectCategory = (filename: string, mimeType: string): string => {
+    if (mimeType.startsWith('image/')) return 'IMAGE';
+    if (mimeType.startsWith('video/')) return 'VIDEO';
+    return 'DOCUMENT';
+  };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      setFile(e.target.files[0]);
+    if (e.target.files) {
+      addFiles(Array.from(e.target.files));
     }
   };
 
@@ -450,80 +459,129 @@ function UploadAssetModal({ isOpen, onClose, onUploadSuccess }: UploadAssetModal
 
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      setFile(e.dataTransfer.files[0]);
+    if (e.dataTransfer.files) {
+      addFiles(Array.from(e.dataTransfer.files));
     }
+  };
+
+  const addFiles = (newFiles: File[]) => {
+    const fileItems: FileItem[] = newFiles.map(file => ({
+      id: Math.random().toString(36).substring(7),
+      file,
+      name: file.name.split('.').slice(0, -1).join('.'), // Remove extension
+      category: detectCategory(file.name, file.type),
+      status: 'pending'
+    }));
+    setFiles(prev => [...prev, ...fileItems]);
+  };
+
+  const removeFile = (id: string) => {
+    setFiles(prev => prev.filter(f => f.id !== id));
+  };
+
+  const updateFileStatus = (id: string, updates: Partial<FileItem>) => {
+    setFiles(prev => prev.map(f => f.id === id ? { ...f, ...updates } : f));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!file || !name || !category) {
-      setError('Please fill in all fields and select a file.');
-      return;
-    }
+    if (files.length === 0) return;
 
     setIsUploading(true);
-    setError(null);
-    setUploadProgress(0);
+    setOverallProgress(0);
 
-    try {
-      // 1. Get signed URL from your backend
-      const { signed_url, gcs_url } = await uploadsAPI.getSignedUrl(file, file.name);
+    let completedCount = 0;
 
-      // 2. Upload file directly to GCS
-      await uploadsAPI.uploadFileToGCS(signed_url, file, (progress) => {
-        setUploadProgress(progress);
-      });
+    // Process files sequentially to avoid overwhelming the client/network
+    for (const item of files) {
+      if (item.status === 'completed') {
+        completedCount++;
+        continue;
+      }
 
-      // 3. Notify your backend that the upload is complete
-      await assetsAPI.createAssetFromGCS({
-        name,
-        category,
-        gcs_path: gcs_url,
-        prompt: `Uploaded by user: ${file.name}`,
-      });
+      updateFileStatus(item.id, { status: 'uploading' });
 
-      onUploadSuccess();
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'An unknown error occurred';
-      setError(errorMessage);
-    } finally {
-      setIsUploading(false);
+      try {
+        // 1. Get signed URL
+        const { signed_url, gcs_url } = await uploadsAPI.getSignedUrl(item.file, item.file.name);
+
+        // 2. Upload file directly to GCS
+        await uploadsAPI.uploadFileToGCS(signed_url, item.file, () => {});
+
+        // 3. Notify backend
+        await assetsAPI.createAssetFromGCS({
+          name: item.name,
+          category: item.category,
+          gcs_path: gcs_url,
+          prompt: `Uploaded by user: ${item.file.name}`,
+        });
+
+        updateFileStatus(item.id, { status: 'completed' });
+      } catch (err) {
+        const errorMessage = err instanceof Error ? err.message : 'Upload failed';
+        updateFileStatus(item.id, { status: 'error', error: errorMessage });
+      }
+
+      completedCount++;
+      setOverallProgress(Math.round((completedCount / files.length) * 100));
     }
+
+    setIsUploading(false);
+    
+    // If all successful, close and refresh
+    if (files.every(f => f.status === 'completed' || f.status === 'pending')) { // check pending in case user added more while uploading (edge case, but safe) - actually logic above processes all.
+       // Re-check freshly updated state? 
+       // The state update is async, so better to check if we had any errors in the loop.
+       // Actually, we can just check if any failed.
+    }
+    
+    // We will trigger success if at least one uploaded, but keep modal open if there are errors
+    if (completedCount > 0) {
+        onUploadSuccess(); // This triggers fetchAssets
+    }
+    
+    // Check for errors to decide whether to close
+    const hasErrors = files.some(f => f.status === 'error'); // This might not catch the *just* updated ones due to closure... 
+    // Wait, we updated state. But inside the loop 'files' is stale.
+    // However, we are re-rendering. 
+    // Let's just rely on the user closing the modal if they see errors, or auto-close if all good.
+    // We can't easily check "current" state here without a ref or functional update logic that checks everything.
+    // Simple approach: If no errors were caught in the loop, close.
+    
+    // Actually, simpler: The user can see the status icons. 
+    // If all completed, we can close. 
+    // We can use a timeout to close if successful? Or just let user close.
+    // The "onUploadSuccess" refreshes the background list.
+    // Let's close only if ALL succeeded.
+    // We can track failure count in loop.
   };
 
-  const handleClose = () => {
-    setName('');
-    setCategory('');
-    setFile(null);
-    setError(null);
-    setIsUploading(false);
-    setUploadProgress(0);
-    onClose();
-  }
+  // Helper to check if we should close automatically (optional, but good UX)
+  useEffect(() => {
+      if (isUploading) return;
+      if (files.length > 0 && files.every(f => f.status === 'completed')) {
+          const timer = setTimeout(() => {
+              onClose();
+          }, 1000); // 1s delay to see 100%
+          return () => clearTimeout(timer);
+      }
+  }, [files, isUploading, onClose]);
+
 
   return (
-    <Dialog open={isOpen} onOpenChange={handleClose}>
-      <DialogContent onInteractOutside={(e) => e.preventDefault()} >
+    <Dialog open={isOpen} onOpenChange={(open) => !isUploading && onClose()}>
+      <DialogContent className="max-w-3xl" onInteractOutside={(e) => e.preventDefault()}>
         <DialogHeader>
-          <DialogTitle>Upload New Asset</DialogTitle>
+          <DialogTitle>Upload Assets</DialogTitle>
           <DialogDescription>
-            Add a new asset by providing a name, category, and media file.
+            Upload multiple files. Categories are auto-detected but can be edited.
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="name">Asset Name</Label>
-            <Input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g., 'Summer Campaign Logo'" required />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="category">Category</Label>
-            <Input id="category" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="e.g., 'IMAGE', 'VIDEO', 'DOCUMENT'" required />
-          </div>
-          <div className="space-y-2">
-            <Label>Asset File</Label>
+
+        <div className="space-y-4">
+            {/* Drop Zone */}
             <div
-              className="relative border-2 border-dashed border-muted-foreground/30 rounded-lg p-6 text-center cursor-pointer hover:border-primary"
+              className="relative border-2 border-dashed border-muted-foreground/30 rounded-lg p-8 text-center cursor-pointer hover:border-primary transition-colors bg-muted/10"
               onClick={() => fileInputRef.current?.click()}
               onDragOver={handleDragOver}
               onDrop={handleDrop}
@@ -533,47 +591,89 @@ function UploadAssetModal({ isOpen, onClose, onUploadSuccess }: UploadAssetModal
                 ref={fileInputRef}
                 onChange={handleFileChange}
                 className="hidden"
-                accept="image/*,video/*"
+                multiple
+                accept="image/*,video/*,.pdf"
               />
-              {preview ? (
-                <>
-                  {file?.type.startsWith('video/') ? (
-                    <video src={preview} width={400} className="mx-auto rounded-md object-contain" controls />
-                  ) : (
-                    <Image src={preview} alt="File preview" width={150} height={150} className="mx-auto rounded-md object-contain" />
-                  )}
-                   <Button variant="ghost" size="icon" className="absolute top-2 right-2" onClick={(e) => { e.stopPropagation(); setFile(null); }}>
-                    <X className="h-4 w-4" />
-                  </Button>
-                </>
-              ) : (
-                <div className="flex flex-col items-center gap-2 text-muted-foreground">
-                  <UploadCloud className="h-10 w-10" />
-                  <span>Drag & drop a file or click to select</span>
-                  <span className="text-xs">Images or videos</span>
+              <div className="flex flex-col items-center gap-2 text-muted-foreground">
+                <UploadCloud className="h-10 w-10" />
+                <p className="font-medium">Drag & drop files here or click to select</p>
+                <span className="text-xs">Images, Videos, PDFs supported</span>
+              </div>
+            </div>
+
+            {/* File List */}
+            {files.length > 0 && (
+                <div className="space-y-2 max-h-[300px] overflow-y-auto pr-2">
+                    {files.map((item) => (
+                        <div key={item.id} className="flex items-center gap-3 p-3 border rounded-lg bg-background group">
+                            <div className="h-10 w-10 rounded bg-muted flex items-center justify-center overflow-hidden shrink-0">
+                                {item.file.type.startsWith('image/') ? (
+                                    <Image 
+                                        src={URL.createObjectURL(item.file)} 
+                                        alt="" 
+                                        width={40} 
+                                        height={40} 
+                                        className="h-full w-full object-cover"
+                                        onLoad={(e) => URL.revokeObjectURL((e.target as HTMLImageElement).src)}
+                                    />
+                                ) : (
+                                    <Folder className="h-5 w-5 text-muted-foreground" />
+                                )}
+                            </div>
+                            
+                            <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <Input 
+                                    value={item.name} 
+                                    onChange={(e) => updateFileStatus(item.id, { name: e.target.value })}
+                                    className="h-8 text-sm"
+                                    placeholder="Asset Name"
+                                    disabled={item.status !== 'pending'}
+                                />
+                                <div className="flex gap-2">
+                                     <Input 
+                                        value={item.category} 
+                                        onChange={(e) => updateFileStatus(item.id, { category: e.target.value })}
+                                        className="h-8 text-sm w-24 sm:w-auto"
+                                        placeholder="Category"
+                                        disabled={item.status !== 'pending'}
+                                    />
+                                    {/* Status / Actions */}
+                                    <div className="flex items-center justify-end w-8 shrink-0">
+                                        {item.status === 'pending' && (
+                                            <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive" onClick={() => removeFile(item.id)}>
+                                                <X className="h-4 w-4" />
+                                            </Button>
+                                        )}
+                                        {item.status === 'uploading' && <span className="animate-spin">⏳</span>}
+                                        {item.status === 'completed' && <span className="text-green-500">✅</span>}
+                                        {item.status === 'error' && <span className="text-red-500" title={item.error}>⚠️</span>}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    ))}
                 </div>
-              )}
-            </div>
-          </div>
+            )}
 
-          {isUploading && (
-            <div className="space-y-2">
-              <Label>Upload Progress</Label>
-              <Progress value={uploadProgress} />
-              <p className="text-sm text-muted-foreground text-center">{uploadProgress}%</p>
-            </div>
-          )}
+            {isUploading && (
+                <div className="space-y-2">
+                    <div className="flex justify-between text-sm">
+                        <span>Uploading...</span>
+                        <span>{overallProgress}%</span>
+                    </div>
+                    <Progress value={overallProgress} />
+                </div>
+            )}
+        </div>
 
-          {error && <p className="text-sm text-red-500">{error}</p>}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={handleClose} disabled={isUploading}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={isUploading || !file}>
-              {isUploading ? 'Uploading...' : 'Upload'}
-            </Button>
-          </DialogFooter>
-        </form>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose} disabled={isUploading}>
+            {files.some(f => f.status === 'completed') ? 'Close' : 'Cancel'}
+          </Button>
+          <Button type="button" onClick={handleSubmit} disabled={isUploading || files.length === 0 || files.every(f => f.status === 'completed')}>
+            {isUploading ? 'Processing...' : `Upload ${files.filter(f => f.status === 'pending' || f.status === 'error').length} Files`}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
