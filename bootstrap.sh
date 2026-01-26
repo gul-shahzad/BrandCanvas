@@ -179,6 +179,19 @@ read_config() {
     *) ENVIRONMENT="production" ;;
   esac
 
+  # Prompt for database type
+  echo
+  echo "Select database backend:"
+  echo "  1) Firestore (default)"
+  echo "  2) Cloud SQL for PostgreSQL"
+  read -p "Enter your choice [1]: " db_choice
+
+  case ${db_choice:-1} in
+    1) DATABASE_TYPE="firestore" ;;
+    2) DATABASE_TYPE="postgres" ;;
+    *) DATABASE_TYPE="firestore" ;;
+  esac
+
   # Set resource configurations based on environment
   case $ENVIRONMENT in
     development)
@@ -276,6 +289,7 @@ enable_required_apis() {
   local required_apis=(
     "cloudresourcemanager.googleapis.com"
     "iam.googleapis.com"
+    "sqladmin.googleapis.com"
   )
 
   for api in "${required_apis[@]}"; do
@@ -419,6 +433,7 @@ project_id = "${PROJECT_ID}"
 region     = "${REGION}"
 environment = "${ENVIRONMENT}"
 app_name    = "${APP_NAME}"
+database_type = "${DATABASE_TYPE}"
 
 # Terraform State
 terraform_state_bucket = "${STATE_BUCKET}"
@@ -442,6 +457,11 @@ frontend_service_name = "${APP_NAME}-frontend"
 
 # Firestore Configuration
 firestore_location = "nam5"
+
+# Cloud SQL Configuration
+db_tier = "db-custom-2-7680" # 2 vCPU, 7.5 GB RAM
+db_name = "brandcanvas"
+db_user = "${RUNTIME_SA_EMAIL}" # IAM Authentication
 
 # IAP Configuration
 # Note: IAP is enabled on the frontend Cloud Run service via the --iap flag in cloudbuild.yaml
@@ -535,6 +555,11 @@ create_cloudbuild_config() {
     -e "s|{{APP_NAME}}|${APP_NAME}|g" \
     -e "s|{{GCS_BUCKET_NAME}}|${STORAGE_BUCKET}|g" \
     -e "s|{{GCS_SIGNER_SERVICE_ACCOUNT_EMAIL}}|${RUNTIME_SA_EMAIL}|g" \
+    -e "s|{{DATABASE_TYPE}}|${DATABASE_TYPE}|g" \
+    -e "s|{{DB_INSTANCE_CONNECTION_NAME}}|${DB_INSTANCE_CONNECTION_NAME}|g" \
+    -e "s|{{DB_USER}}|${DB_USER}|g" \
+    -e "s|{{DB_NAME}}|${DB_NAME}|g" \
+    -e "s|{{DB_IAM_AUTH}}|${DB_IAM_AUTH}|g" \
     cloudbuild.yaml.template > cloudbuild.yaml
 
   print_info "Created cloudbuild.yaml ✓"
@@ -589,8 +614,15 @@ create_backend_env() {
 # GCP Configuration
 PROJECT_ID=${PROJECT_ID}
 LOCATION=${REGION}
+DATABASE_TYPE=${DATABASE_TYPE}
 GCS_BUCKET_NAME=${STORAGE_BUCKET}
 GCS_SIGNER_SERVICE_ACCOUNT_EMAIL=${RUNTIME_SA_EMAIL}
+
+# Database Configuration
+DB_INSTANCE_CONNECTION_NAME=${PROJECT_ID}:${REGION}:${APP_NAME}-db
+DB_USER=${RUNTIME_SA_EMAIL}
+DB_NAME=brandcanvas
+DB_IAM_AUTH=True
 
 # API Configuration
 DEBUG=false
@@ -718,6 +750,55 @@ init_terraform() {
 
 # Create helper scripts (no longer needed - Cloud Build handles everything)
 
+# Setup Database Permissions
+setup_database() {
+  if [ "$TERRAFORM_APPLIED" != "true" ]; then
+    return
+  fi
+
+  echo
+  print_header "=== Cloud SQL Database Setup ==="
+  echo
+
+  DB_INSTANCE_NAME="${APP_NAME}-db"
+  DB_CONN_NAME="${PROJECT_ID}:${REGION}:${DB_INSTANCE_NAME}"
+
+  print_info "Setting temporary admin password for 'postgres' user..."
+  # Generate a random 16-character password
+  POSTGRES_PASSWORD=$(LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 16 || echo "CanvasPassword123")
+
+  if gcloud sql users set-password postgres \
+    --instance="${DB_INSTANCE_NAME}" \
+    --password="${POSTGRES_PASSWORD}" \
+    --project="${PROJECT_ID}" --quiet; then
+    print_info "Admin password set successfully ✓"
+  else
+    print_error "Failed to set database password. Please ensure the instance exists."
+    return
+  fi
+
+  print_info "Granting permissions to IAM Service Account (${RUNTIME_SA_EMAIL})..."
+  # Strip suffix for Postgres user format
+  IAM_DB_USER=$(echo "${RUNTIME_SA_EMAIL}" | sed 's/\.gserviceaccount\.com//')
+
+  # Run the setup script
+  if python3 scripts/setup_db_permissions.py \
+    --connection "${DB_CONN_NAME}" \
+    --db "${DB_NAME}" \
+    --user "${IAM_DB_USER}" \
+    --password "${POSTGRES_PASSWORD}"; then
+    print_info "Database permissions granted successfully ✓"
+  else
+    print_warning "Automated permission setup failed. You may need to run it manually."
+    echo "Command: python3 scripts/setup_db_permissions.py --connection ${DB_CONN_NAME} --db ${DB_NAME} --user ${IAM_DB_USER} --password [PASSWORD]"
+  fi
+
+  echo
+  print_bold "IMPORTANT: Keep your 'postgres' password secure:"
+  echo "  Password: ${POSTGRES_PASSWORD}"
+  echo
+}
+
 # Main execution
 main() {
   echo
@@ -756,6 +837,9 @@ main() {
   echo
 
   init_terraform
+  if [ "$DATABASE_TYPE" == "postgres" ]; then
+    setup_database
+  fi
 
   # Only show next steps if deployment wasn't completed
   if [ "$DEPLOYMENT_SUCCESSFUL" != "true" ]; then
@@ -771,7 +855,7 @@ main() {
       print_info "   This will create:"
       echo "     • Service accounts and IAM permissions"
       echo "     • GCS bucket for assets"
-      echo "     • Firestore database"
+      echo "     • Cloud SQL instance (PostgreSQL)"
       echo
       print_info "2. Deploy applications to Cloud Run:"
       echo

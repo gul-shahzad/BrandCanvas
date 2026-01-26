@@ -23,12 +23,11 @@ from datetime import UTC, datetime, timedelta
 
 from google.auth import default, impersonated_credentials
 from google.auth.transport import requests
-from google.cloud import firestore, storage
+from google.cloud import storage
 from PIL import Image
-from pydantic import ValidationError
 
 from backend.core.config import settings
-from backend.core.models import AssetGroup, AssetVersion
+from backend.core.models import AssetVersion
 
 logger = logging.getLogger(__name__)
 
@@ -45,9 +44,6 @@ impersonated_creds = impersonated_credentials.Credentials(
 storage_client = storage.Client(project=settings.PROJECT_ID, credentials=impersonated_creds)
 bucket = storage_client.bucket(settings.GCS_BUCKET_NAME)
 
-# --- Firestore Client ---
-firestore_db = firestore.AsyncClient(project=settings.PROJECT_ID, database="brandcanvas-db")
-ASSET_GROUPS_COLLECTION = "asset_groups"
 
 # --- URL Cache ---
 _url_cache: dict[str, tuple[str, datetime]] = {}
@@ -218,115 +214,10 @@ def _generate_placeholder_image() -> bytes:
   return buf.read()
 
 
-async def get_asset_group(asset_group_id: str) -> AssetGroup | None:
+async def delete_asset_group_files(asset_group_id: str):
   """
-  Retrieves a single AssetGroup from Firestore and populates
-  its versions with fresh signed URLs.
+  Deletes all files associated with an AssetGroup from GCS.
   """
-  doc_ref = firestore_db.collection(ASSET_GROUPS_COLLECTION).document(asset_group_id)
-  try:
-    doc = await doc_ref.get()
-    if not doc.exists:
-      logger.warning(f"Asset group not found in Firestore: {asset_group_id}")
-      return None
-
-    asset_group = AssetGroup.model_validate(doc.to_dict())
-
-    # Dynamically generate signed URLs for all versions
-    for version in asset_group.versions:
-      signed_url = get_signed_url(version.gcs_path)
-      version.url = signed_url
-      # Generate thumbnail URL from thumbnail path if available
-      version.thumbnail_url = get_signed_url(version.thumbnail_gcs_path) if version.thumbnail_gcs_path else signed_url
-
-    # Ensure the active version also has a fresh URL
-    if asset_group.active_version:
-      for v in asset_group.versions:
-        if v.id == asset_group.active_version.id:
-          asset_group.active_version.url = v.url
-          asset_group.active_version.thumbnail_url = v.thumbnail_url
-          asset_group.active_version.thumbnail_gcs_path = v.thumbnail_gcs_path
-          break
-    return asset_group
-  except ValidationError as e:
-    logger.error(f"Failed to validate AssetGroup data from Firestore for {asset_group_id}: {e}")
-    return None
-
-
-async def list_asset_groups() -> list[AssetGroup]:
-  """
-  Lists all AssetGroups from Firestore, generating signed URLs
-  only for the active version.
-  """
-  asset_groups = []
-  docs = firestore_db.collection(ASSET_GROUPS_COLLECTION).stream()
-  async for doc in docs:
-    try:
-      asset_group = AssetGroup.model_validate(doc.to_dict())
-
-      # OPTIMIZATION: Only generate signed URL for the active version
-      if asset_group.active_version:
-        signed_url = get_signed_url(asset_group.active_version.gcs_path)
-        asset_group.active_version.url = signed_url
-        # Generate thumbnail URL from thumbnail path if available
-        asset_group.active_version.thumbnail_url = (
-          get_signed_url(asset_group.active_version.thumbnail_gcs_path)
-          if asset_group.active_version.thumbnail_gcs_path
-          else signed_url
-        )
-
-      # Clear URLs for other versions to avoid returning stale/empty data,
-      # but preserve active thumbnail
-      for version in asset_group.versions:
-        if asset_group.active_version and version.id == asset_group.active_version.id:
-          version.url = asset_group.active_version.url
-          version.thumbnail_url = asset_group.active_version.thumbnail_url
-          version.thumbnail_gcs_path = asset_group.active_version.thumbnail_gcs_path
-          continue
-        version.url = ""
-        version.thumbnail_url = ""
-        # Note: thumbnail_gcs_path is preserved even when URL is cleared
-
-      asset_groups.append(asset_group)
-    except ValidationError as e:
-      logger.error(f"Failed to validate AssetGroup data for doc {doc.id}: {e}")
-
-  # Sort by created_at in descending order (newest first)
-  asset_groups.sort(key=lambda x: x.created_at, reverse=True)
-
-  return asset_groups
-
-
-async def save_asset_group(asset_group: AssetGroup):
-  """
-  Saves or updates an AssetGroup's metadata in Firestore.
-  The signed URLs are NOT saved; only the permanent GCS path is stored.
-  """
-  group_to_save = asset_group.model_copy(deep=True)
-
-  # Before saving, strip the temporary signed URLs
-  for version in group_to_save.versions:
-    version.url = ""
-    version.thumbnail_url = ""
-  if group_to_save.active_version:
-    group_to_save.active_version.url = ""
-    group_to_save.active_version.thumbnail_url = ""
-
-  doc_ref = firestore_db.collection(ASSET_GROUPS_COLLECTION).document(group_to_save.id)
-  await doc_ref.set(group_to_save.model_dump())
-  logger.info(f"Saved asset group metadata to Firestore: {group_to_save.id}")
-
-
-async def delete_asset_group(asset_group_id: str):
-  """
-  Deletes an AssetGroup from Firestore and all its associated files from GCS.
-  """
-  # First, delete the Firestore document
-  doc_ref = firestore_db.collection(ASSET_GROUPS_COLLECTION).document(asset_group_id)
-  await doc_ref.delete()
-  logger.info(f"Deleted asset group {asset_group_id} from Firestore.")
-
-  # Then, delete all associated files in GCS
   prefix = f"assets/{asset_group_id}/"
   blobs = storage_client.list_blobs(bucket.name, prefix=prefix)
   for blob in blobs:

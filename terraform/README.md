@@ -155,7 +155,7 @@ After deployment, Terraform provides these outputs:
 | `bucket_name` | GCS bucket name |
 | `runtime_service_account_email` | Runtime SA email |
 | `build_service_account_email` | Build SA email |
-| `firestore_database` | Firestore database name |
+| `database_name` | Database name (either Firestore or Cloud SQL for PostgreSQL) |
 
 ## Post-Deployment Steps
 

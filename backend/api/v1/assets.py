@@ -19,11 +19,14 @@ from functools import lru_cache
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core import storage
 from backend.core.auth import get_current_user_multi
 from backend.core.config import settings
+from backend.core.database import get_db
 from backend.core.models import AssetEvaluation, AssetGroup, Guideline
+from backend.core.repositories import AssetGroupRepository
 from backend.eval.service import EvalService
 
 logger = logging.getLogger(__name__)
@@ -48,6 +51,7 @@ async def upload_asset(
   category: str = Form(...),
   tags: str = Form(""),  # Comma-separated tags
   current_user: dict = Depends(get_current_user_multi),
+  db: AsyncSession = Depends(get_db),
 ):
   """
   Uploads a new asset and creates its corresponding AssetGroup.
@@ -77,7 +81,8 @@ async def upload_asset(
   )
 
   # Save the group's metadata
-  await storage.save_asset_group(new_group)
+  repo = AssetGroupRepository(db)
+  await repo.create(new_group)
 
   return new_group
 
@@ -93,7 +98,9 @@ class CreateAssetFromGCSRequest(BaseModel):
 
 @router.post("/from-gcs", response_model=AssetGroup, status_code=status.HTTP_201_CREATED)
 async def create_asset_from_gcs(
-  request: CreateAssetFromGCSRequest, current_user: dict = Depends(get_current_user_multi)
+  request: CreateAssetFromGCSRequest,
+  current_user: dict = Depends(get_current_user_multi),
+  db: AsyncSession = Depends(get_db),
 ):
   """
   Creates a new AssetGroup from a file already in Google Cloud Storage.
@@ -119,17 +126,22 @@ async def create_asset_from_gcs(
   )
 
   # Save the group's metadata
-  await storage.save_asset_group(new_group)
+  repo = AssetGroupRepository(db)
+  await repo.create(new_group)
 
   return new_group
 
 
 @router.get("", response_model=list[AssetGroup])
-async def list_asset_groups(current_user: dict = Depends(get_current_user_multi)):
+async def list_asset_groups(
+  current_user: dict = Depends(get_current_user_multi),
+  db: AsyncSession = Depends(get_db),
+):
   """
-  Lists all AssetGroups with their active versions from Firestore.
+  Lists all AssetGroups with their active versions.
   """
-  return await storage.list_asset_groups()
+  repo = AssetGroupRepository(db)
+  return await repo.list_with_urls()
 
 
 @router.put("/{asset_group_id}", response_model=AssetGroup)
@@ -137,12 +149,14 @@ async def update_asset_group(
   asset_group_id: str,
   request: UpdateAssetGroupRequest,
   current_user: dict = Depends(get_current_user_multi),
+  db: AsyncSession = Depends(get_db),
 ):
   """
   Updates an existing AssetGroup's metadata (name, category, tags).
   """
+  repo = AssetGroupRepository(db)
   # Get the existing asset group
-  asset_group = await storage.get_asset_group(asset_group_id)
+  asset_group = await repo.get_with_urls(asset_group_id)
   if not asset_group:
     raise HTTPException(status_code=404, detail="Asset group not found")
 
@@ -150,26 +164,32 @@ async def update_asset_group(
   asset_group.name = request.name
   asset_group.category = request.category
   asset_group.tags = request.tags
-
-  # Update the last_updated timestamp
   asset_group.last_updated = datetime.now(UTC)
 
-  await storage.save_asset_group(asset_group)
+  await repo.update(asset_group)
   return asset_group
 
 
 @router.delete("/{asset_group_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_asset_group(asset_group_id: str, current_user: dict = Depends(get_current_user_multi)):
+async def delete_asset_group(
+  asset_group_id: str,
+  current_user: dict = Depends(get_current_user_multi),
+  db: AsyncSession = Depends(get_db),
+):
   """
-  Deletes an AssetGroup from both Storage and Firestore.
+  Deletes an AssetGroup from both Storage and Database.
   """
+  repo = AssetGroupRepository(db)
   # Get the asset group first to verify it exists
-  asset_group = await storage.get_asset_group(asset_group_id)
+  asset_group = await repo.get(asset_group_id)
   if not asset_group:
     raise HTTPException(status_code=404, detail="Asset group not found")
 
-  # Delete the asset group (this handles both Firestore and GCS cleanup)
-  await storage.delete_asset_group(asset_group_id)
+  # Delete from DB
+  await repo.delete(asset_group_id)
+
+  # Delete from GCS
+  await storage.delete_asset_group_files(asset_group_id)
 
 
 class EvaluateAssetRequest(BaseModel):
@@ -182,12 +202,14 @@ async def evaluate_asset(
   asset_group_id: str,
   request: EvaluateAssetRequest,
   current_user: dict = Depends(get_current_user_multi),
+  db: AsyncSession = Depends(get_db),
 ):
   """
   Evaluates an asset against guidelines.
   """
+  repo = AssetGroupRepository(db)
   # Get the asset group
-  asset_group = await storage.get_asset_group(asset_group_id)
+  asset_group = await repo.get_with_urls(asset_group_id)
   if not asset_group:
     raise HTTPException(status_code=404, detail="Asset group not found")
 
@@ -207,7 +229,7 @@ async def evaluate_asset(
 
   # Store the evaluation result
   asset_group.evaluation_score = evaluation
-  await storage.save_asset_group(asset_group)
+  await repo.update(asset_group)
 
   return evaluation
 
@@ -223,18 +245,20 @@ class BulkEvaluationUpdate(BaseModel):
 async def update_asset_evaluations_bulk(
   request: BulkEvaluationUpdate,
   current_user: dict = Depends(get_current_user_multi),
+  db: AsyncSession = Depends(get_db),
 ):
   """
   Bulk update evaluation scores for multiple asset groups.
   Used after campaign evaluation to update all assets at once.
   """
+  repo = AssetGroupRepository(db)
   success_count = 0
   failed_ids = []
 
   for asset_id, evaluation in request.evaluations.items():
     try:
       # Get the existing asset group
-      asset_group = await storage.get_asset_group(asset_id)
+      asset_group = await repo.get(asset_id)
       if not asset_group:
         failed_ids.append(asset_id)
         continue
@@ -243,7 +267,7 @@ async def update_asset_evaluations_bulk(
       asset_group.evaluation_score = evaluation
       asset_group.last_updated = datetime.now(UTC)
 
-      await storage.save_asset_group(asset_group)
+      await repo.update(asset_group)
       success_count += 1
     except Exception as e:
       logger.error(f"Failed to update asset {asset_id}: {e}")

@@ -31,6 +31,8 @@ from backend.api.v1 import (
 from backend.core.config import settings
 from backend.core.logging import setup_logging
 
+from backend.core.database import init_db
+
 setup_logging(settings.LOG_LEVEL)
 
 logger = logging.getLogger(__name__)
@@ -39,7 +41,13 @@ logger.debug("DEBUG: DEBUG-level logging enabled")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-  logger.info("Starting up FastAPI application")
+  logger.info(f"Starting up FastAPI application (Database: {settings.DATABASE_TYPE})")
+  if settings.DATABASE_TYPE == "postgres":
+    try:
+      await init_db()
+      logger.info("Database tables initialized successfully")
+    except Exception as e:
+      logger.error(f"Failed to initialize database tables: {e}")
   yield
   logger.info("Shutting down FastAPI application")
 

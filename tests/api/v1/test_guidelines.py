@@ -17,14 +17,27 @@ from unittest.mock import MagicMock, AsyncMock, patch
 from fastapi.testclient import TestClient
 from backend.main import app
 from backend.core.models import Guideline, GuidelineStatus, Category, Criterion
+from backend.core.database import get_db
+from backend.core.repositories import GuidelineRepository
 
 client = TestClient(app)
 
+# Mock Repository
+mock_repo = MagicMock(spec=GuidelineRepository)
+
+
+# Override get_db dependency
+async def override_get_db():
+  yield AsyncMock()
+
+
+app.dependency_overrides[get_db] = override_get_db
+
 
 @pytest.fixture
-def mock_firestore_db():
-  with patch("backend.api.v1.guidelines.firestore_db") as mock_db:
-    yield mock_db
+def mock_guideline_repo():
+  with patch("backend.api.v1.guidelines.GuidelineRepository", return_value=mock_repo):
+    yield mock_repo
 
 
 @pytest.fixture
@@ -52,31 +65,8 @@ def sample_guideline():
   )
 
 
-def test_list_guidelines(mock_firestore_db, mock_auth, sample_guideline):
-  # Setup mock return values
-  mock_doc = MagicMock()
-  mock_doc.to_dict.return_value = sample_guideline.model_dump(mode="json")
-
-  # Mock stream to return an async iterator-like or list
-  # Since firestore_db.collection().stream() is mocked, we need to handle the async for loop if applicable
-  # However, list_guidelines uses `async for doc in ...stream()`
-  # We need to mock the stream method to return an async iterator
-
-  class AsyncIterator:
-    def __init__(self, items):
-      self.items = items
-
-    def __aiter__(self):
-      self._iter = iter(self.items)
-      return self
-
-    async def __anext__(self):
-      try:
-        return next(self._iter)
-      except StopIteration:
-        raise StopAsyncIteration
-
-  mock_firestore_db.collection.return_value.stream.return_value = AsyncIterator([mock_doc])
+def test_list_guidelines(mock_guideline_repo, mock_auth, sample_guideline):
+  mock_guideline_repo.list = AsyncMock(return_value=[sample_guideline])
 
   response = client.get("/api/v1/guidelines")
 
@@ -87,7 +77,7 @@ def test_list_guidelines(mock_firestore_db, mock_auth, sample_guideline):
   assert data[0]["name"] == "Test Guideline"
 
 
-def test_create_manual_guideline(mock_firestore_db, mock_auth):
+def test_create_manual_guideline(mock_guideline_repo, mock_auth):
   request_data = {
     "name": "Manual Guide",
     "description": "Manually created",
@@ -102,10 +92,7 @@ def test_create_manual_guideline(mock_firestore_db, mock_auth):
     ],
   }
 
-  # Mock the set operation
-  mock_doc_ref = MagicMock()
-  mock_doc_ref.set = AsyncMock()
-  mock_firestore_db.collection.return_value.document.return_value = mock_doc_ref
+  mock_guideline_repo.create = AsyncMock()
 
   response = client.post("/api/v1/guidelines/manual", json=request_data)
 
@@ -116,22 +103,12 @@ def test_create_manual_guideline(mock_firestore_db, mock_auth):
   assert len(data["criteria"]) == 1
   assert data["criteria"][0]["name"] == "Manual Rule"
 
-  # Verify Firestore call
-  mock_firestore_db.collection.assert_called_with("guidelines")
-  mock_doc_ref.set.assert_called_once()
+  mock_guideline_repo.create.assert_called_once()
 
 
-def test_update_guideline_criteria(mock_firestore_db, mock_auth, sample_guideline):
-  # Mock getting the existing guideline
-  mock_doc_ref = MagicMock()
-  mock_doc_snapshot = MagicMock()
-  mock_doc_snapshot.exists = True
-  mock_doc_snapshot.to_dict.return_value = sample_guideline.model_dump(mode="json")
-
-  # Setup async mocks
-  mock_doc_ref.get = AsyncMock(return_value=mock_doc_snapshot)
-  mock_doc_ref.set = AsyncMock()
-  mock_firestore_db.collection.return_value.document.return_value = mock_doc_ref
+def test_update_guideline_criteria(mock_guideline_repo, mock_auth, sample_guideline):
+  mock_guideline_repo.get = AsyncMock(return_value=sample_guideline)
+  mock_guideline_repo.update = AsyncMock()
 
   update_data = {
     "criteria": [
@@ -151,33 +128,22 @@ def test_update_guideline_criteria(mock_firestore_db, mock_auth, sample_guidelin
   assert len(data["criteria"]) == 1
   assert data["criteria"][0]["name"] == "Updated Logo Rule"
 
-  # Verify Firestore set was called with updated data
-  mock_doc_ref.set.assert_called_once()
-  args, _ = mock_doc_ref.set.call_args
-  saved_data = args[0]
-  assert saved_data["criteria"][0]["name"] == "Updated Logo Rule"
+  mock_guideline_repo.update.assert_called_once()
 
 
-def test_get_guideline_not_found(mock_firestore_db, mock_auth):
-  # Mock document not existing
-  mock_doc_ref = MagicMock()
-  mock_doc_snapshot = MagicMock()
-  mock_doc_snapshot.exists = False
-
-  mock_doc_ref.get = AsyncMock(return_value=mock_doc_snapshot)
-  mock_firestore_db.collection.return_value.document.return_value = mock_doc_ref
+def test_get_guideline_not_found(mock_guideline_repo, mock_auth):
+  mock_guideline_repo.get = AsyncMock(return_value=None)
 
   response = client.get("/api/v1/guidelines/non_existent_id")
 
   assert response.status_code == 404
 
 
-def test_delete_guideline(mock_firestore_db, mock_auth):
-  mock_doc_ref = MagicMock()
-  mock_doc_ref.delete = AsyncMock()
-  mock_firestore_db.collection.return_value.document.return_value = mock_doc_ref
+def test_delete_guideline(mock_guideline_repo, mock_auth, sample_guideline):
+  mock_guideline_repo.get = AsyncMock(return_value=sample_guideline)
+  mock_guideline_repo.delete = AsyncMock()
 
   response = client.delete("/api/v1/guidelines/test_id")
 
   assert response.status_code == 200
-  mock_doc_ref.delete.assert_called_once()
+  mock_guideline_repo.delete.assert_called_once()

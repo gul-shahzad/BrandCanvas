@@ -14,8 +14,9 @@
 
 import logging
 
+from sqlalchemy.ext.asyncio import AsyncSession
 from backend.core.models import Feedback
-from backend.core.storage import firestore_db
+from backend.core.repositories import FeedbackRepository
 
 logger = logging.getLogger(__name__)
 
@@ -23,16 +24,19 @@ logger = logging.getLogger(__name__)
 class FeedbackService:
   """Service for feedback-related operations."""
 
+  def __init__(self, db: AsyncSession):
+    self.repo = FeedbackRepository(db)
+
   async def create_feedback(self, feedback: Feedback) -> None:
     """
-    Stores a new feedback entry in Firestore.
+    Stores a new feedback entry.
 
     Args:
         feedback: The feedback data to store.
     """
     logger.debug("Creating a new feedback entry.")
     try:
-      await firestore_db.collection("feedback").add(feedback.model_dump())
+      await self.repo.create(feedback)
       logger.debug("Successfully created feedback entry.")
     except Exception as e:
       logger.error(f"Error creating feedback entry: {e}")

@@ -60,6 +60,7 @@ Detailed technical documentation is available in the `/docs` directory:
 - Terraform 1.0+
 - jq (JSON processor)
 - Access to GCP project with appropriate permissions
+- (Optional) `psql` client for local database access
 
 ### Fresh Deployment (New Project)
 
@@ -87,6 +88,7 @@ For a brand new deployment on GCP, use the automated bootstrap script:
    - Check for required tools (gcloud, terraform, jq)
    - Prompt for GCP project configuration
    - Create necessary GCP resources (service accounts, buckets, IAM policies)
+   - Provision a **Cloud SQL for PostgreSQL** for secure, compliant data storage
    - Generate configuration files:
      - `terraform/terraform.tfvars` - Terraform variables
      - `terraform/backend.tf` - State backend configuration
@@ -157,6 +159,12 @@ For local development (without deploying to GCP):
    make auth
    ```
 
+   **Note for PostgreSQL Users:** If you are using Cloud SQL for PostgreSQL with IAM authentication, you must impersonate the service account to access the database from your local machine:
+   ```bash
+   gcloud auth application-default login --impersonate-service-account=brand-canvas-sa@${PROJECT_ID}.iam.gserviceaccount.com
+   ```
+   Replace `${PROJECT_ID}` with your GCP project ID (e.g., `fsa-global-ttp`).
+
 3. **Configure environment**
    Backend
    ```bash
@@ -198,9 +206,10 @@ gcloud auth application-default set-quota-project $PROJECT_ID
 gcloud config configurations create brandcanvas
 gcloud config configurations activate brandcanvas
 
-# Impersonate service account (if needed)
+# Impersonate service account
+# (Required for local access to Cloud SQL for PostgreSQL with IAM Auth)
 gcloud auth application-default login \
-  --impersonate-service-account <SERVICE_ACCOUNT_NAME>@$PROJECT_ID.iam.gserviceaccount.com
+  --impersonate-service-account brand-canvas-sa@$PROJECT_ID.iam.gserviceaccount.com
 ```
 
 #### Environment Variables
@@ -226,7 +235,10 @@ brand-canvas/
 │   ├── core/            # Core functionality
 │   │   ├── auth.py     # Service-to-service authentication
 │   │   ├── config.py   # Configuration management
-│   │   └── storage.py  # Storage utilities
+│   │   ├── database.py # Database connection logic
+│   │   ├── repositories.py # Data access layer
+│   │   ├── storage.py  # GCS utilities
+│   │   └── tables.py   # SQLAlchemy models
 │   ├── services/        # Business logic services
 │   ├── models/          # Data models
 │   ├── image/           # Image generation service

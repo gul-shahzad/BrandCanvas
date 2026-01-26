@@ -55,6 +55,8 @@ class Settings(BaseSettings):
   HOST: str = Field(default="0.0.0.0", validation_alias="HOST")
   PORT: int = Field(default=8000, validation_alias="PORT")
 
+  DATABASE_TYPE: str = Field(default="firestore", validation_alias="DATABASE_TYPE")  # 'firestore' or 'postgres'
+
   GCS_BUCKET_NAME: str = Field(
     default="",  # Will be set by validator if not provided
     validation_alias="GCS_BUCKET_NAME",
@@ -65,6 +67,16 @@ class Settings(BaseSettings):
     validation_alias="GCS_SIGNER_SERVICE_ACCOUNT_EMAIL",
   )
 
+  # Database Configuration
+  DB_INSTANCE_CONNECTION_NAME: str = Field(
+    default="",
+    validation_alias="DB_INSTANCE_CONNECTION_NAME",
+    description="Cloud SQL Instance Connection Name (project:region:instance)",
+  )
+  DB_USER: str = Field(default="", validation_alias="DB_USER")
+  DB_NAME: str = Field(default="brandcanvas", validation_alias="DB_NAME")
+  DB_IAM_AUTH: bool = Field(default=True, validation_alias="DB_IAM_AUTH")
+
   @model_validator(mode="after")
   def set_defaults_from_project_id(self):
     """Set GCS bucket and service account defaults based on PROJECT_ID if not provided."""
@@ -72,6 +84,11 @@ class Settings(BaseSettings):
       self.GCS_BUCKET_NAME = f"{self.PROJECT_ID}-brand-canvas-assets"
     if not self.GCS_SIGNER_SERVICE_ACCOUNT_EMAIL:
       self.GCS_SIGNER_SERVICE_ACCOUNT_EMAIL = f"brand-canvas-sa@{self.PROJECT_ID}.iam.gserviceaccount.com"
+    if not self.DB_INSTANCE_CONNECTION_NAME and self.PROJECT_ID:
+      # Default assumption, can be overridden by env var
+      self.DB_INSTANCE_CONNECTION_NAME = f"{self.PROJECT_ID}:{self.LOCATION}:brand-canvas-db"
+    if not self.DB_USER and self.PROJECT_ID:
+      self.DB_USER = f"brand-canvas-sa@{self.PROJECT_ID}.iam"
     return self
 
   # Service-to-service authentication configuration

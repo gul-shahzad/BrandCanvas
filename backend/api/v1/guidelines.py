@@ -22,9 +22,12 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, status
 from google import genai
 from google.cloud import storage
 from google.genai import types
+from sqlalchemy.ext.asyncio import AsyncSession
+from pydantic import BaseModel
 
 from backend.core.auth import get_current_user_multi
 from backend.core.config import settings
+from backend.core.database import get_db, AsyncSessionLocal
 from backend.core.models import (
   Category,
   Criterion,
@@ -32,8 +35,7 @@ from backend.core.models import (
   GuidelineStatus,
   CreateGuidelineFromGCSRequest,
 )
-from backend.core.storage import firestore_db
-from pydantic import BaseModel
+from backend.core.repositories import GuidelineRepository
 
 logger = logging.getLogger(__name__)
 
@@ -162,55 +164,56 @@ async def _process_guideline_async(
   Background task to process guideline document with AI.
   Updates the guideline status in Firestore as it progresses.
   """
-  guideline_ref = firestore_db.collection("guidelines").document(guideline_id)
+  async with AsyncSessionLocal() as session:
+    repo = GuidelineRepository(session)
 
-  try:
-    # Update status to IN_PROGRESS
-    await guideline_ref.update(
-      {
-        "status": GuidelineStatus.IN_PROGRESS.value,
-        "progress": 10,
-        "current_step": "Analyzing document with AI...",
-        "last_updated": datetime.now(UTC),
-      }
-    )
-    logger.debug(f"Started processing guideline {guideline_id}")
+    try:
+      guideline = await repo.get(guideline_id)
+      if not guideline:
+        logger.error(f"Guideline {guideline_id} not found during async processing")
+        return
 
-    # Extract guideline data using AI
-    parsed_guideline = await _extract_guideline_from_doc(file_uri, mime_type)
+      # Update status to IN_PROGRESS
+      guideline.status = GuidelineStatus.IN_PROGRESS
+      guideline.progress = 10
+      guideline.current_step = "Analyzing document with AI..."
+      guideline.last_updated = datetime.now(UTC)
+      await repo.update(guideline)
 
-    # Update progress
-    await guideline_ref.update(
-      {
-        "progress": 80,
-        "current_step": "Saving extracted criteria...",
-        "last_updated": datetime.now(UTC),
-      }
-    )
+      logger.debug(f"Started processing guideline {guideline_id}")
 
-    # Update guideline with extracted data
-    await guideline_ref.update(
-      {
-        "criteria": [criterion.model_dump(mode="json") for criterion in parsed_guideline.criteria],
-        "status": GuidelineStatus.COMPLETED.value,
-        "progress": 100,
-        "current_step": "Processing complete",
-        "last_updated": datetime.now(UTC),
-      }
-    )
+      # Extract guideline data using AI
+      parsed_guideline = await _extract_guideline_from_doc(file_uri, mime_type)
 
-    logger.info(f"Successfully processed guideline {guideline_id}")
+      # Update progress
+      guideline.progress = 80
+      guideline.current_step = "Saving extracted criteria..."
+      guideline.last_updated = datetime.now(UTC)
+      await repo.update(guideline)
 
-  except Exception as e:
-    logger.error(f"Error processing guideline {guideline_id}: {e}")
-    await guideline_ref.update(
-      {
-        "status": GuidelineStatus.FAILED.value,
-        "error_message": str(e),
-        "current_step": "Processing failed",
-        "last_updated": datetime.now(UTC),
-      }
-    )
+      # Update guideline with extracted data
+      guideline.criteria = parsed_guideline.criteria
+      guideline.status = GuidelineStatus.COMPLETED
+      guideline.progress = 100
+      guideline.current_step = "Processing complete"
+      guideline.last_updated = datetime.now(UTC)
+      await repo.update(guideline)
+
+      logger.info(f"Successfully processed guideline {guideline_id}")
+
+    except Exception as e:
+      logger.error(f"Error processing guideline {guideline_id}: {e}")
+      try:
+        # Refresh object from DB in case of stale state or session issues
+        guideline = await repo.get(guideline_id)
+        if guideline:
+          guideline.status = GuidelineStatus.FAILED
+          guideline.error_message = str(e)
+          guideline.current_step = "Processing failed"
+          guideline.last_updated = datetime.now(UTC)
+          await repo.update(guideline)
+      except Exception as update_error:
+        logger.error(f"Failed to update guideline status to FAILED: {update_error}")
 
 
 @router.get(
@@ -220,28 +223,14 @@ async def _process_guideline_async(
 )
 async def list_guidelines(
   current_user: dict = Depends(get_current_user_multi),
+  db: AsyncSession = Depends(get_db),
 ) -> list[Guideline]:
   """
-  Retrieves all guideline documents from the Firestore database, sorted by newest first.
-
-  This function queries the `guidelines` collection, fetches all
-  documents, validates them against the `Guideline` model, and returns them
-  as a list sorted by created_at in descending order.
-
-  Returns:
-      A list of `Guideline` model instances sorted by newest first.
+  Retrieves all guideline documents from the database, sorted by newest first.
   """
-  logger.debug("Fetching all guidelines from Firestore")
-  guidelines = []
-  async for doc in firestore_db.collection("guidelines").stream():
-    guideline = Guideline.model_validate(doc.to_dict())
-    guidelines.append(guideline)
-
-  # Sort by created_at in descending order (newest first)
-  guidelines.sort(key=lambda x: x.created_at, reverse=True)
-
-  logger.debug(f"Successfully fetched {len(guidelines)} guidelines")
-  return guidelines
+  logger.debug("Fetching all guidelines")
+  repo = GuidelineRepository(db)
+  return await repo.list()
 
 
 @router.get(
@@ -252,34 +241,26 @@ async def list_guidelines(
 async def get_guideline(
   guideline_id: str,
   current_user: dict = Depends(get_current_user_multi),
+  db: AsyncSession = Depends(get_db),
 ) -> Guideline:
   """
   Retrieves a specific guideline by ID, including its processing status.
-  Used for polling guideline processing progress.
-
-  Args:
-      guideline_id: The ID of the guideline to retrieve.
-
-  Returns:
-      The Guideline object with current status and progress.
-
-  Raises:
-      HTTPException: If the guideline is not found.
   """
   logger.debug(f"Fetching guideline {guideline_id}")
-  guideline_ref = firestore_db.collection("guidelines").document(guideline_id)
-  doc = await guideline_ref.get()
+  repo = GuidelineRepository(db)
+  guideline = await repo.get(guideline_id)
 
-  if not doc.exists:
+  if not guideline:
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Guideline not found")
 
-  guideline = Guideline.model_validate(doc.to_dict())
   return guideline
 
 
 @router.post("/from-gcs", response_model=Guideline, status_code=status.HTTP_202_ACCEPTED)
 async def create_guideline_from_gcs(
-  request: CreateGuidelineFromGCSRequest, current_user: dict = Depends(get_current_user_multi)
+  request: CreateGuidelineFromGCSRequest,
+  current_user: dict = Depends(get_current_user_multi),
+  db: AsyncSession = Depends(get_db),
 ):
   """
   Creates a new guideline from a file already in Google Cloud Storage and starts asynchronous processing.
@@ -300,10 +281,10 @@ async def create_guideline_from_gcs(
     current_step="Uploading document...",
   )
 
-  # Persist to Firestore
+  # Persist to DB
   logger.debug(f"Creating guideline with id: {guideline.guideline_id}")
-  guideline_ref = firestore_db.collection("guidelines").document(guideline.guideline_id)
-  await guideline_ref.set(guideline.model_dump(mode="json"))
+  repo = GuidelineRepository(db)
+  await repo.create(guideline)
 
   # Start background processing
   asyncio.create_task(
@@ -330,7 +311,9 @@ class CreateManualGuidelineRequest(BaseModel):
 
 @router.post("/manual", response_model=Guideline, status_code=status.HTTP_201_CREATED)
 async def create_manual_guideline(
-  request: CreateManualGuidelineRequest, current_user: dict = Depends(get_current_user_multi)
+  request: CreateManualGuidelineRequest,
+  current_user: dict = Depends(get_current_user_multi),
+  db: AsyncSession = Depends(get_db),
 ):
   """
   Creates a new guideline manually without a source file.
@@ -350,10 +333,10 @@ async def create_manual_guideline(
     current_step="Created manually",
   )
 
-  # Persist to Firestore
+  # Persist to DB
   logger.debug(f"Creating manual guideline with id: {guideline.guideline_id}")
-  guideline_ref = firestore_db.collection("guidelines").document(guideline.guideline_id)
-  await guideline_ref.set(guideline.model_dump(mode="json"))
+  repo = GuidelineRepository(db)
+  await repo.create(guideline)
 
   logger.debug(f"Successfully created manual guideline: {guideline.guideline_id}")
   return guideline
@@ -377,16 +360,15 @@ async def update_guideline(
   guideline_id: str,
   request: UpdateGuidelineRequest,
   current_user: dict = Depends(get_current_user_multi),
+  db: AsyncSession = Depends(get_db),
 ) -> Guideline:
   logger.debug(f"Updating guideline with id: {guideline_id}")
 
-  guideline_ref = firestore_db.collection("guidelines").document(guideline_id)
-  doc = await guideline_ref.get()
+  repo = GuidelineRepository(db)
+  guideline = await repo.get(guideline_id)
 
-  if not doc.exists:
+  if not guideline:
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Guideline not found")
-
-  guideline = Guideline.model_validate(doc.to_dict())
 
   # If a new file is provided, re-process it
   if request.gcs_path and request.content_type:
@@ -413,8 +395,8 @@ async def update_guideline(
   if request.applicable_categories is not None:
     guideline.applicable_categories = request.applicable_categories
 
-  # Persist updated guideline to Firestore
-  await guideline_ref.set(guideline.model_dump(mode="json"))
+  # Persist updated guideline
+  await repo.update(guideline)
   logger.debug(f"Successfully updated guideline: {guideline.guideline_id}")
 
   return guideline
@@ -426,54 +408,44 @@ async def update_guideline(
   response_model=list[Criterion],
 )
 async def get_guideline_criteria(
-  guideline_id: str, current_user: dict = Depends(get_current_user_multi)
+  guideline_id: str,
+  current_user: dict = Depends(get_current_user_multi),
+  db: AsyncSession = Depends(get_db),
 ) -> list[Criterion]:
   """
   Retrieves all criteria for a specific guideline.
-
-  Args:
-      guideline_id (str): The ID of the guideline to retrieve criteria from.
-
-  Returns:
-      A list of `Criterion` model instances for the given guideline.
-
-  Raises:
-      HTTPException: If the guideline is not found or if there's an error
-                     processing the data.
   """
   logger.debug(f"Fetching criteria for guideline ID: {guideline_id}")
-  doc_ref = firestore_db.collection("guidelines").document(guideline_id)
-  doc = await doc_ref.get()
+  repo = GuidelineRepository(db)
+  guideline = await repo.get(guideline_id)
 
-  if not doc.exists:
+  if not guideline:
     logger.warning(f"Guideline with ID '{guideline_id}' not found.")
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Guideline not found")
 
-  try:
-    guideline = Guideline.model_validate(doc.to_dict())
-    logger.debug(f"Found {len(guideline.criteria)} criteria for guideline '{guideline_id}'.")
-    return guideline.criteria
-  except Exception as e:
-    logger.error(f"Error validating guideline data for ID '{guideline_id}': {e}")
-    raise HTTPException(
-      status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-      detail="Error processing guideline data.",
-    ) from e
+  return guideline.criteria
 
 
 @router.delete(
   "/{guideline_id}",
   status_code=status.HTTP_200_OK,
 )
-async def delete_guideline(guideline_id: str, current_user: dict = Depends(get_current_user_multi)):
+async def delete_guideline(
+  guideline_id: str,
+  current_user: dict = Depends(get_current_user_multi),
+  db: AsyncSession = Depends(get_db),
+):
   """
-  Deletes a guideline document from the Firestore database.
-
-  Args:
-      guideline_id: The ID of the guideline to delete.
+  Deletes a guideline document from the database.
   """
   logger.debug(f"Deleting guideline with id: {guideline_id}")
-  guideline_ref = firestore_db.collection("guidelines").document(guideline_id)
-  await guideline_ref.delete()
+  repo = GuidelineRepository(db)
+
+  # Check if exists first
+  guideline = await repo.get(guideline_id)
+  if not guideline:
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Guideline not found")
+
+  await repo.delete(guideline_id)
   logger.info(f"Successfully deleted guideline: {guideline_id}")
   return

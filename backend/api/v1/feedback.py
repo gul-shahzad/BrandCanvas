@@ -15,8 +15,10 @@
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.auth import get_current_user_multi
+from backend.core.database import get_db
 from backend.core.models import Feedback
 from backend.feedback.service import FeedbackService
 
@@ -27,20 +29,21 @@ router = APIRouter(
   tags=["feedback"],
 )
 
-feedback_service = FeedbackService()
-
 
 @router.post(
   "",
   status_code=status.HTTP_201_CREATED,
   response_model=dict[str, str],
 )
-async def submit_feedback(feedback: Feedback, current_user: dict = Depends(get_current_user_multi)) -> dict[str, str]:
+async def submit_feedback(
+  feedback: Feedback, current_user: dict = Depends(get_current_user_multi), db: AsyncSession = Depends(get_db)
+) -> dict[str, str]:
   """
   Submits user feedback.
   """
   try:
     logger.info("Boom!")
+    feedback_service = FeedbackService(db)
     await feedback_service.create_feedback(feedback)
     return {"message": "Feedback submitted successfully"}
   except Exception as e:

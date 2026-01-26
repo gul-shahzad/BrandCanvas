@@ -13,7 +13,7 @@
 # limitations under the License.
 
 import json
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, patch, AsyncMock
 
 import pandas as pd
 import pytest
@@ -117,28 +117,18 @@ def mock_eval_service():
     patch("backend.eval.service.GenerativeModel") as mock_generative_model,
     patch("backend.eval.service.RubricBasedMetric") as mock_rubric_metric_class,
     patch("backend.eval.service.EvalTask") as mock_eval_task_class,
-    patch("backend.eval.service.firestore_db") as mock_firestore_db,
+    patch("backend.eval.service.AsyncSessionLocal") as mock_session_local,
   ):
     mock_gecko_metric_instance = mock_rubric_metric_class.return_value
 
-    # Mock document retrieval to simulate cache miss by default
-    # doc_ref.get() is now awaited, so it should return an awaitable or just be an AsyncMock
-    mock_doc = MagicMock()
-    mock_doc.exists = False
+    # Mock SQL Session
+    mock_session = AsyncMock()
+    mock_session_local.return_value.__aenter__.return_value = mock_session
 
-    async def get_doc():
-      return mock_doc
-
-    mock_doc_ref = MagicMock()
-    mock_doc_ref.get = MagicMock(side_effect=get_doc)
-
-    # Make .set awaitable
-    async def set_doc(data):
-      return None
-
-    mock_doc_ref.set = MagicMock(side_effect=set_doc)
-
-    mock_firestore_db.collection.return_value.document.return_value = mock_doc_ref
+    # Mock execute result for cache miss (return None)
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = None
+    mock_session.execute.return_value = mock_result
 
     evaluator = EvalService(project_id="test-project", location="us-central1", model_name="gemini-pro", batch_size=10)
     yield evaluator, mock_gecko_metric_instance, mock_eval_task_class, mock_generative_model

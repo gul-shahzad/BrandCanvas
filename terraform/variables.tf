@@ -37,6 +37,12 @@ variable "app_name" {
   default     = "brand-canvas"
 }
 
+variable "database_type" {
+  description = "The type of database to use (firestore or postgres)"
+  type        = string
+  default     = "firestore"
+}
+
 # Cloud Run Configuration
 variable "backend_service_name" {
   description = "Name of the Cloud Run backend service"
@@ -110,6 +116,24 @@ variable "firestore_location" {
   description = "Location for Firestore database"
   type        = string
   default     = "nam5"
+}
+
+# Cloud SQL Configuration
+variable "db_tier" {
+  description = "The machine type to use"
+  type        = string
+  default     = "db-custom-2-7680"
+}
+
+variable "db_name" {
+  description = "Name of the database"
+  type        = string
+  default     = "brandcanvas"
+}
+
+variable "db_user" {
+  description = "The database user (IAM Service Account)"
+  type        = string
 }
 
 # Terraform State Configuration

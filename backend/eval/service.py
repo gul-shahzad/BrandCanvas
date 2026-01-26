@@ -58,9 +58,9 @@ import mimetypes
 import re
 import time
 from typing import Literal
+from datetime import datetime, UTC
 
 from google.api_core import exceptions
-from google.cloud import firestore
 import numpy as np
 import pandas as pd
 import vertexai
@@ -72,8 +72,10 @@ from vertexai.preview.evaluation import (
   RubricBasedMetric,
   RubricGenerationConfig,
 )
+from sqlalchemy import select
 
-from backend.core.storage import firestore_db
+from backend.core.database import AsyncSessionLocal
+from backend.core.repositories import GeneratedRubricRepository
 from backend.core.models import (
   AssetEvaluation,
   AssetGroup,
@@ -410,8 +412,6 @@ class EvalService:
     # Use a faster, cheaper model for the filtering step
     self.filtering_model = GenerativeModel(self.model_name)
 
-    # Initialize synchronous Firestore client for caching
-    self.db = firestore_db
     self._local_rubric_cache: dict[str, list[CriterionRubric]] = {}
 
   def _get_asset_type(self, asset_uri: str) -> Literal["video", "image", "unknown"]:
@@ -469,58 +469,74 @@ class EvalService:
     return hashlib.md5(content.encode()).hexdigest()
 
   async def _get_cached_rubrics(self, cache_key: str) -> list[CriterionRubric] | None:
-    """Retrieves rubrics from local cache or Firestore."""
+    """Retrieves rubrics from local cache or Database."""
+
     # 1. Check local cache
+
     if cache_key in self._local_rubric_cache:
       logger.debug(f"Rubric cache hit (local): {cache_key}")
+
       return self._local_rubric_cache[cache_key]
 
-    # 2. Check Firestore
-    try:
-      doc_ref = self.db.collection("generated_rubrics").document(cache_key)
-      doc = await doc_ref.get()
-      if doc.exists:
-        data = doc.to_dict()
-        rubrics_data = data.get("rubrics", [])
-        rubrics = [CriterionRubric(**r) for r in rubrics_data]
+    # 2. Check Database
 
-        # Update local cache
-        self._local_rubric_cache[cache_key] = rubrics
-        logger.debug(f"Rubric cache hit (Firestore): {cache_key}")
-        return rubrics
+    try:
+      async with AsyncSessionLocal() as session:
+        repo = GeneratedRubricRepository(session)
+
+        data = await repo.get(cache_key)
+
+        if data:
+          rubrics_data = data.get("rubrics", [])
+
+          rubrics = [CriterionRubric(**r) for r in rubrics_data]
+
+          # Update local cache
+
+          self._local_rubric_cache[cache_key] = rubrics
+
+          logger.debug(f"Rubric cache hit (DB): {cache_key}")
+
+          return rubrics
+
     except Exception as e:
-      logger.warning(f"Failed to read from Firestore rubric cache: {e}")
+      logger.warning(f"Failed to read from DB rubric cache: {e}")
 
     return None
 
-  async def _save_rubrics_to_cache(
-    self,
-    cache_key: str,
-    rubrics: list[CriterionRubric],
-    guideline_id: str,
-    criteria: list[Criterion],
-    additional_guidance: str,
-  ):
-    """Saves rubrics to local cache and Firestore."""
-    # 1. Update local cache
-    self._local_rubric_cache[cache_key] = rubrics
+    async def _save_rubrics_to_cache(
+      self,
+      cache_key: str,
+      rubrics: list[CriterionRubric],
+      guideline_id: str,
+      criteria: list[Criterion],
+      additional_guidance: str,
+    ):
+      """Saves rubrics to local cache and Database."""
 
-    # 2. Save to Firestore
-    try:
-      doc_ref = self.db.collection("generated_rubrics").document(cache_key)
-      await doc_ref.set(
-        {
-          "guideline_id": guideline_id,
-          "rubrics": [r.model_dump(mode="json") for r in rubrics],
-          "additional_guidance": additional_guidance,
-          "created_at": firestore.SERVER_TIMESTAMP,
-          # Store a summary of criteria for debugging/verification
-          "criteria_ids": [c.criterion_id for c in criteria],
-        }
-      )
-      logger.debug(f"Saved rubrics to Firestore cache: {cache_key}")
-    except Exception as e:
-      logger.warning(f"Failed to save rubrics to Firestore cache: {e}")
+      # 1. Update local cache
+
+      self._local_rubric_cache[cache_key] = rubrics
+
+      # 2. Save to Database
+
+      try:
+        async with AsyncSessionLocal() as session:
+          repo = GeneratedRubricRepository(session)
+
+          data = {
+            "guideline_id": guideline_id,
+            "rubrics": [r.model_dump(mode="json") for r in rubrics],
+            "additional_guidance": additional_guidance,
+            "criteria_ids": [c.criterion_id for c in criteria],
+          }
+
+          await repo.set(cache_key, data)
+
+          logger.debug(f"Saved rubrics to DB cache: {cache_key}")
+
+      except Exception as e:
+        logger.warning(f"Failed to save rubrics to DB cache: {e}")
 
   async def _get_bas_rubrics(
     self,
