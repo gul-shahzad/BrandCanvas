@@ -28,21 +28,6 @@ storage_bucket_name = ""
 storage_location    = "US"
 storage_class       = "STANDARD"
 
-# Firebase/Firestore location
-firebase_location = "nam5"
-
-# Firebase App Hosting Backend ID
-firebase_app_hosting_backend_id = "backend"
-
-# Firebase config bucket name (leave empty to auto-generate: {project_id}-firebase-config)
-firebase_config_bucket_name = ""
-
-# Firebase Auth OAuth Configuration
-# OAuth credentials are created by bootstrap.sh using gcloud CLI
-# These values will be automatically populated after running bootstrap.sh
-google_oauth_client_id     = ""
-google_oauth_client_secret = ""
-
 # CORS Allowed Origins
 allowed_origins = [
   "http://localhost:3000",

@@ -14,9 +14,9 @@
  * limitations under the License.
  */
 
-import Link from 'next/link';
-import Image from 'next/image';
-import mainLogo from './brandforge_logo.png';
+import Image from "next/image";
+import Link from "next/link";
+import mainLogo from "./brandcanvas_logo.png";
 
 export function Logo() {
   return (

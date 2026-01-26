@@ -432,12 +432,7 @@ async def _evaluate_single_asset(
       logger.info(f"Chart uploaded to {chart_blob.name}")
 
       # 2. Save as Artifact (Context)
-      chart_part = types.Part(
-        inline_data=types.Blob(
-          mime_type="image/png",
-          data=chart_bytes
-        )
-      )
+      chart_part = types.Part(inline_data=types.Blob(mime_type="image/png", data=chart_bytes))
       await tool_context.save_artifact(filename=chart_filename, artifact=chart_part)
       logger.info(f"Chart saved as artifact: {chart_filename}")
 

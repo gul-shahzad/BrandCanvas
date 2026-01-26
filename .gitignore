@@ -209,8 +209,6 @@ terraform/terraform.tfvars
 terraform/backend.tf
 cloudbuild.yaml
 gcs-cors.json
-#frontend/.firebaserc
-#frontend/firebase.json
-#frontend/apphosting.yaml
 
 agents/.agent_engine_resource.json
+.gemini

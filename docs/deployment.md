@@ -1,144 +1,88 @@
-# Brand Aligner 2.0 - Deployment Guide
+# Brand Canvas - Deployment Guide
 
-This document describes the deployment scripts available in the `scripts/` directory for deploying the application to Google Cloud Platform.
+This document describes how to deploy the Brand Canvas application to Google Cloud Platform.
 
-## Available Scripts
+## Deployment Architecture
 
-### 1. Backend Deployment (`deploy-backend.sh`)
+The application is deployed using Google Cloud Build and runs on Google Cloud Run:
 
-Deploys the backend service to Google Cloud Run.
+- **Backend**: FastAPI service running on Cloud Run.
+- **Frontend**: Next.js service running on Cloud Run, protected by Identity-Aware Proxy (IAP).
+- **Infrastructure**: Managed via Terraform.
 
-#### What it does:
-- Verifies GCP authentication and project configuration
-- Creates service accounts if they don't exist
-- Configures environment-specific resources (CPU, memory, scaling)
-- Submits build to Cloud Build using `cloudbuild.yaml`
-- Deploys the backend service to Cloud Run
-- Returns the service URL upon successful deployment
+## Automated Deployment
 
-#### Usage:
-```bash
-./scripts/deploy-backend.sh [OPTIONS]
-```
+The recommended way to deploy is using the `bootstrap.sh` script, which handles the entire setup process.
 
-#### Optional Arguments:
-- `-p, --project` - GCP Project ID (default: `brand-canvas`)
-- `-r, --region` - GCP Region (default: `europe-west1`)
-- `-e, --environment` - Environment: development|staging|production (default: `production`)
-- `-s, --service` - Service name (default: `brand-aligner-backend`)
-- `-a, --service-account` - Service account email for Cloud Run (default: `brand-aligner-sa@{PROJECT_ID}.iam.gserviceaccount.com`)
-- `-h, --help` - Show help message
-
-#### Examples:
-```bash
-# Deploy to production (default)
-./scripts/deploy-backend.sh
-
-# Deploy to staging environment
-./scripts/deploy-backend.sh -e staging
-
-# Deploy to development with custom project
-./scripts/deploy-backend.sh -p my-project -e development
-
-# Deploy with custom service account
-./scripts/deploy-backend.sh -a backend-sa@brand-canvas.iam.gserviceaccount.com
-```
-
-#### IAM Roles Granted to Service Account:
-- `roles/storage.admin` - For GCS bucket operations
-- `roles/aiplatform.user` - For Vertex AI API access
-- `roles/datastore.user` - For Firestore operations
-- `roles/logging.logWriter` - For Cloud Logging
-- `roles/monitoring.metricWriter` - For Cloud Monitoring
-
-### 2. Frontend Deployment (`deploy-frontend.sh`)
-
-Deploys the frontend (Next.js application) to Firebase App Hosting (which also uses Cloud Run).
-
-#### What it does:
-- Changes to the frontend directory
-- Builds the Next.js app with production environment variables
-- Deploys to Firebase App Hosting
-
-#### Usage:
-Ensure your `apphosting.yaml` contains the right value for the backend URL in the NEXT_PUBLIC_API_URL environment variable.
-
-```bash
-./scripts/deploy-frontend.sh
-```
-
-#### Notes:
-- No command-line arguments needed
-- Requires Firebase CLI to be installed and configured
-
-## Updating Default Values
-
-### Backend Script Defaults
-
-To change the default values for the backend deployment script, edit the following variables at the top of `scripts/deploy-backend.sh`:
-
-```bash
-# Default values (lines 10-16)
-PROJECT_ID="brand-canvas"
-REGION="europe-west1"
-ENVIRONMENT="production"
-SERVICE_NAME="brand-aligner-backend"
-BUILD_SERVICE_ACCOUNT="projects/${PROJECT_ID}/serviceAccounts/brand-aligner-build-sa@${PROJECT_ID}.iam.gserviceaccount.com"
-SERVICE_ACCOUNT="brand-aligner-sa@${PROJECT_ID}.iam.gserviceaccount.com"
-```
-
-To modify environment-specific configurations (memory, CPU, scaling), edit the case statement starting at line 96:
-
-```bash
-case $ENVIRONMENT in
-    development)
-        MEMORY="1Gi"
-        CPU="1"
-        MIN_INSTANCES="0"
-        MAX_INSTANCES="2"
-        ;;
-    # ... other environments
-```
-
-### Frontend Script Defaults
-
-To change the default values for frontend deployment, edit `frontend/apphosting.yaml`:
-
-## Prerequisites
-
-### For Backend Deployment:
+### 1. Prerequisites
 - Google Cloud SDK (`gcloud`) installed and authenticated
-- Appropriate IAM permissions in the GCP project
-- `cloudbuild.yaml` file in the project root
-- Build service account configured in the project
+- Terraform installed
+- Project ID with billing enabled
 
-### For Frontend Deployment:
-- Node.js and npm installed
-- Firebase CLI installed (`npm install -g firebase-tools`)
-- Firebase project configured
-- Frontend dependencies installed (`cd frontend && npm install`)
+### 2. Run Bootstrap
+```bash
+./bootstrap.sh
+```
+The bootstrap script will:
+- Enable necessary APIs
+- Create service accounts and grant roles
+- Initialize and apply Terraform
+- Generate `cloudbuild.yaml` from the template
+- Submit the build to Cloud Build
+
+## Manual Deployment
+
+If you need to trigger a redeployment after making changes:
+
+### 1. Update Infrastructure (if needed)
+```bash
+cd terraform
+terraform apply
+```
+
+### 2. Submit Build to Cloud Build
+```bash
+gcloud builds submit --config=cloudbuild.yaml
+```
+
+This will:
+1. Build the Backend Docker image and push it to Google Container Registry.
+2. Deploy the Backend to Cloud Run with authentication required.
+3. Build the Frontend Docker image with the Backend URL injected as a build argument.
+4. Deploy the Frontend to Cloud Run with IAP enabled.
+
+## Configuration
+
+### Environment Variables
+
+Environment variables are managed during the Cloud Run deployment in `cloudbuild.yaml`.
+
+Key Backend variables:
+- `PROJECT_ID`: GCP Project ID
+- `ENVIRONMENT`: e.g., "production"
+- `ALLOWED_ORIGINS`: CORS settings
+- `BACKEND_SERVICE_URL`: The URL of the backend service
+- `FRONTEND_SERVICE_ACCOUNT`: The service account used by the frontend
+
+Key Frontend variables:
+- `NEXT_PUBLIC_API_URL`: The URL of the backend API
+
+## Identity-Aware Proxy (IAP) Setup
+
+The frontend is deployed with the `--iap` flag on Cloud Run. After deployment, you must:
+
+1. **Configure OAuth Consent Screen**: If not already done, configure it in the GCP Console.
+2. **Add Users**: Grant the `IAP-secured Web App User` role to individuals or groups in the IAP admin page.
 
 ## Troubleshooting
 
-### Backend Deployment Issues:
-- If authentication fails, run: `gcloud auth login`
-- If project mismatch occurs, the script will automatically set the correct project
-- Check Cloud Build logs at: `https://console.cloud.google.com/cloud-build/builds?project={PROJECT_ID}`
-- Ensure the build service account exists and has necessary permissions
+### Build Failures
+Check the Cloud Build logs in the GCP Console for detailed error messages during the container build or deployment steps.
 
-### Frontend Deployment Issues:
-- Ensure you're authenticated with Firebase: `firebase login`
-- Check that the backend URL is accessible
-- Verify npm dependencies are installed
-- Check Firebase deployment logs for detailed error messages
+### Authentication Issues
+- Ensure the Backend service has `no-allow-unauthenticated` set (handled by Cloud Build).
+- Verify the Frontend service account has permission to invoke the Backend service.
+- Check that IAP is active and the user has been granted access.
 
-## Post-Deployment Verification
-
-### Backend:
-After successful deployment, test the backend health endpoint:
-```bash
-curl {SERVICE_URL}/api/v1/health
-```
-
-### Frontend:
-After deployment, Firebase will provide the hosting URL where the application is accessible.
+### CORS Errors
+If the frontend cannot communicate with the backend proxy, verify the `ALLOWED_ORIGINS` in the backend configuration.

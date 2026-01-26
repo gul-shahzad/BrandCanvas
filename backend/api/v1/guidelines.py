@@ -400,7 +400,7 @@ async def update_guideline(
       guideline.guideline_version_id = str(version + 1)
     except (ValueError, TypeError):
       guideline.guideline_version_id = "2"
-  
+
   # Allow manual override of criteria (even if file was re-processed, this would overwrite if sent)
   if request.criteria is not None:
     guideline.criteria = request.criteria

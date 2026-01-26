@@ -233,17 +233,16 @@ brand-canvas/
 │   ├── video/           # Video generation service
 │   └── evaluation/      # Evaluation engine
 ├── frontend/            # Next.js frontend application
-│   ├── src/
-│   │   ├── app/
-│   │   │   ├── api/    # Next.js API routes
-│   │   │   │   ├── proxy/  # Backend proxy with auth
-│   │   │   │   └── auth/   # Auth endpoints
-│   │   │   └── dashboard/  # Dashboard pages
-│   │   ├── components/  # Reusable components
-│   │   ├── lib/        # Libraries and utilities
-│   │   │   └── api/    # API client services
-│   │   └── contexts/   # React contexts
-│   └── public/         # Static assets
+│   └── src/
+│       ├── app/
+│       │   ├── api/    # Next.js API routes
+│       │   │   ├── proxy/  # Backend proxy with auth
+│       │   │   └── auth/   # Auth endpoints
+│       │   └── dashboard/  # Dashboard pages
+│       ├── components/  # Reusable components
+│       ├── lib/        # Libraries and utilities
+│       │   └── api/    # API client services
+│       └── contexts/   # React contexts
 ├── terraform/           # Infrastructure as Code
 ├── docs/               # Technical documentation
 ├── tests/              # Test suites

@@ -14,36 +14,36 @@
  * limitations under the License.
  */
 
-'use client';
+"use client";
 
-import { usePathname } from 'next/navigation';
-import Link from 'next/link';
+import { Logo } from "@/components/brandcanvas/logo";
+import { Separator } from "@/components/ui/separator";
 import {
-  SidebarHeader,
   SidebarContent,
-  SidebarMenu,
-  SidebarMenuItem,
-  SidebarMenuButton,
   SidebarFooter,
-} from '@/components/ui/sidebar';
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+} from "@/components/ui/sidebar";
 import {
-  LayoutDashboard,
-  Palette,
-  FileText,
-  Settings,
   CircleHelp,
+  FileText,
   Folder,
   ImageIcon,
-} from 'lucide-react';
-import { Logo } from '@/components/brandforge/logo';
-import { Separator } from '@/components/ui/separator';
+  LayoutDashboard,
+  Palette,
+  Settings,
+} from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 
 const menuItems = [
-  { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { href: '/dashboard/assets', label: 'Assets', icon: ImageIcon },
-  { href: '/dashboard/campaigns', label: 'Campaigns', icon: Folder },
-  { href: '/dashboard/generate', label: 'Generate', icon: Palette },
-  { href: '/dashboard/guidelines', label: 'Guidelines', icon: FileText },
+  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/dashboard/assets", label: "Assets", icon: ImageIcon },
+  { href: "/dashboard/campaigns", label: "Campaigns", icon: Folder },
+  { href: "/dashboard/generate", label: "Generate", icon: Palette },
+  { href: "/dashboard/guidelines", label: "Guidelines", icon: FileText },
 ];
 
 export function SidebarNav() {
@@ -76,13 +76,13 @@ export function SidebarNav() {
       <SidebarFooter>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton tooltip={{ children: 'Help' }}>
+            <SidebarMenuButton tooltip={{ children: "Help" }}>
               <CircleHelp />
               <span>Help</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
           <SidebarMenuItem>
-            <SidebarMenuButton tooltip={{ children: 'Settings' }}>
+            <SidebarMenuButton tooltip={{ children: "Settings" }}>
               <Settings />
               <span>Settings</span>
             </SidebarMenuButton>

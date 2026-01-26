@@ -66,7 +66,6 @@ terraform output -json > outputs.json
 # Get specific outputs
 terraform output backend_url
 terraform output bucket_name
-terraform output firebase_config
 ```
 
 ## What Gets Created
@@ -94,11 +93,6 @@ This Terraform configuration creates:
   - Service Account User
   - Storage Admin
 
-### Firebase Resources
-- **Firebase Project** - Enables Firebase services
-- **Firebase Web App** - For frontend hosting
-- **Firebase Storage Bucket** - Links to GCS bucket
-
 ### Google APIs Enabled
 - Cloud Build API
 - Cloud Run API
@@ -107,8 +101,6 @@ This Terraform configuration creates:
 - Vertex AI API
 - Secret Manager API
 - IAM API
-- Firebase API
-- Firebase App Hosting API
 - Cloud Resource Manager API
 - Service Usage API
 - Cloud Logging API
@@ -125,13 +117,13 @@ Main infrastructure resources:
 - Cloud Storage bucket
 - Firestore database
 - Service accounts
-- Cloud Run service
+- Cloud Run service (Backend)
 
 ### `iam.tf`
 IAM roles and permissions for service accounts.
 
-### `firebase.tf`
-Firebase-specific resources and configuration.
+### `iap.tf.disabled`
+Template for IAP configuration (if using Load Balancer). Note that Cloud Run now supports direct IAP integration via the `--iap` flag.
 
 ### `terraform.tfvars.example`
 Example variables file - copy to `terraform.tfvars` and customize.
@@ -164,44 +156,23 @@ After deployment, Terraform provides these outputs:
 | `runtime_service_account_email` | Runtime SA email |
 | `build_service_account_email` | Build SA email |
 | `firestore_database` | Firestore database name |
-| `firebase_config` | Firebase web app configuration |
-| `firebase_hosting_url` | Firebase hosting URL |
 
 ## Post-Deployment Steps
 
 After Terraform deployment:
 
-### 1. Deploy the Backend Application
+### 1. Deploy the Application
 
 ```bash
-# Build and deploy using Cloud Build
-cd ..
-./scripts/deploy-backend.sh -p $PROJECT_ID -r <region>
+# Submit to Cloud Build
+gcloud builds submit --config=cloudbuild.yaml
 ```
 
-### 2. Update Frontend Configuration
+### 2. Configure IAP
 
-Update `frontend/src/lib/firebase.ts` with the Firebase config from Terraform output:
+Ensure you have configured the OAuth consent screen in the GCP Console and granted access to users via the IAP admin page.
 
-```bash
-terraform output -json firebase_config
-```
-
-Update `frontend/apphosting.yaml` with the backend URL:
-
-```bash
-terraform output backend_url
-```
-
-### 3. Deploy the Frontend
-
-```bash
-cd frontend
-firebase init  # If not already initialized
-firebase deploy --only apphosting
-```
-
-### 4. Apply CORS Configuration
+### 3. Apply CORS Configuration
 
 ```bash
 gsutil cors set gcs-cors.json gs://$(terraform output -raw bucket_name)
@@ -249,74 +220,16 @@ terraform destroy
 
 **Warning**: This will delete all resources including data in Firestore and Storage!
 
-## Troubleshooting
-
-### API Not Enabled Error
-If you get errors about APIs not being enabled:
-
-```bash
-# Manually enable the API
-gcloud services enable <api-name>
-
-# Then re-run terraform
-terraform apply
-```
-
-### Permission Denied Errors
-Ensure you have the necessary IAM roles:
-
-```bash
-# Check your roles
-gcloud projects get-iam-policy $PROJECT_ID \
-  --flatten="bindings[].members" \
-  --filter="bindings.members:user:$(gcloud config get-value account)"
-```
-
-### State Lock Issues
-If Terraform state is locked:
-
-```bash
-# Force unlock (use with caution)
-terraform force-unlock <lock-id>
-```
-
-### Cloud Run Service Not Starting
-Check the logs:
-
-```bash
-gcloud logging read "resource.type=cloud_run_revision" --limit 50
-```
-
 ## Security Considerations
 
-1. **Service Account Keys**: This configuration uses workload identity and doesn't create service account keys
-2. **Public Access**: Cloud Run service allows unauthenticated access by default. Remove this for private APIs
-3. **Bucket Access**: Configure bucket IAM based on your security requirements
-4. **Secrets**: Use Secret Manager for sensitive configuration instead of environment variables
+1. **Service Account Keys**: This configuration uses workload identity and doesn't create service account keys.
+2. **IAP Protection**: The frontend is protected by IAP, which manages user identity and authentication.
+3. **Backend Access**: The backend only allows authenticated requests from the frontend service account.
 
 ## Cost Optimization
 
 To minimize costs:
 
-1. Set `backend_min_instances = 0` for development environments
-2. Use `storage_class = "NEARLINE"` for infrequently accessed data
-3. Configure lifecycle rules to delete old temporary files
-4. Set up budget alerts in GCP Console
-
-## Contributing
-
-When modifying the Terraform configuration:
-
-1. Run `terraform fmt` to format the code
-2. Run `terraform validate` to check syntax
-3. Test in a development environment first
-4. Document any new variables in `terraform.tfvars.example`
-5. Update this README with significant changes
-
-## Support
-
-For issues:
-1. Check the Terraform plan output carefully
-2. Review GCP Console for service status
-3. Check Cloud Logging for detailed error messages
-4. Refer to the main [SELF_HOSTING.md](../SELF_HOSTING.md) guide
+1. Set `backend_min_instances = 0` for development environments.
+2. Use lifecycle rules to delete old temporary files.
+3. Set up budget alerts in GCP Console.

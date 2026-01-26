@@ -87,8 +87,6 @@ resource "google_project_service" "required_apis" {
     "aiplatform.googleapis.com",
     "secretmanager.googleapis.com",
     "iam.googleapis.com",
-    "firebase.googleapis.com",
-    "firebasestorage.googleapis.com",
     "cloudresourcemanager.googleapis.com",
     "serviceusage.googleapis.com",
     "logging.googleapis.com",

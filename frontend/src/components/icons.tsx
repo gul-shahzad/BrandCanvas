@@ -16,7 +16,7 @@
 
 import type { SVGProps } from 'react';
 
-export function BrandForgeIcon(props: SVGProps<SVGSVGElement>) {
+export function BrandCanvasIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"

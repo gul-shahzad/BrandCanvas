@@ -19,7 +19,7 @@
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { ArrowRight } from 'lucide-react';
-import { Logo } from '@/components/brandforge/logo';
+import { Logo } from '@/components/brandcanvas/logo';
 import Image from 'next/image';
 import { useAuth } from '@/contexts/AuthContext';
 

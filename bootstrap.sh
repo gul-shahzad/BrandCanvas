@@ -608,9 +608,6 @@ EOF
   print_info "Created .env file ✓"
 }
 
-# Firebase App Hosting removed - frontend now deployed to Cloud Run
-# No Firebase hosting configuration files needed
-
 # Initialize and optionally apply Terraform
 init_terraform() {
   echo

@@ -624,7 +624,9 @@ class EvalService:
     eval_task = EvalTask(dataset=batch_dataset, metrics=[self.gecko_metric])
 
     # Extract batch size for logging
-    batch_size = len(batch_dataset.at[0, "rubrics_internal"]) if "rubrics_internal" in batch_dataset.columns else "unknown"
+    batch_size = (
+      len(batch_dataset.at[0, "rubrics_internal"]) if "rubrics_internal" in batch_dataset.columns else "unknown"
+    )
 
     for attempt in range(max_retries):
       try:

@@ -23,8 +23,8 @@ import {
   SidebarInset,
   SidebarRail,
 } from '@/components/ui/sidebar';
-import { SidebarNav } from '@/components/brandforge/sidebar-nav';
-import { Header } from '@/components/brandforge/header';
+import { SidebarNav } from '@/components/brandcanvas/sidebar-nav';
+import { Header } from '@/components/brandcanvas/header';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {
