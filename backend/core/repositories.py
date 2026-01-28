@@ -13,7 +13,7 @@
 # limitations under the License.
 
 from datetime import UTC, datetime
-from typing import Generic, TypeVar
+from typing import TypeVar
 
 from pydantic import BaseModel
 from sqlalchemy import delete, select, update
@@ -42,7 +42,7 @@ TableType = TypeVar("TableType")
 # --- SQL Implementation ---
 
 
-class SQLBaseRepository(Generic[ModelType, TableType]):
+class SQLBaseRepository[ModelType: BaseModel, TableType]:
   def __init__(self, session: AsyncSession, model_cls: type[ModelType], table_cls: type[TableType]):
     self.session = session
     self.model_cls = model_cls
@@ -89,12 +89,13 @@ class SQLBaseRepository(Generic[ModelType, TableType]):
   async def update(self, model: ModelType, id_field: str = "id", **kwargs) -> ModelType:
     data = model.model_dump(mode="json")
     obj_id = getattr(model, id_field, None)
-    if hasattr(model, "guideline_id"):
-      obj_id = model.guideline_id
-    elif hasattr(model, "campaign_id"):
-      obj_id = model.campaign_id
-    elif hasattr(model, "report_id"):
-      obj_id = model.report_id
+    if not obj_id:
+      if hasattr(model, "guideline_id"):
+        obj_id = model.guideline_id
+      elif hasattr(model, "campaign_id"):
+        obj_id = model.campaign_id
+      elif hasattr(model, "report_id"):
+        obj_id = model.report_id
 
     stmt = (
       update(self.table_cls)
@@ -114,7 +115,7 @@ class SQLBaseRepository(Generic[ModelType, TableType]):
 # --- Firestore Implementation ---
 
 
-class FirestoreBaseRepository(Generic[ModelType]):
+class FirestoreBaseRepository[ModelType: BaseModel]:
   def __init__(self, collection_name: str, model_cls: type[ModelType]):
     self.db = get_firestore_db()
     self.collection_name = collection_name
@@ -149,12 +150,13 @@ class FirestoreBaseRepository(Generic[ModelType]):
 
   async def update(self, model: ModelType, id_field: str = "id", **kwargs) -> ModelType:
     obj_id = getattr(model, id_field, None)
-    if hasattr(model, "guideline_id"):
-      obj_id = model.guideline_id
-    elif hasattr(model, "campaign_id"):
-      obj_id = model.campaign_id
-    elif hasattr(model, "report_id"):
-      obj_id = model.report_id
+    if not obj_id:
+      if hasattr(model, "guideline_id"):
+        obj_id = model.guideline_id
+      elif hasattr(model, "campaign_id"):
+        obj_id = model.campaign_id
+      elif hasattr(model, "report_id"):
+        obj_id = model.report_id
 
     await self.db.collection(self.collection_name).document(obj_id).set(model.model_dump(mode="json"))
     return model
@@ -215,7 +217,7 @@ class SQLAssetGroupRepository(SQLBaseRepository[AssetGroup, AssetGroupTable]):
 
 
 class FirestoreAssetGroupRepository(FirestoreBaseRepository[AssetGroup]):
-  def __init__(self):
+  def __init__(self, *args, **kwargs):
     super().__init__("asset_groups", AssetGroup)
 
   async def get_with_urls(self, id: str) -> AssetGroup | None:
@@ -266,14 +268,14 @@ class SQLCampaignRepository(SQLBaseRepository[Campaign, CampaignTable]):
     super().__init__(session, Campaign, CampaignTable)
 
   async def create(self, campaign: Campaign) -> Campaign:
-    return await super().create(campaign, id_field="campaign_id", status=campaign.campaign_status)
+    return await super().create(campaign, id_field="campaign_id", status=campaign.campaign_status.value)
 
   async def update(self, campaign: Campaign) -> Campaign:
-    return await super().update(campaign, id_field="campaign_id", status=campaign.campaign_status)
+    return await super().update(campaign, id_field="campaign_id", status=campaign.campaign_status.value)
 
 
 class FirestoreCampaignRepository(FirestoreBaseRepository[Campaign]):
-  def __init__(self):
+  def __init__(self, *args, **kwargs):
     super().__init__("campaigns", Campaign)
 
   async def create(self, campaign: Campaign) -> Campaign:
@@ -295,14 +297,14 @@ class SQLGuidelineRepository(SQLBaseRepository[Guideline, GuidelineTable]):
     super().__init__(session, Guideline, GuidelineTable)
 
   async def create(self, guideline: Guideline) -> Guideline:
-    return await super().create(guideline, id_field="guideline_id", status=guideline.status)
+    return await super().create(guideline, id_field="guideline_id", status=guideline.status.value)
 
   async def update(self, guideline: Guideline) -> Guideline:
-    return await super().update(guideline, id_field="guideline_id", status=guideline.status)
+    return await super().update(guideline, id_field="guideline_id", status=guideline.status.value)
 
 
 class FirestoreGuidelineRepository(FirestoreBaseRepository[Guideline]):
-  def __init__(self):
+  def __init__(self, *args, **kwargs):
     super().__init__("guidelines", Guideline)
 
   async def create(self, guideline: Guideline) -> Guideline:
@@ -324,10 +326,12 @@ class SQLReportRepository(SQLBaseRepository[Report, ReportTable]):
     super().__init__(session, Report, ReportTable)
 
   async def create(self, report: Report) -> Report:
-    return await super().create(report, id_field="report_id", status=report.status, campaign_id=report.campaign_id)
+    return await super().create(
+      report, id_field="report_id", status=report.status.value, campaign_id=report.campaign_id
+    )
 
   async def update(self, report: Report) -> Report:
-    return await super().update(report, id_field="report_id", status=report.status)
+    return await super().update(report, id_field="report_id", status=report.status.value)
 
   async def get_by_campaign(self, campaign_id: str) -> list[Report]:
     stmt = (
@@ -338,7 +342,7 @@ class SQLReportRepository(SQLBaseRepository[Report, ReportTable]):
 
 
 class FirestoreReportRepository(FirestoreBaseRepository[Report]):
-  def __init__(self):
+  def __init__(self, *args, **kwargs):
     super().__init__("reports", Report)
 
   async def create(self, report: Report) -> Report:
@@ -348,12 +352,7 @@ class FirestoreReportRepository(FirestoreBaseRepository[Report]):
     return await super().update(report, id_field="report_id")
 
   async def get_by_campaign(self, campaign_id: str) -> list[Report]:
-    docs = (
-      self.db.collection(self.collection_name)
-      .where("campaign_id", "==", campaign_id)
-      .order_by("created_at", direction="DESCENDING")
-      .stream()
-    )
+    docs = self.db.collection(self.collection_name).where("campaign_id", "==", campaign_id).stream()
     return [self.model_cls.model_validate(doc.to_dict()) async for doc in docs]
 
 
@@ -376,7 +375,7 @@ class SQLFeedbackRepository(SQLBaseRepository[Feedback, FeedbackTable]):
 
 
 class FirestoreFeedbackRepository(FirestoreBaseRepository[Feedback]):
-  def __init__(self):
+  def __init__(self, *args, **kwargs):
     super().__init__("feedback", Feedback)
 
 
@@ -419,7 +418,7 @@ class SQLGeneratedRubricRepository:
 
 
 class FirestoreGeneratedRubricRepository:
-  def __init__(self):
+  def __init__(self, *args, **kwargs):
     self.db = get_firestore_db()
 
   async def get(self, id: str) -> dict | None:

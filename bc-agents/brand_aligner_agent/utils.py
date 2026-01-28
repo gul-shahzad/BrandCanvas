@@ -50,7 +50,7 @@ before or after the JSON.
 {categories}
 
 **Output JSON:**
-"""
+"""  # noqa: E501
 
 
 def _text_progress_bar(percent: float, length: int = 20) -> str:
@@ -202,7 +202,7 @@ async def generate_radar_chart(evaluation: AssetEvaluation) -> bytes | None:
   angles += angles[:1]
 
   # Increase figure size for better readability of labels
-  fig, ax = plt.subplots(figsize=(8, 8), subplot_kw=dict(polar=True))
+  fig, ax = plt.subplots(figsize=(8, 8), subplot_kw={"polar": True})
 
   # Draw one axe per variable + labels
   plt.xticks(angles[:-1], labels)

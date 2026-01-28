@@ -70,7 +70,7 @@ asset_evaluator_agent = LlmAgent(
             c. The tool will return a formatted Markdown report.
             d. Present the report to the user.
         3.  After evaluating ALL assets, call the `summarizer_agent` to proceed to the final summary.
-    """,
+    """,  # noqa: E501
   tools=[asset_evaluator_tool],
   sub_agents=[summarizer_agent],
   after_model_callback=after_model_callback,
@@ -91,7 +91,7 @@ guideline_processor_agent = LlmAgent(
             b. The tool will return a formatted Markdown report.
             c. Present the report to the user.
         3.  After processing ALL guidelines, call the `asset_evaluator_agent` to proceed to the next step.
-    """,
+    """,  # noqa: E501
   tools=[guideline_processor_tool],
   sub_agents=[asset_evaluator_agent],
   after_model_callback=after_model_callback,
@@ -133,7 +133,7 @@ root_agent = LlmAgent(
         5.  **Execute Plan:**
             *   If there are assets to evaluate, your final step is to call the `guideline_processor_agent` sub-agent to begin the execution chain.
             *   If there are no assets to evaluate, simply state that the planning is complete and do not call the agent.
-    """,
+    """,  # noqa: E501
   tools=[
     load_artifacts,
     save_artifacts_to_gcs_tool,

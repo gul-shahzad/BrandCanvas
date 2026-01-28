@@ -79,25 +79,24 @@ export class AuthenticatedAPIClient {
       };
     }
 
+    const fetchOptions: RequestInit = {
+      ...options,
+      headers,
+    };
+
     if (this.useProxy) {
       // Use Next.js API proxy route (production with IAP)
       const proxyUrl = this.getProxyUrl(url);
       console.log(`Using proxy route: ${proxyUrl}`);
 
-      const response = await fetch(proxyUrl, {
-        ...options,
-        headers,
-      });
+      const response = await fetch(proxyUrl, fetchOptions);
 
       return response;
     } else {
       // Direct backend call (local development, no auth)
       console.log(`Direct backend call: ${url}`);
 
-      const response = await fetch(url, {
-        ...options,
-        headers,
-      });
+      const response = await fetch(url, fetchOptions);
 
       return response;
     }

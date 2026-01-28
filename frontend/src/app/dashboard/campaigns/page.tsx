@@ -30,6 +30,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogFooter,
+  DialogDescription,
 } from '@/components/ui/dialog';
 import { Campaign, CampaignStatus, CampaignCreateRequest } from '@/lib/types';
 import { campaignsAPI } from '@/lib/api/campaigns';
@@ -206,6 +207,9 @@ export default function CampaignsPage() {
         <DialogContent className="sm:max-w-[500px]">
           <DialogHeader>
             <DialogTitle>Create New Campaign</DialogTitle>
+            <DialogDescription>
+              Create a new campaign to organize and evaluate your brand assets.
+            </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div className="space-y-2">

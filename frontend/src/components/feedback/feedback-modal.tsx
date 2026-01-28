@@ -22,6 +22,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
   DialogFooter,
   DialogClose,
 } from '@/components/ui/dialog';
@@ -75,6 +76,11 @@ export function FeedbackModal({ isOpen, onClose }: FeedbackModalProps) {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{isSubmitted ? 'Thank You!' : 'Send Feedback'}</DialogTitle>
+          <DialogDescription>
+            {isSubmitted 
+              ? 'We have received your feedback.' 
+              : 'Please share your thoughts or report any issues you encountered.'}
+          </DialogDescription>
         </DialogHeader>
         {isSubmitted ? (
           <div className="py-4">

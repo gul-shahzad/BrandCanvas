@@ -53,7 +53,7 @@ if not all(
   ]
 ):
   raise OSError(
-    "Required environment variables for services are not set. Please set PROJECT_ID, LOCATION, MODEL_NAME and GCS_BUCKET."
+    "Required environment variables for services are not set. Please set PROJECT_ID, LOCATION, MODEL_NAME and GCS_BUCKET."  # noqa: E501
   )
 guideline_service = GuidelineService(project_id=PROJECT_ID, location=LOCATION, model_name=MODEL_NAME)
 eval_service = EvalService(project_id=PROJECT_ID, location=LOCATION, model_name=MODEL_NAME, bucket_name=GCS_BUCKET)
@@ -257,7 +257,7 @@ async def _get_processed_guideline(gcs_uri: str) -> tuple[Guideline | None, Blob
   file_name, _ = os.path.splitext(file_name_ext)
   prefix_to_find = gcs_uri.replace(file_name_ext, f"processed_guideline_{file_name}")
   blobs = storage_client.list_blobs(GCS_BUCKET, prefix=prefix_to_find)
-  retrieved_blobs = [b for b in blobs]
+  retrieved_blobs = list(blobs)
 
   if len(retrieved_blobs) == 0:
     logger.info("No processed guideline found for %s", gcs_uri)
@@ -372,7 +372,7 @@ async def _evaluate_single_asset(
   asset_id: str,
   category: str,
   asset_prompt: str | None = "",
-  video_reference_image_uris: list[str] | None = [],
+  video_reference_image_uris: list[str] | None = None,
 ) -> AssetEvaluation:
   """Helper to evaluate one asset from GCS against the processed guidelines."""
   logger.info(f"Evaluating asset: {asset_uri}")
@@ -386,7 +386,7 @@ async def _evaluate_single_asset(
     asset_id=asset_id,
     category=Category(category.upper()),
     asset_prompt=asset_prompt or "",
-    video_reference_image_uris=[f"gs://{GCS_BUCKET}/{uri}" for uri in video_reference_image_uris] or [],
+    video_reference_image_uris=[f"gs://{GCS_BUCKET}/{uri}" for uri in (video_reference_image_uris or [])] or [],
   )
 
   logger.info(

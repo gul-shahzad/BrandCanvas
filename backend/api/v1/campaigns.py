@@ -54,13 +54,18 @@ reports_router = APIRouter(
 )
 
 
-async def _populate_campaign_assets(campaign: Campaign, db: AsyncSession) -> None:
+async def _populate_campaign_assets(campaign: Campaign, db: AsyncSession, with_signed_urls: bool = True) -> None:
   """Populate campaign with full asset data from asset_ids."""
   if campaign.asset_ids:
     populated_assets = []
     asset_repo = AssetGroupRepository(db)
     for asset_id in campaign.asset_ids:
-      asset = await asset_repo.get_with_urls(asset_id)
+      if with_signed_urls:
+        asset = await asset_repo.get_with_urls(asset_id)
+      else:
+        # Use simple get() to avoid expensive IAM calls for signed URLs
+        asset = await asset_repo.get(asset_id)
+
       if asset:
         populated_assets.append(asset)
     campaign.assets = populated_assets
@@ -241,7 +246,8 @@ async def evaluate_campaign(
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found")
 
   # Populate assets before validation
-  await _populate_campaign_assets(campaign, db)
+  # Optimization: Don't generate signed URLs for internal evaluation logic
+  await _populate_campaign_assets(campaign, db, with_signed_urls=False)
 
   # Validate campaign has assets and guidelines
   if not campaign.assets:
@@ -267,8 +273,7 @@ async def evaluate_campaign(
   await report_repo.create(report)
 
   # Start evaluation task in the background using asyncio.create_task
-  # We pass report_id and campaign, but NOT the db session.
-  # The task must create its own session.
+  # This runs truly asynchronously without blocking the server
   asyncio.create_task(run_evaluation_async(report_id, campaign))
 
   return report
@@ -400,13 +405,21 @@ async def run_evaluation_async(report_id: str, campaign: Campaign) -> None:
   """Run campaign evaluation asynchronously and update report status."""
   logger.info(f"Starting async evaluation for report {report_id}")
 
-  # Create a new session for this background task
-  async with AsyncSessionLocal() as session:
-    report_repo = ReportRepository(session)
-    asset_repo = AssetGroupRepository(session)
+  # Add a small delay to ensure the transaction that created the report is fully committed
+  # and visible to the new session, preventing race conditions.
+  await asyncio.sleep(1)
+
+  try:
+    # Use a session only if DATABASE_TYPE is postgres
+    session = None
+    if settings.DATABASE_TYPE == "postgres":
+      session = AsyncSessionLocal()
 
     try:
-      # Get latest report state (optional, but good practice)
+      report_repo = ReportRepository(session)
+      asset_repo = AssetGroupRepository(session)
+
+      # Get latest report state
       report = await report_repo.get(report_id)
       if not report:
         logger.error(f"Report {report_id} not found during async execution")
@@ -495,8 +508,8 @@ async def run_evaluation_async(report_id: str, campaign: Campaign) -> None:
     except Exception as e:
       logger.error(f"Error during async evaluation for report {report_id}: {e}", exc_info=True)
       try:
-        # Fetch fresh report object in case of session issues, though reuse should be fine
-        # We reuse the session context
+        # Re-initialize repos in case of failure
+        report_repo = ReportRepository(session)
         report = await report_repo.get(report_id)
         if report:
           report.status = ReportStatus.FAILED
@@ -505,16 +518,33 @@ async def run_evaluation_async(report_id: str, campaign: Campaign) -> None:
           await report_repo.update(report)
       except Exception as update_error:
         logger.error(f"Failed to update report status to FAILED: {update_error}")
+    finally:
+      if session:
+        await session.close()
 
+  except Exception as critical_error:
+    # This catches errors that occur outside the inner try block
+    logger.critical(f"Critical error in run_evaluation_async wrapper: {critical_error}", exc_info=True)
+    try:
+      # Attempt to report the failure without a session (works for Firestore)
+      # or with a fresh session if postgres
+      error_session = None
+      if settings.DATABASE_TYPE == "postgres":
+        error_session = AsyncSessionLocal()
 
-@lru_cache(maxsize=1)
-def get_campaign_evaluator() -> EvalService:
-  """Dependency function that creates a single, cached instance of the EvalService."""
-  return EvalService(
-    project_id=settings.PROJECT_ID,
-    location=settings.LOCATION,
-    model_name=settings.MODEL,
-  )
+      try:
+        error_repo = ReportRepository(error_session)
+        report = await error_repo.get(report_id)
+        if report:
+          report.status = ReportStatus.FAILED
+          report.error_message = f"System Error: {str(critical_error)}"
+          report.updated_at = datetime.now(UTC)
+          await report_repo.update(report)
+      finally:
+        if error_session:
+          await error_session.close()
+    except Exception as final_error:
+      logger.critical(f"Failed to report critical error to DB: {final_error}")
 
 
 @lru_cache(maxsize=1)

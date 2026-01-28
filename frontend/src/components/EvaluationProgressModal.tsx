@@ -17,7 +17,7 @@
 'use client';
 
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { 
+import {
   Dialog,
   DialogContent,
   DialogHeader,
@@ -28,10 +28,10 @@ import { Progress } from '@/components/ui/progress';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { 
-  CheckCircle, 
-  XCircle, 
-  Loader2, 
+import {
+  CheckCircle,
+  XCircle,
+  Loader2,
   AlertCircle,
   BarChart3,
   FileText
@@ -97,7 +97,7 @@ export function EvaluationProgressModal({
     }
 
     setIsPolling(true);
-    
+
     const pollReport = async () => {
       // Check if already completed to prevent duplicate requests
       if (isCompletedRef.current) {
@@ -123,19 +123,19 @@ export function EvaluationProgressModal({
 
       try {
         const updatedReport = await campaignsAPI.getReport(reportId);
-        
+
         // Only update state if not completed
         if (!isCompletedRef.current) {
           setReport(updatedReport);
 
           // Stop polling if evaluation is complete or failed
-          if (updatedReport.status === ReportStatus.COMPLETED || 
+          if (updatedReport.status === ReportStatus.COMPLETED ||
               updatedReport.status === ReportStatus.FAILED) {
-            
+
             // Set flag immediately to prevent any further polling
             isCompletedRef.current = true;
             setIsPolling(false);
-            
+
             // Clear interval immediately
             if (pollIntervalRef.current) {
               clearInterval(pollIntervalRef.current);
@@ -145,7 +145,7 @@ export function EvaluationProgressModal({
             if (updatedReport.status === ReportStatus.COMPLETED && updatedReport.result) {
               // Call completion handler first (this resets the status)
               handleComplete(updatedReport.result);
-              
+
               // Auto-close modal after a short delay to show the success state
               setTimeout(() => {
                 handleClose();
@@ -153,7 +153,7 @@ export function EvaluationProgressModal({
             } else if (updatedReport.status === ReportStatus.FAILED) {
               // Call failed handler first (this resets the status)
               handleFailed();
-              
+
               // Auto-close modal after showing error
               setTimeout(() => {
                 handleClose();
@@ -169,7 +169,7 @@ export function EvaluationProgressModal({
 
     // Initial poll after a small delay to ensure backend has started processing
     pollTimeout = setTimeout(pollReport, 500);
-    
+
     // Set up interval for subsequent polls
     pollIntervalRef.current = setInterval(() => {
       if (!isCompletedRef.current) {
@@ -193,7 +193,7 @@ export function EvaluationProgressModal({
 
   const getStatusIcon = () => {
     if (!report) return <Loader2 className="h-5 w-5 animate-spin" />;
-    
+
     switch (report.status) {
       case ReportStatus.PENDING:
         return <AlertCircle className="h-5 w-5 text-yellow-500" />;
@@ -210,7 +210,7 @@ export function EvaluationProgressModal({
 
   const getStatusColor = () => {
     if (!report) return 'secondary';
-    
+
     switch (report.status) {
       case ReportStatus.PENDING:
         return 'outline';

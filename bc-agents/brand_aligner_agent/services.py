@@ -17,16 +17,22 @@
 #  pylint: disable=logging-fstring-interpolation
 #  pylint: disable=broad-exception-caught
 
+import concurrent.futures
+import hashlib
 import json
 import mimetypes
 import os
 import pathlib
 import re
+import time
+from typing import Literal
 
 import numpy as np
 import pandas as pd
 import vertexai
 from google import genai
+from google.api_core import exceptions
+from google.cloud import storage
 from google.genai import types as genai_types
 from vertexai.generative_models import GenerativeModel
 from vertexai.preview.evaluation import (
@@ -100,7 +106,7 @@ Example Output Format:
 }}
 
 Now, analyze the provided document and generate the JSON.
-"""
+"""  # noqa: E501
 
 
 class GuidelineService:
@@ -109,7 +115,11 @@ class GuidelineService:
     self.location = location
     self.model_name = model_name
 
-  async def extract_guideline_from_doc(self, file_uri: str, mime_type: str) -> GuidelineResponse:
+  async def extract_guideline_from_doc(
+    self,
+    file_uri: str,
+    mime_type: str,
+  ) -> GuidelineResponse:
     """Extracts structured guideline data from a document using Gemini."""
     try:
       client = genai.Client(
@@ -118,8 +128,13 @@ class GuidelineService:
         location=self.location,
       )
       category_enums = [cat.value for cat in Category]
-      prompt = GUIDELINE_EXTRACTION_PROMPT.format(categories=", ".join(category_enums))
-      guideline_file = genai_types.Part.from_uri(file_uri=file_uri, mime_type=mime_type)
+      prompt = GUIDELINE_EXTRACTION_PROMPT.format(
+        categories=", ".join(category_enums),
+      )
+      guideline_file = genai_types.Part.from_uri(
+        file_uri=file_uri,
+        mime_type=mime_type,
+      )
       contents = genai_types.Content(
         role="user",
         parts=[genai_types.Part.from_text(text=prompt), guideline_file],
@@ -145,14 +160,6 @@ class GuidelineService:
       raise Exception(f"Failed to process document with AI: {str(e)}") from e
 
 
-import concurrent.futures
-import hashlib
-import time
-from typing import Literal
-
-from google.api_core import exceptions
-from google.cloud import storage
-
 # --- Eval Service ---
 
 CRITERIA_FILTERING_PROMPT = """
@@ -174,7 +181,7 @@ Your task is to filter a list of brand criteria and only keep the ones that are 
 ```
 
 **Output:**
-"""
+"""  # noqa: E501
 
 DSG_RUBRIC_GENERATION_PROMPT = """
 Given a source prompt, your task is to create a set of precise Yes/No questions to check for two things:
@@ -248,7 +255,7 @@ IMPORTANT: Skip this step if the prompt is "No prompt".
 {source_prompt}
 
 **Answer:**
-"""
+"""  # noqa: E501
 
 BAS_RUBRIC_GENERATION_PROMPT = """
 Given a brand guideline with multiple criteria and additional free-text guidance, your task is to create a set of precise Yes/No questions to check for compliance. This is for a Brand Alignment Scorecard (BAS).
@@ -306,7 +313,7 @@ Avoid showing any text other than the brand logo. Do not show the product in a b
 {additional_guidance}
 
 **Answer:**
-"""
+"""  # noqa: E501
 
 RUBRIC_VALIDATOR_PROMPT = """
 # Instructions
@@ -336,17 +343,28 @@ Question: [Question Text]
 Verdict: [Yes|No|N/A]
 Justification: [Brief explanation for the verdict]
 </question>
-"""
+"""  # noqa: E501
 
 _QUESTION_BLOCK_REGEX = re.compile(r"<question>(.*?)</question>", re.DOTALL)
-_QUESTION_REGEX = re.compile(r"Question:(.*?)Verdict:", re.DOTALL | re.IGNORECASE)
+_QUESTION_REGEX = re.compile(
+  r"Question:(.*?)Verdict:",
+  re.DOTALL | re.IGNORECASE,
+)
 _VERDICT_REGEX = re.compile(r"Verdict:\s*(Yes|No|N/A)", re.IGNORECASE)
-_JUSTIFICATION_REGEX = re.compile(r"Justification:(.*)", re.DOTALL | re.IGNORECASE)
+_JUSTIFICATION_REGEX = re.compile(
+  r"Justification:(.*)",
+  re.DOTALL | re.IGNORECASE,
+)
 
 
 def _parse_json_to_rubrics(json_response: str):
   """Custom parsing function for the rubric generation step (Yes/No)."""
-  clean_response = re.sub(r"(.*```json|```.*)", "", json_response.strip(), flags=re.DOTALL)
+  clean_response = re.sub(
+    r"(.*```json|```.*)",
+    "",
+    json_response.strip(),
+    flags=re.DOTALL,
+  )
   try:
     data = json.loads(clean_response)
     rubrics = []
@@ -409,7 +427,8 @@ def _compute_scores_from_result(df: pd.DataFrame, guideline: Guideline | None):
     for rubric in rubrics:
       verdict_dict = verdicts.get(rubric.question.lower(), {})
       verdict = verdict_dict.get("verdict", "no verdict")
-      justification = verdict_dict.get("justification", rubric.gt_justification)  # backwards compatibility
+      # backwards compatibility
+      justification = verdict_dict.get("justification", rubric.gt_justification)
 
       gt_answer = rubric.gt_answer
       if severity_map.get(rubric.criterion_id, "") == Severity.BLOCKER:
@@ -485,7 +504,13 @@ class EvalService:
     self.storage_client = storage.Client(project=project_id)
     self.bucket = self.storage_client.bucket(bucket_name)
 
-  def _get_asset_type(self, asset_uri: str) -> Literal["video", "image", "unknown"]:
+  def _get_asset_type(
+    self, asset_uri: str
+  ) -> Literal[
+    "video",
+    "image",
+    "unknown",
+  ]:
     """Determines if the asset is a video or image based on MIME type."""
     mime_type = _get_mime_type(asset_uri)
     if mime_type.startswith("video/"):
@@ -494,21 +519,37 @@ class EvalService:
       return "image"
     return "unknown"
 
-  def _filter_relevant_criteria(self, all_criteria: list[Criterion], asset_type: str) -> list[Criterion]:
-    """Uses an LLM to filter a list of criteria to only those relevant to the asset type."""
+  def _filter_relevant_criteria(
+    self,
+    all_criteria: list[Criterion],
+    asset_type: str,
+  ) -> list[Criterion]:
+    """Ffilter a list of criteria to only those relevant for the asset."""
     if not all_criteria or asset_type == "unknown":
       return all_criteria
 
     criteria_dict_list = [
-      {"criterion_id": c.criterion_id, "criterion_value": c.criterion_value, "severity": c.severity.name}
+      {
+        "criterion_id": c.criterion_id,
+        "criterion_value": c.criterion_value,
+        "severity": c.severity.name,
+      }
       for c in all_criteria
     ]
     criteria_json = json.dumps(criteria_dict_list, indent=2)
-    prompt = CRITERIA_FILTERING_PROMPT.format(asset_type=asset_type, criteria_json=criteria_json)
+    prompt = CRITERIA_FILTERING_PROMPT.format(
+      asset_type=asset_type,
+      criteria_json=criteria_json,
+    )
 
     try:
       response = self.filtering_model.generate_content(prompt)
-      clean_response = re.sub(r"(.*```json|```.*)", "", response.text.strip(), flags=re.DOTALL)
+      clean_response = re.sub(
+        r"(.*```json|```.*)",
+        "",
+        response.text.strip(),
+        flags=re.DOTALL,
+      )
       result_json = json.loads(clean_response)
       relevant_ids = set(result_json.get("relevant_criterion_ids", []))
 
@@ -534,7 +575,7 @@ class EvalService:
     user_id: str,
     app_name: str,
   ) -> AssetEvaluation:
-    """Evaluates a single visual asset against a set of guidelines using the Vertex AI Eval Service."""
+    """Evaluates a single visual asset against a set of guidelines."""
     asset_id = asset.asset_id
     asset_uri = asset.asset_uri
     prompt = asset.asset_prompt or "No prompt"
@@ -614,7 +655,10 @@ class EvalService:
       final_score=asset_final_score,
     )
 
-  def _run_batch_evaluation(self, batch_dataset: pd.DataFrame) -> pd.DataFrame | None:
+  def _run_batch_evaluation(
+    self,
+    batch_dataset: pd.DataFrame,
+  ) -> pd.DataFrame | None:
     """Runs evaluation for a single batch of rubrics with retry logic."""
     max_retries = 2
     backoff_factor = 2
@@ -629,8 +673,13 @@ class EvalService:
 
     for attempt in range(max_retries):
       try:
-        eval_result = eval_task.evaluate(response_column_name="generated_asset", retry_timeout=300)
-        logger.info(f"Successfully evaluated batch with {batch_size} rubrics on attempt {attempt + 1}.")
+        eval_result = eval_task.evaluate(
+          response_column_name="generated_asset",
+          retry_timeout=300,
+        )
+        logger.info(
+          f"Successfully evaluated batch with {batch_size} rubrics on attempt {attempt + 1}.",
+        )
         return eval_result.metrics_table
       except (exceptions.ResourceExhausted, exceptions.DeadlineExceeded) as e:
         if attempt < max_retries - 1:
@@ -640,10 +689,14 @@ class EvalService:
           )
           time.sleep(delay)
         else:
-          logger.error(f"Failed to evaluate batch after {max_retries} attempts. Error: {e}")
+          logger.error(
+            f"Failed to evaluate batch after {max_retries} attempts. Error: {e}",
+          )
           return None
       except Exception as e:
-        logger.error(f"An unexpected error occurred on batch attempt {attempt + 1}: {e}")
+        logger.error(
+          f"An unexpected error occurred on batch attempt {attempt + 1}: {e}",
+        )
         return None
     return None
 
@@ -711,7 +764,10 @@ class EvalService:
           r.guideline_id = guideline_id
 
         serialized_rubrics = [r.model_dump() for r in rubrics]
-        blob.upload_from_string(json.dumps(serialized_rubrics, indent=2), content_type="application/json")
+        blob.upload_from_string(
+          json.dumps(serialized_rubrics, indent=2),
+          content_type="application/json",
+        )
         logger.info(f"Saved generated rubrics to cache: {blob.name}")
       except Exception as e:
         logger.error(f"Failed to save rubrics to cache: {e}")

@@ -51,6 +51,7 @@ The core evaluation techniques include:
 
 import asyncio
 import concurrent.futures
+import functools
 import hashlib
 import json
 import logging
@@ -72,6 +73,7 @@ from vertexai.preview.evaluation import (
   RubricGenerationConfig,
 )
 
+from backend.core.config import settings
 from backend.core.database import AsyncSessionLocal
 from backend.core.models import (
   AssetEvaluation,
@@ -469,71 +471,73 @@ class EvalService:
     """Retrieves rubrics from local cache or Database."""
 
     # 1. Check local cache
-
     if cache_key in self._local_rubric_cache:
       logger.debug(f"Rubric cache hit (local): {cache_key}")
-
       return self._local_rubric_cache[cache_key]
 
     # 2. Check Database
-
     try:
-      async with AsyncSessionLocal() as session:
-        repo = GeneratedRubricRepository(session)
+      session = None
+      if settings.DATABASE_TYPE == "postgres":
+        session = AsyncSessionLocal()
 
+      try:
+        repo = GeneratedRubricRepository(session)
         data = await repo.get(cache_key)
 
         if data:
           rubrics_data = data.get("rubrics", [])
-
           rubrics = [CriterionRubric(**r) for r in rubrics_data]
 
           # Update local cache
-
           self._local_rubric_cache[cache_key] = rubrics
-
           logger.debug(f"Rubric cache hit (DB): {cache_key}")
-
           return rubrics
+      finally:
+        if session:
+          await session.close()
 
     except Exception as e:
       logger.warning(f"Failed to read from DB rubric cache: {e}")
 
     return None
 
-    async def _save_rubrics_to_cache(
-      self,
-      cache_key: str,
-      rubrics: list[CriterionRubric],
-      guideline_id: str,
-      criteria: list[Criterion],
-      additional_guidance: str,
-    ):
-      """Saves rubrics to local cache and Database."""
+  async def _save_rubrics_to_cache(
+    self,
+    cache_key: str,
+    rubrics: list[CriterionRubric],
+    guideline_id: str,
+    criteria: list[Criterion],
+    additional_guidance: str,
+  ):
+    """Saves rubrics to local cache and Database."""
 
-      # 1. Update local cache
+    # 1. Update local cache
+    self._local_rubric_cache[cache_key] = rubrics
 
-      self._local_rubric_cache[cache_key] = rubrics
-
-      # 2. Save to Database
+    # 2. Save to Database
+    try:
+      session = None
+      if settings.DATABASE_TYPE == "postgres":
+        session = AsyncSessionLocal()
 
       try:
-        async with AsyncSessionLocal() as session:
-          repo = GeneratedRubricRepository(session)
+        repo = GeneratedRubricRepository(session)
+        data = {
+          "guideline_id": guideline_id,
+          "rubrics": [r.model_dump(mode="json") for r in rubrics],
+          "additional_guidance": additional_guidance,
+          "criteria_ids": [c.criterion_id for c in criteria],
+        }
 
-          data = {
-            "guideline_id": guideline_id,
-            "rubrics": [r.model_dump(mode="json") for r in rubrics],
-            "additional_guidance": additional_guidance,
-            "criteria_ids": [c.criterion_id for c in criteria],
-          }
+        await repo.set(cache_key, data)
+        logger.debug(f"Saved rubrics to DB cache: {cache_key}")
+      finally:
+        if session:
+          await session.close()
 
-          await repo.set(cache_key, data)
-
-          logger.debug(f"Saved rubrics to DB cache: {cache_key}")
-
-      except Exception as e:
-        logger.warning(f"Failed to save rubrics to DB cache: {e}")
+    except Exception as e:
+      logger.warning(f"Failed to save rubrics to DB cache: {e}")
 
   async def _get_bas_rubrics(
     self,
@@ -569,7 +573,10 @@ class EvalService:
       generated_video_json_str = create_multimodal_json_string([asset_uri])
       eval_dataset = pd.DataFrame([{"asset": generated_video_json_str}])
 
-      eval_dataset_with_rubrics = self.gecko_metric.generate_rubrics(eval_dataset)
+      loop = asyncio.get_running_loop()
+      eval_dataset_with_rubrics = await loop.run_in_executor(
+        None, functools.partial(self.gecko_metric.generate_rubrics, eval_dataset)
+      )
 
       if eval_dataset_with_rubrics.empty or "rubrics_internal" not in eval_dataset_with_rubrics.columns:
         logger.warning("No rubrics were generated.")
@@ -604,13 +611,18 @@ class EvalService:
     guideline_verdicts = []
     guideline_scores = []
     asset_type = self._get_asset_type(asset_uri)
+    loop = asyncio.get_running_loop()
 
     # Step 1: Evaluate for DSG + GQM (Prompt Adherence & Quality)
-    dsg_score, dsg_verdicts = self._run_evaluation_task(
-      prompt_template=DSG_RUBRIC_GENERATION_PROMPT,
-      prompt_params={"source_prompt": source_prompt},
-      asset_uri=asset_uri,
-      guideline_id="dsg_prompt_adherence",
+    dsg_score, dsg_verdicts = await loop.run_in_executor(
+      None,
+      functools.partial(
+        self._run_evaluation_task,
+        prompt_template=DSG_RUBRIC_GENERATION_PROMPT,
+        prompt_params={"source_prompt": source_prompt},
+        asset_uri=asset_uri,
+        guideline_id="dsg_prompt_adherence",
+      ),
     )
     guideline_verdicts.append(
       GuidelineVerdict(
@@ -666,16 +678,20 @@ class EvalService:
         guideline_scores.append(0.0)
         continue
 
-      bas_score, bas_verdicts = self._run_evaluation_task(
-        prompt_template=BAS_RUBRIC_GENERATION_PROMPT,
-        prompt_params={
-          "criteria": criteria_str,
-          "additional_guidance": additional_guidance or "None",
-        },
-        asset_uri=asset_uri,
-        guideline_id=filtered_guideline.guideline_id,
-        guideline=filtered_guideline,
-        precomputed_rubrics=bas_rubrics,
+      bas_score, bas_verdicts = await loop.run_in_executor(
+        None,
+        functools.partial(
+          self._run_evaluation_task,
+          prompt_template=BAS_RUBRIC_GENERATION_PROMPT,
+          prompt_params={
+            "criteria": criteria_str,
+            "additional_guidance": additional_guidance or "None",
+          },
+          asset_uri=asset_uri,
+          guideline_id=filtered_guideline.guideline_id,
+          guideline=filtered_guideline,
+          precomputed_rubrics=bas_rubrics,
+        ),
       )
       guideline_verdicts.append(
         GuidelineVerdict(

@@ -320,7 +320,7 @@ class TestVideoGenerationEndpoints:
     # Check that we get either validation error or success (since mock accepts anything)
     assert response.status_code in [
       status.HTTP_201_CREATED,
-      status.HTTP_422_UNPROCESSABLE_ENTITY,
+      status.HTTP_422_UNPROCESSABLE_CONTENT,
       status.HTTP_500_INTERNAL_SERVER_ERROR,
     ]
 
@@ -336,7 +336,7 @@ class TestVideoGenerationEndpoints:
 
     # Should fail validation or return server error for invalid input
     assert response.status_code in [
-      status.HTTP_422_UNPROCESSABLE_ENTITY,
+      status.HTTP_422_UNPROCESSABLE_CONTENT,
       status.HTTP_500_INTERNAL_SERVER_ERROR,
     ]
 
@@ -345,4 +345,4 @@ class TestVideoGenerationEndpoints:
     response = test_client.post("/api/v1/videos", json={"aspect_ratio": "landscape"})
 
     # Should fail validation
-    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT

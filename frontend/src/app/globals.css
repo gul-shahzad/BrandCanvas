@@ -61,6 +61,16 @@
     --chart-4: var(--google-green);
     --chart-5: var(--google-gray-500);
     --radius: 0.5rem;
+    
+    /* Sidebar - Light Mode */
+    --sidebar-background: var(--google-gray-100);
+    --sidebar-foreground: var(--google-gray-900);
+    --sidebar-primary: var(--google-blue);
+    --sidebar-primary-foreground: var(--white);
+    --sidebar-accent: var(--google-gray-200);
+    --sidebar-accent-foreground: var(--google-gray-900);
+    --sidebar-border: var(--google-gray-300);
+    --sidebar-ring: var(--google-blue);
   }
 
   .dark {
@@ -88,6 +98,16 @@
     --chart-3: var(--google-yellow);
     --chart-4: var(--google-green);
     --chart-5: var(--google-gray-500);
+
+    /* Sidebar - Dark Mode */
+    --sidebar-background: var(--google-gray-800);
+    --sidebar-foreground: var(--white);
+    --sidebar-primary: var(--google-blue);
+    --sidebar-primary-foreground: var(--white);
+    --sidebar-accent: var(--google-gray-700);
+    --sidebar-accent-foreground: var(--white);
+    --sidebar-border: var(--google-gray-700);
+    --sidebar-ring: var(--google-blue);
   }
 }
 

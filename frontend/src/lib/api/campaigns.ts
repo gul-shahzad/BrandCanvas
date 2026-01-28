@@ -128,8 +128,15 @@ export class CampaignsAPIClient extends AuthenticatedAPIClient {
     });
 
     if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.detail || 'Failed to evaluate campaign');
+      // Handle non-JSON errors (e.g., 504 Gateway Timeout from proxy/LB)
+      const contentType = response.headers.get('content-type');
+      if (contentType && contentType.includes('application/json')) {
+        const error = await response.json();
+        throw new Error(error.detail || 'Failed to evaluate campaign');
+      } else {
+        const errorText = await response.text();
+        throw new Error(errorText || `Failed to evaluate campaign (${response.status})`);
+      }
     }
 
     return response.json();

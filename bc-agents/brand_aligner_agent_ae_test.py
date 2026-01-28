@@ -53,7 +53,8 @@ async def main():
   #   session_id=remote_session["id"],
   #   message="""evaluate room_video.mp4 against cymbal_guidelines.pdf.
   #   Note that room_video.mp4 was created using room.jpg and the prompt "pan across the image in a slow fashion".
-  #   For this evaluation run, ensure that "no additional props nor entities" are present in the generated video that were not present in the source image.""",
+  #   For this evaluation run, ensure that "no additional props nor entities" are present in the generated video that
+  #   were not present in the source image.""",
   # ):
   #   print(event)
 

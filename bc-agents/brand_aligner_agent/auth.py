@@ -48,7 +48,9 @@ if not all(
   ]
 ):
   raise OSError(
-    "Required environment variables for auth are not set. Please set AUTH_ID, MODE, OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET, OAUTH_TOKEN_URI and OAUTH_AUTH_URI_BASE."
+    "Required environment variables for auth are not set. "
+    "Please set AUTH_ID, MODE, OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET, "
+    "OAUTH_TOKEN_URI and OAUTH_AUTH_URI_BASE."
   )
 
 
