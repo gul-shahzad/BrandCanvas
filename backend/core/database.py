@@ -12,12 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import logging
 import asyncio
+import logging
 from collections.abc import AsyncGenerator
 
-from google.cloud.sql.connector import Connector, IPTypes
 from google.cloud import firestore
+from google.cloud.sql.connector import Connector, IPTypes
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from backend.core.config import settings

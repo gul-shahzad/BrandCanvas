@@ -12,13 +12,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from unittest.mock import AsyncMock, MagicMock, patch
+
 import pytest
-from unittest.mock import MagicMock, AsyncMock, patch
 from fastapi.testclient import TestClient
-from backend.main import app
-from backend.core.models import Guideline, GuidelineStatus, Category, Criterion
+
 from backend.core.database import get_db
+from backend.core.models import Category, Criterion, Guideline, GuidelineStatus
 from backend.core.repositories import GuidelineRepository
+from backend.main import app
 
 client = TestClient(app)
 

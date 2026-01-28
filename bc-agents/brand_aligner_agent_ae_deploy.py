@@ -12,14 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import os
 import json
 import vertexai
-
+from brand_aligner_agent.agent import root_agent
 from dotenv import load_dotenv
 from vertexai import agent_engines
-from brand_aligner_agent.agent import root_agent
-
 
 load_dotenv(override=True)
 PROJECT_ID = os.getenv("GOOGLE_CLOUD_PROJECT")
@@ -39,7 +36,7 @@ adk_app = agent_engines.AdkApp(
 )
 
 if os.path.exists(".agent_engine_resource.json"):
-  with open(".agent_engine_resource.json", "r") as f:
+  with open(".agent_engine_resource.json") as f:
     app_resource_data = json.load(f)
     existing_resource_name = app_resource_data.get("resource_name")
 else:

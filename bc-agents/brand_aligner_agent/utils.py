@@ -13,15 +13,14 @@
 # limitations under the License.
 
 import io
+import json
 import logging
+import os
+import re
+
 import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
-import os
-import json
-import re
-from typing import Optional
-
 from google import genai
 from google.adk.agents.callback_context import CallbackContext
 from google.adk.models import LlmResponse
@@ -67,7 +66,7 @@ def _text_progress_bar(percent: float, length: int = 20) -> str:
   return f"[{'\u2588' * filled_len}{'\u2591' * (length - filled_len)}]"
 
 
-def after_model_callback(callback_context: CallbackContext, llm_response: LlmResponse) -> Optional[LlmResponse]:
+def after_model_callback(callback_context: CallbackContext, llm_response: LlmResponse) -> LlmResponse | None:
   """Appends a progress bar to the agent's response."""
   original_text = ""
   if llm_response.content and llm_response.content.parts:
@@ -129,7 +128,7 @@ def after_model_callback(callback_context: CallbackContext, llm_response: LlmRes
   return None
 
 
-async def generate_radar_chart(evaluation: AssetEvaluation) -> Optional[bytes]:
+async def generate_radar_chart(evaluation: AssetEvaluation) -> bytes | None:
   """Generates a detailed radar chart for the asset evaluation."""
 
   # 1. Collect all unique categories from the evaluation verdicts, ignoring n/a

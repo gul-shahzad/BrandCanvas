@@ -15,7 +15,6 @@
 import base64
 import json
 import os
-from typing import Dict, Optional, Union
 
 from fastapi.openapi.models import OAuth2, OAuthFlowAuthorizationCode, OAuthFlows
 from google.adk.auth.auth_credential import AuthCredential, AuthCredentialTypes, OAuth2Auth
@@ -48,7 +47,7 @@ if not all(
     OAUTH_AUTH_URI_BASE,
   ]
 ):
-  raise EnvironmentError(
+  raise OSError(
     "Required environment variables for auth are not set. Please set AUTH_ID, MODE, OAUTH_CLIENT_ID, OAUTH_CLIENT_SECRET, OAUTH_TOKEN_URI and OAUTH_AUTH_URI_BASE."
   )
 
@@ -95,7 +94,7 @@ def _get_encoded_email_from_token(token: str) -> str:
   return encoded_email
 
 
-def _get_token_from_state(tool_context: ToolContext, key: str) -> Optional[str]:
+def _get_token_from_state(tool_context: ToolContext, key: str) -> str | None:
   """Helper to get token from tool context state."""
   token = tool_context.state.get(key)
   if token:
@@ -105,7 +104,7 @@ def _get_token_from_state(tool_context: ToolContext, key: str) -> Optional[str]:
   return token
 
 
-def get_user_id(tool_context: ToolContext) -> Union[str, Dict[str, str]]:
+def get_user_id(tool_context: ToolContext) -> str | dict[str, str]:
   """Retrieves the user's id to use in the agent's operations."""
   # Gemini Enterprise logic - auth flow already finished!
   token = _get_token_from_state(tool_context, AUTH_ID) or _get_token_from_state(tool_context, f"temp:{AUTH_ID}")

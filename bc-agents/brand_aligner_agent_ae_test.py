@@ -13,13 +13,12 @@
 # limitations under the License.
 
 import asyncio
-import os
 import json
-import vertexai
+import os
 
+import vertexai
 from dotenv import load_dotenv
 from vertexai import agent_engines
-
 
 load_dotenv(override=True)
 PROJECT_ID = os.getenv("GOOGLE_CLOUD_PROJECT")
@@ -34,7 +33,7 @@ vertexai.init(
 
 
 async def main():
-  with open(".agent_engine_resource.json", "r") as f:
+  with open(".agent_engine_resource.json") as f:
     resource_data = json.load(f)
     remote_app_resource_name = resource_data["resource_name"]
 

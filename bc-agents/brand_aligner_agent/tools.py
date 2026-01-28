@@ -15,14 +15,13 @@
 import asyncio
 import json
 import os
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from datetime import UTC, datetime
+from typing import Any
 
 from google.adk.agents.callback_context import CallbackContext
-from google.adk.models import LlmResponse, LlmRequest
+from google.adk.models import LlmRequest, LlmResponse
 from google.adk.sessions import Session
 from google.adk.tools import ToolContext
-
 from google.cloud import storage
 from google.cloud.storage import Blob
 from google.genai import types
@@ -36,7 +35,7 @@ from .models import (
   Severity,
 )
 from .services import EvalService, GuidelineService
-from .utils import logger, generate_radar_chart
+from .utils import generate_radar_chart, logger
 
 # --- Environment Variables ---
 PROJECT_ID = os.getenv("PROJECT_ID") or os.getenv("GOOGLE_CLOUD_PROJECT")
@@ -53,7 +52,7 @@ if not all(
     GCS_BUCKET,
   ]
 ):
-  raise EnvironmentError(
+  raise OSError(
     "Required environment variables for services are not set. Please set PROJECT_ID, LOCATION, MODEL_NAME and GCS_BUCKET."
   )
 guideline_service = GuidelineService(project_id=PROJECT_ID, location=LOCATION, model_name=MODEL_NAME)
@@ -63,7 +62,7 @@ bucket = storage_client.bucket(GCS_BUCKET)
 
 
 # --- Tool Definitions ---
-async def save_files_as_artifacts(callback_context: CallbackContext, llm_request: LlmRequest) -> Optional[LlmResponse]:
+async def save_files_as_artifacts(callback_context: CallbackContext, llm_request: LlmRequest) -> LlmResponse | None:
   """
   Inspects the LLM request for user-uploaded files and saves them as artifacts.
   """
@@ -120,10 +119,10 @@ async def _append_to_session_state(key: str, value: Any, context: CallbackContex
 
 
 async def save_plan_to_state_tool(
-  guideline_files: List[str],
-  asset_files: List[str],
+  guideline_files: list[str],
+  asset_files: list[str],
   tool_context: ToolContext,
-  additional_guidance: Optional[str] = None,
+  additional_guidance: str | None = None,
 ) -> str:
   """Saves the evaluation plan to the session state."""
   tool_context.state["guideline_files"] = guideline_files
@@ -249,7 +248,7 @@ async def search_user_files_tool(tool_context: ToolContext) -> dict[str, list[st
   return {"gcs_files": files}
 
 
-async def _get_processed_guideline(gcs_uri: str) -> Tuple[Optional[Guideline], Optional[Blob]]:
+async def _get_processed_guideline(gcs_uri: str) -> tuple[Guideline | None, Blob | None]:
   """
   Retrieves the latest processed guideline output for a given guideline gcs_uri.
   Returns the Guideline object if found, otherwise None.
@@ -272,7 +271,7 @@ async def _get_processed_guideline(gcs_uri: str) -> Tuple[Optional[Guideline], O
   return (Guideline.model_validate(guideline_data), latest_blob)
 
 
-async def _process_single_guideline(user_id: str, gcs_uri: str, tool_context: ToolContext) -> Dict[str, Any]:
+async def _process_single_guideline(user_id: str, gcs_uri: str, tool_context: ToolContext) -> dict[str, Any]:
   """Helper to process one guideline file, checking for a pre-processed version first."""
   file_name_ext = os.path.basename(gcs_uri)
   file_name, _ = os.path.splitext(file_name_ext)
@@ -372,8 +371,8 @@ async def _evaluate_single_asset(
   asset_name: str,
   asset_id: str,
   category: str,
-  asset_prompt: Optional[str] = "",
-  video_reference_image_uris: Optional[List[str]] = [],
+  asset_prompt: str | None = "",
+  video_reference_image_uris: list[str] | None = [],
 ) -> AssetEvaluation:
   """Helper to evaluate one asset from GCS against the processed guidelines."""
   logger.info(f"Evaluating asset: {asset_uri}")
@@ -412,7 +411,7 @@ async def _evaluate_single_asset(
     evaluation.model_dump_json(),
   )
 
-  timestamp = datetime.now(timezone.utc).isoformat()
+  timestamp = datetime.now(UTC).isoformat()
   eval_report_name = f"eval_{asset.asset_id}_{timestamp}.json"
   upload_blob = bucket.blob(f"{tool_context.session.app_name}/{user_id}/{tool_context.session.id}/{eval_report_name}")
   upload_blob.upload_from_string(
@@ -502,8 +501,8 @@ def _format_evaluation_string(asset_evaluation: AssetEvaluation) -> str:
 
 async def asset_evaluator_tool(
   tool_context: ToolContext,
-  assets: List[Dict[str, Any]],
-) -> List[str]:
+  assets: list[dict[str, Any]],
+) -> list[str]:
   """
   Evaluates multiple assets from GCS in parallel and returns formatted reports.
   """
@@ -535,7 +534,7 @@ async def asset_evaluator_tool(
   return formatted_reports
 
 
-def _get_user_id(tool_context: ToolContext) -> Tuple[bool, str]:
+def _get_user_id(tool_context: ToolContext) -> tuple[bool, str]:
   """Retrieves the user's id to use in the agent's operations, along with whether to continue processing or not."""
   user_id = get_user_id(tool_context)
 

@@ -117,7 +117,6 @@ async def test_audio_flag_in_config():
 
 if __name__ == "__main__":
   import os
-  import sys
 
   os.environ["GOOGLE_CLOUD_PROJECT"] = "test-project"
   os.environ["GOOGLE_CLOUD_LOCATION"] = "global"

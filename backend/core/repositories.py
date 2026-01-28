@@ -12,28 +12,28 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from typing import Generic, Type, TypeVar
-from datetime import datetime, UTC
+from datetime import UTC, datetime
+from typing import Generic, TypeVar
 
 from pydantic import BaseModel
-from sqlalchemy import select, delete, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
 from backend.core.database import get_firestore_db
-from backend.core.tables import (
-  AssetGroupTable,
-  CampaignTable,
-  GuidelineTable,
-  ReportTable,
-  FeedbackTable,
-)
 from backend.core.models import (
   AssetGroup,
   Campaign,
+  Feedback,
   Guideline,
   Report,
-  Feedback,
+)
+from backend.core.tables import (
+  AssetGroupTable,
+  CampaignTable,
+  FeedbackTable,
+  GuidelineTable,
+  ReportTable,
 )
 
 ModelType = TypeVar("ModelType", bound=BaseModel)
@@ -43,7 +43,7 @@ TableType = TypeVar("TableType")
 
 
 class SQLBaseRepository(Generic[ModelType, TableType]):
-  def __init__(self, session: AsyncSession, model_cls: Type[ModelType], table_cls: Type[TableType]):
+  def __init__(self, session: AsyncSession, model_cls: type[ModelType], table_cls: type[TableType]):
     self.session = session
     self.model_cls = model_cls
     self.table_cls = table_cls
@@ -115,7 +115,7 @@ class SQLBaseRepository(Generic[ModelType, TableType]):
 
 
 class FirestoreBaseRepository(Generic[ModelType]):
-  def __init__(self, collection_name: str, model_cls: Type[ModelType]):
+  def __init__(self, collection_name: str, model_cls: type[ModelType]):
     self.db = get_firestore_db()
     self.collection_name = collection_name
     self.model_cls = model_cls

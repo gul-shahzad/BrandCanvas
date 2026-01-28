@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.auth import get_current_user_multi
 from backend.core.config import settings
-from backend.core.database import get_db, AsyncSessionLocal
+from backend.core.database import AsyncSessionLocal, get_db
 from backend.core.models import (
   Campaign,
   CampaignCreateRequest,
@@ -35,9 +35,9 @@ from backend.core.models import (
   ReportStatus,
 )
 from backend.core.repositories import (
+  AssetGroupRepository,
   CampaignRepository,
   ReportRepository,
-  AssetGroupRepository,
 )
 from backend.eval.service import EvalService
 

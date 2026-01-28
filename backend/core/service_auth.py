@@ -16,7 +16,6 @@
 
 import json
 import logging
-from typing import Optional
 
 from fastapi import HTTPException, status
 from google.auth.transport import requests
@@ -30,8 +29,8 @@ class ServiceAuth:
 
   def __init__(
     self,
-    expected_audience: Optional[str] = None,
-    allowed_service_accounts: Optional[list[str]] = None,
+    expected_audience: str | None = None,
+    allowed_service_accounts: list[str] | None = None,
   ):
     """
     Initialize service-to-service authentication.
@@ -43,7 +42,7 @@ class ServiceAuth:
     self.expected_audience = expected_audience
     self.allowed_service_accounts = allowed_service_accounts or []
 
-  def verify_service_token(self, bearer_token: str, audience: Optional[str] = None) -> dict:
+  def verify_service_token(self, bearer_token: str, audience: str | None = None) -> dict:
     """
     Verify a Cloud Run service account OIDC token.
 
@@ -154,7 +153,7 @@ class ServiceAuth:
       ) from e
 
   def verify_service_to_service_auth(
-    self, bearer_token: str, user_context_header: str, audience: Optional[str] = None
+    self, bearer_token: str, user_context_header: str, audience: str | None = None
   ) -> dict:
     """
     Verify service-to-service authentication and extract user context.
@@ -190,8 +189,8 @@ class ServiceAuth:
 
 
 def get_service_auth(
-  expected_audience: Optional[str] = None,
-  allowed_service_accounts: Optional[list[str]] = None,
+  expected_audience: str | None = None,
+  allowed_service_accounts: list[str] | None = None,
 ) -> ServiceAuth:
   """
   Factory function to create a ServiceAuth instance.

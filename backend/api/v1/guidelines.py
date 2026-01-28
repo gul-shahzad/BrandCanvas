@@ -14,26 +14,25 @@
 
 import asyncio
 import logging
-from typing import Optional
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from google import genai
 from google.cloud import storage
 from google.genai import types
-from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.auth import get_current_user_multi
 from backend.core.config import settings
-from backend.core.database import get_db, AsyncSessionLocal
+from backend.core.database import AsyncSessionLocal, get_db
 from backend.core.models import (
   Category,
+  CreateGuidelineFromGCSRequest,
   Criterion,
   Guideline,
   GuidelineStatus,
-  CreateGuidelineFromGCSRequest,
 )
 from backend.core.repositories import GuidelineRepository
 
@@ -343,12 +342,12 @@ async def create_manual_guideline(
 
 
 class UpdateGuidelineRequest(BaseModel):
-  name: Optional[str] = None
-  description: Optional[str] = None
-  applicable_categories: Optional[list[Category]] = None
-  gcs_path: Optional[str] = None
-  content_type: Optional[str] = None
-  criteria: Optional[list[Criterion]] = None
+  name: str | None = None
+  description: str | None = None
+  applicable_categories: list[Category] | None = None
+  gcs_path: str | None = None
+  content_type: str | None = None
+  criteria: list[Criterion] | None = None
 
 
 @router.put(

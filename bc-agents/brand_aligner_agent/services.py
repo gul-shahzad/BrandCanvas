@@ -37,7 +37,6 @@ from vertexai.preview.evaluation import (
   RubricGenerationConfig,
 )
 
-from .utils import logger
 from .models import (
   Asset,
   AssetEvaluation,
@@ -50,7 +49,7 @@ from .models import (
   GuidelineVerdict,
   Severity,
 )
-
+from .utils import logger
 
 # --- Guideline Service ---
 

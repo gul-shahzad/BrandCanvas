@@ -58,12 +58,11 @@ import mimetypes
 import re
 import time
 from typing import Literal
-from datetime import datetime, UTC
 
-from google.api_core import exceptions
 import numpy as np
 import pandas as pd
 import vertexai
+from google.api_core import exceptions
 from vertexai.generative_models import GenerativeModel
 from vertexai.preview.evaluation import (
   CustomOutputConfig,
@@ -72,13 +71,10 @@ from vertexai.preview.evaluation import (
   RubricBasedMetric,
   RubricGenerationConfig,
 )
-from sqlalchemy import select
 
 from backend.core.database import AsyncSessionLocal
-from backend.core.repositories import GeneratedRubricRepository
 from backend.core.models import (
   AssetEvaluation,
-  AssetGroup,
   Campaign,
   CampaignEvaluationResult,
   Criterion,
@@ -88,6 +84,7 @@ from backend.core.models import (
   GuidelineVerdict,
   Severity,
 )
+from backend.core.repositories import GeneratedRubricRepository
 
 logger = logging.getLogger(__name__)
 
