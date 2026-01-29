@@ -35,7 +35,7 @@ graph TD
         %% Data & Storage
         subgraph DataLayer [Data Persistence]
             style DataLayer fill:#e8f5e9,stroke:#2e7d32,color:black
-            Firestore[("Firestore<br/>Metadata & NoSQL")]
+            Firestore[("Firestore /<br/>CloudSQL for PostgreSQL")]
             GCS[("Cloud Storage<br/>Media Assets")]
         end
 
@@ -85,7 +85,7 @@ Brand Canvas is a microservices-based application built on Google Cloud Platform
 
 ```
 ┌─────────────────┐     ┌──────────────────┐     ┌─────────────────┐
-│   React SPA     │────▶│  FastAPI Backend │────▶│  Google Cloud   │
+│   Next.js App   │────▶│  FastAPI Backend │────▶│  Google Cloud   │
 │   (Frontend)    │     │    (Python)      │     │    Services     │
 └─────────────────┘     └──────────────────┘     └─────────────────┘
                               │                          │
@@ -93,20 +93,20 @@ Brand Canvas is a microservices-based application built on Google Cloud Platform
                               │
                               ▼
                         ┌──────────────┐          ┌──────────────┐
-                        │   Firestore  │          │  GCS Storage │
-                        │  (Metadata)  │          │ (Media Files)│
+                        │ Firestore /  │          │  GCS Storage │
+                        │  Cloud SQL   │          │ (Media Files)│
                         └──────────────┘          └──────────────┘
 ```
 
 ## Tech Stack
 
 ### Frontend
-- **Framework**: React 18 with TypeScript
+- **Framework**: React 18 with TypeScript (Next.js 15)
 - **State Management**: React Context + Hooks
 - **Styling**: Tailwind CSS
-- **Build Tool**: Vite
-- **HTTP Client**: Axios
-- **UI Components**: Custom component library
+- **Build Tool**: Next.js (Turbopack)
+- **HTTP Client**: Axios / Fetch
+- **UI Components**: Radix UI + Lucide React
 
 ### Backend
 - **Framework**: FastAPI (Python 3.10+)
@@ -120,17 +120,17 @@ Brand Canvas is a microservices-based application built on Google Cloud Platform
 - **Platform**: Google Cloud Platform (GCP)
 - **Storage**: Google Cloud Storage (GCS)
 - **AI Models**:
-  - Gemini 2.5 Pro (text analysis & evaluation)
+  - Gemini 2.5 (text analysis, evaluation & multimodal refinement)
   - Imagen 4 (image generation)
   - Veo 3 (video generation)
-- **Authentication**: Google IAM with service accounts
+- **Authentication**: Google IAM with service accounts + IAP
 - **Monitoring**: Cloud Logging & Monitoring
 
 ### Database
-- **Primary Database**: Firestore (NoSQL document database)
-- **Collections**: Assets, Guidelines, Campaigns, Reports
+- **Primary Database**: Firestore (default) or Cloud SQL for PostgreSQL
+- **Collections/Tables**: Assets, Guidelines, Campaigns, Reports, Feedback
 - **Media Storage**: Google Cloud Storage (GCS) for images, videos, and documents
-- **Real-time Updates**: Firestore's real-time synchronization capabilities
+- **Real-time Updates**: Firestore's real-time synchronization capabilities (if used)
 
 ## Service Architecture
 

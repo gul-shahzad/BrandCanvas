@@ -43,10 +43,9 @@ Brand Canvas is a comprehensive platform designed to streamline the creation and
 
 Detailed technical documentation is available in the `/docs` directory:
 
-- **[API Reference](docs/api-reference.md)** - Complete REST API documentation
-- **[Data Models](docs/data-models.md)** - Detailed data model specifications
+- **[API Reference](docs/api_reference.md)** - Complete REST API documentation
+- **[Data Models](docs/data_models.md)** - Detailed data model specifications
 - **[Architecture](docs/architecture.md)** - System architecture and technical design
-- **[Frontend Guide](docs/frontend.md)** - Frontend implementation details
 - **[Deployment Guide](docs/deployment.md)** - Production deployment instructions
 
 ## Getting Started
@@ -90,7 +89,7 @@ For a brand new deployment on GCP, use the automated bootstrap script:
    - Check for required tools (gcloud, terraform, jq)
    - Prompt for GCP project configuration
    - Create necessary GCP resources (service accounts, buckets, IAM policies)
-   - Provision a **Cloud SQL for PostgreSQL** for secure, compliant data storage
+   - Prompt to select a database backend (**Firestore** by default or **Cloud SQL for PostgreSQL**)
    - Generate configuration files:
      - `terraform/terraform.tfvars` - Terraform variables
      - `terraform/backend.tf` - State backend configuration

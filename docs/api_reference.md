@@ -39,33 +39,30 @@ Currently using session-based authentication. Future versions will support OAuth
 
 ## Asset Management
 
-### Generate Asset
+### Generate Image
 
-Create a new AI-generated asset.
+Create a new AI-generated image using Imagen.
 
-**Endpoint:** `POST /v1/assets/generate`
+**Endpoint:** `POST /v1/images`
 
 **Request Body:**
 ```json
 {
-  "name": "Summer Campaign Hero Image",
-  "category": "IMAGE",
   "prompt": "Vibrant beach scene with our product",
   "negative_prompt": "dark, gloomy, winter",
   "resolution": "1024x1024",
-  "guideline_ids": ["guide_123", "guide_456"]
+  "aspect_ratio": "1:1",
+  "number_of_images": 1,
+  "guideline_ids": ["guide_123"]
 }
 ```
 
 **Response:**
 ```json
 {
-  "asset_group_id": "asset_grp_789",
-  "asset_version_id": "asset_ver_101",
-  "name": "Summer Campaign Hero Image",
-  "category": "IMAGE",
-  "asset_uri": "gs://<BUCKET_NAME>/assets/...",
-  "thumbnail_uri": "gs://<BUCKET_NAME>/thumbnails/..."
+  "generation_type": "text_to_image",
+  "images": ["base64_string..."],
+  "metadata": {}
 }
 ```
 
@@ -73,110 +70,76 @@ Create a new AI-generated asset.
 
 Upload an existing file as a new asset.
 
-**Endpoint:** `POST /v1/assets/upload`
+**Endpoint:** `POST /v1/assets`
 
 **Request:** Multipart form data
 - `file`: The file to upload
 - `name`: Asset name
 - `category`: Asset category
-- `description`: Optional description
+- `tags`: Optional comma-separated tags
 
 **Response:**
 ```json
 {
-  "asset_group_id": "asset_grp_789",
-  "asset_version_id": "asset_ver_101",
+  "id": "asset_grp_789",
   "name": "Uploaded Asset",
   "category": "IMAGE",
-  "asset_uri": "gs://<BUCKET_NAME>/assets/..."
+  "active_version": {
+      "id": "asset_ver_101",
+      "gcs_path": "..."
+  }
 }
 ```
 
-### Create Asset Version
+### Create Asset from GCS
 
-Create a new version of an existing asset (edit flow).
+Create a new asset from a file already in Cloud Storage.
 
-**Endpoint:** `POST /v1/assets/groups/{asset_group_id}/versions`
+**Endpoint:** `POST /v1/assets/from-gcs`
 
 **Request Body:**
 ```json
 {
-  "source_version_id": "asset_ver_100",
-  "source_prompt": "Same image but with brighter colors",
-  "edit_instructions": "Increase saturation by 20%"
+  "name": "Existing Asset",
+  "category": "IMAGE",
+  "prompt": "Source prompt for the asset",
+  "gcs_path": "gs://bucket/path/to/file.png"
 }
 ```
 
-**Response:**
-```json
-{
-  "asset_version_id": "asset_ver_102",
-  "version_number": 3,
-  "status": "ACTIVE",
-  "asset_uri": "gs://<BUCKET_NAME>/assets/..."
-}
-```
-
-### List Asset Groups
+### List Assets
 
 Get all asset groups with their active versions.
 
-**Endpoint:** `GET /v1/assets/groups`
-
-**Query Parameters:**
-- `category`: Filter by category (optional)
-- `created_after`: ISO timestamp (optional)
-- `created_before`: ISO timestamp (optional)
-- `page`: Page number (default: 1)
-- `limit`: Items per page (default: 20, max: 100)
+**Endpoint:** `GET /v1/assets`
 
 **Response:**
 ```json
-{
-  "items": [
-    {
-      "asset_group_id": "asset_grp_789",
-      "name": "Summer Campaign Hero",
-      "category": "IMAGE",
-      "created_at": "2025-09-15T10:00:00Z",
-      "active_version": {
-        "asset_version_id": "asset_ver_101",
-        "version_number": 2,
-        "thumbnail_uri": "..."
-      }
+[
+  {
+    "id": "asset_grp_789",
+    "name": "Summer Campaign Hero",
+    "category": "IMAGE",
+    "active_version": {
+      "id": "asset_ver_101",
+      "gcs_path": "..."
     }
-  ],
-  "total": 45,
-  "page": 1,
-  "limit": 20
-}
+  }
+]
 ```
 
-### Get Asset Versions
+### Update Asset Group
 
-List all versions for a specific asset group.
+Update metadata for an asset group.
 
-**Endpoint:** `GET /v1/assets/groups/{asset_group_id}/versions`
+**Endpoint:** `PUT /v1/assets/{asset_group_id}`
 
-**Response:**
+**Request Body:**
 ```json
 {
-  "asset_group_id": "asset_grp_789",
-  "versions": [
-    {
-      "asset_version_id": "asset_ver_101",
-      "version_number": 2,
-      "status": "ACTIVE",
-      "created_at": "2025-09-16T14:30:00Z",
-      "source_prompt": "..."
-    },
-    {
-      "asset_version_id": "asset_ver_100",
-      "version_number": 1,
-      "status": "ARCHIVED",
-      "created_at": "2025-09-15T10:00:00Z"
-    }
-  ]
+  "name": "Updated Name",
+  "category": "VIDEO",
+  "tags": ["new", "tags"]
 }
 ```
 
@@ -230,7 +193,7 @@ Create a new AI-generated video using Veo 3.0.
 
 Poll for video generation completion.
 
-**Endpoint:** `GET /v1/videos/operations/{operation_id}`
+**Endpoint:** `GET /v1/videos/status/{operation_id}`
 
 **Response (Processing):**
 ```json
@@ -505,17 +468,16 @@ Trigger AI evaluation of campaign assets against guidelines.
 }
 ```
 
-### Submit Campaign
+### Update Campaign Status
 
-Submit campaign for approval workflow.
+Update the status of a campaign (e.g., submit for approval).
 
-**Endpoint:** `POST /v1/campaigns/{campaign_id}/submit`
+**Endpoint:** `PATCH /v1/campaigns/{campaign_id}/status`
 
 **Request Body:**
 ```json
 {
-  "reviewer_notes": "Ready for final review",
-  "target_reviewers": ["manager@company.com"]
+  "campaign_status": "PENDING_APPROVAL"
 }
 ```
 
@@ -524,8 +486,7 @@ Submit campaign for approval workflow.
 {
   "campaign_id": "camp_321",
   "status": "PENDING_APPROVAL",
-  "submitted_at": "2025-09-21T16:00:00Z",
-  "review_deadline": "2025-09-23T16:00:00Z"
+  "last_updated": "2025-09-21T16:00:00Z"
 }
 ```
 
