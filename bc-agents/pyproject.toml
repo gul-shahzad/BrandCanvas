@@ -24,3 +24,7 @@ dev = [
 
 [tool.setuptools]
 packages = ["brand_aligner_agent"]
+
+[[tool.uv.index]]
+url = "https://pypi.org/simple"
+default = true

@@ -27,11 +27,11 @@ AGENTS_JSON=$(curl -s -X GET \
 -H "X-Goog-User-Project: ${PROJECT_ID}" \
 "https://discoveryengine.googleapis.com/v1alpha/projects/${PROJECT_ID}/locations/global/collections/default_collection/engines/${GEMINI_ENTERPRISE_APP_ID}/assistants/default_assistant/agents")
 
-echo "--- Unregistering all agents with display name: ${AGENT_DISPLAY_NAME}... ---"
+echo "--- Processing agents matching: ${AGENT_DISPLAY_NAME}... ---"
 
-echo "${AGENTS_JSON}" | jq -r --arg ADN "${AGENT_DISPLAY_NAME}" '.agents[] | select(.displayName == $ADN) | .name' |
+echo "${AGENTS_JSON}" | jq -r --arg ADN "${AGENT_DISPLAY_NAME}" '.agents[] | select(.displayName == $ADN) | "\(.name)|\(.authorizationConfig.toolAuthorizations[0] // "null")"' |
 
-while IFS= read -r AGENT_RESOURCE_NAME; do
+while IFS="|" read -r AGENT_RESOURCE_NAME AUTH_ID; do
   if [ -z "$AGENT_RESOURCE_NAME" ]; then
     echo "No agent found with display name: ${AGENT_DISPLAY_NAME}"
     continue
@@ -45,5 +45,15 @@ while IFS= read -r AGENT_RESOURCE_NAME; do
   -H "X-Goog-User-Project: ${PROJECT_ID}" \
   "https://discoveryengine.googleapis.com/v1alpha/${AGENT_RESOURCE_NAME}"
   echo "\nAgent ${AGENT_RESOURCE_NAME} unregistered."
+
+  if [ "$AUTH_ID" != "null" ]; then
+    echo "--- Deleting Authorization: ${AUTH_ID}... ---"
+
+    curl -s -X DELETE \
+      -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+      -H "X-Goog-User-Project: ${PROJECT_ID}" \
+      "https://discoveryengine.googleapis.com/v1alpha/${AUTH_ID}"
+    echo "\nAuthorization ${AUTH_ID} deleted."
+  fi
 
 done
