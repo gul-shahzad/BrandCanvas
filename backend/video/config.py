@@ -22,7 +22,7 @@ class ModelConfig:
   """Model configuration settings."""
 
   # Veo model settings
-  veo_model: str = "veo-3.0-generate-001"
+  veo_model: str = "veo-3.1-generate-001"
   veo_safety_filter_level: str = "block_few"
   veo_add_watermark: bool = True
 

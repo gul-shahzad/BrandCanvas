@@ -42,7 +42,7 @@ def video_service_config():
   """Create a test video service configuration."""
   return VideoServiceConfig(
     model_config=ModelConfig(
-      veo_model="veo-3.0-generate-001",
+      veo_model="veo-3.1-generate-001",
       gemini_model="gemini-2.5-pro",
       gemini_temperature=0.0,
       gemini_top_p=0.95,
@@ -125,12 +125,12 @@ class TestVideoService:
     assert response.generation_type == VideoGenerationType.TEXT_TO_VIDEO
     assert response.operation_id == "operation-123"
     assert response.metadata["status"] == "processing"
-    assert response.metadata["model"] == "veo-3.0-generate-001"
+    assert response.metadata["model"] == "veo-3.1-generate-001"
 
     # Verify generate_videos was called correctly
     mock_genai_client.models.generate_videos.assert_called_once()
     call_args = mock_genai_client.models.generate_videos.call_args
-    assert call_args.kwargs["model"] == "veo-3.0-generate-001"
+    assert call_args.kwargs["model"] == "veo-3.1-generate-001"
     assert "A beautiful sunset over the ocean" in call_args.kwargs["prompt"]
 
   @pytest.mark.asyncio

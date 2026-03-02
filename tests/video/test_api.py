@@ -41,7 +41,7 @@ def create_mock_video_service():
 
     # Build metadata based on request
     metadata = {
-      "model": "veo-3.0-generate-001",
+      "model": "veo-3.1-generate-001",
       "prompt": request.prompt if hasattr(request, "prompt") else "test prompt",
       "status": "processing",
     }

@@ -232,14 +232,14 @@ class TestVideoConfig:
   def test_model_config(self):
     """Test model configuration."""
     config = ModelConfig(
-      veo_model="veo-3.0-generate-001",
+      veo_model="veo-3.1-generate-001",
       gemini_model="gemini-2.5-pro",
       gemini_temperature=0.8,
       gemini_top_p=0.9,
       gemini_max_output_tokens=4096,
     )
 
-    assert config.veo_model == "veo-3.0-generate-001"
+    assert config.veo_model == "veo-3.1-generate-001"
     assert config.gemini_model == "gemini-2.5-pro"
     assert config.gemini_temperature == 0.8
     assert config.gemini_top_p == 0.9
@@ -249,7 +249,7 @@ class TestVideoConfig:
     """Test model configuration defaults."""
     config = ModelConfig()
 
-    assert config.veo_model == "veo-3.0-generate-001"
+    assert config.veo_model == "veo-3.1-generate-001"
     assert config.gemini_model == "gemini-2.5-pro"
     assert config.gemini_temperature == 0.0  # Default is 0.0
     assert config.gemini_top_p == 0.95
@@ -310,6 +310,6 @@ class TestVideoConfig:
     """Test video service configuration with defaults."""
     config = VideoServiceConfig()
 
-    assert config.model_config.veo_model == "veo-3.0-generate-001"
+    assert config.model_config.veo_model == "veo-3.1-generate-001"
     assert config.safety_config.enable_safety_filters is True
     assert config.storage_config.default_bucket_name == "brand-aligner-generated-videos"

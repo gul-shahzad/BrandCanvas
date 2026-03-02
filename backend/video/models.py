@@ -94,7 +94,7 @@ class CloudStorageConfig(BaseModel):
 class VideoServiceConfig(BaseModel):
   project_id: str = Field(..., description="Google Cloud project ID")
   location: str = Field("us-central1", description="Vertex AI location")
-  veo_model: str = Field("veo-3.0-generate-001", description="Veo model version")
+  veo_model: str = Field("veo-3.1-generate-001", description="Veo model version")
   gemini_model: str = Field("gemini-2.5-pro", description="Gemini model version")
   default_temperature: float = Field(0.0, ge=0.0, le=1.0)
   default_top_p: float = Field(0.95, ge=0.0, le=1.0)

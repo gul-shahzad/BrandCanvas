@@ -248,7 +248,7 @@ class VideoService:
       # Start video generation (returns an operation)
       operation = await run_in_threadpool(
         self.genai_client.models.generate_videos,
-        model="veo-3.0-generate-001",  # Using Veo 3.0
+        model="veo-3.1-generate-001",  # Using Veo 3.0
         prompt=prompt,
         config=config,
       )
@@ -266,7 +266,7 @@ class VideoService:
         videos=[],
         video_formats=[],
         metadata={
-          "model": "veo-3.0-generate-001",
+          "model": "veo-3.1-generate-001",
           "prompt": request.prompt,
           "guideline_ids": request.guideline_ids,
           "aspect_ratio": veo_aspect_ratio,
@@ -627,7 +627,7 @@ class VideoService:
       if conditioning_image:
         operation = await run_in_threadpool(
           self.genai_client.models.generate_videos,
-          model="veo-3.0-generate-001",
+          model="veo-3.1-generate-001",
           prompt=prompt,
           image=conditioning_image,  # Pass the image for conditioning
           config=config,
@@ -637,7 +637,7 @@ class VideoService:
         # Fallback to text-only if no valid images
         operation = await run_in_threadpool(
           self.genai_client.models.generate_videos,
-          model="veo-3.0-generate-001",
+          model="veo-3.1-generate-001",
           prompt=prompt,
           config=config,
         )
@@ -656,7 +656,7 @@ class VideoService:
         videos=[],
         video_formats=[],
         metadata={
-          "model": "veo-3.0-generate-001",
+          "model": "veo-3.1-generate-001",
           "prompt": request.prompt,
           "guideline_ids": request.guideline_ids,
           "aspect_ratio": veo_aspect_ratio,

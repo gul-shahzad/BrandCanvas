@@ -49,7 +49,7 @@ router = APIRouter(
 guideline_service = GuidelineService()
 
 model_config = ModelConfig(
-  veo_model="veo-3.0-generate-001",
+  veo_model="veo-3.1-generate-001",
   gemini_model="gemini-2.5-pro",
 )
 
