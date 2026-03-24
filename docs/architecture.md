@@ -42,8 +42,8 @@ graph TD
         %% AI Models
         subgraph AILayer [Vertex AI / GenAI]
             style AILayer fill:#f3e5f5,stroke:#7b1fa2,color:black
-            Imagen["Imagen 4<br/>(Image Gen)"]
-            Veo["Veo 3<br/>(Video Gen)"]
+            Nano Banana["(Image Gen)"]
+            Veo["(Video Gen)"]
             Gemini["Gemini 2.5 Pro<br/>(Evaluation & Multimodal)"]
         end
     end
@@ -62,7 +62,7 @@ graph TD
     FastAPI --> GuideSvc
 
     %% Service Integrations
-    ImageSvc -->|Generate| Imagen
+    ImageSvc -->|Generate| Nano Banana
     ImageSvc -->|Refine/Align| Gemini
     VideoSvc -->|Generate| Veo
     VideoSvc -->|Prompt Enhancement| Gemini
@@ -120,9 +120,9 @@ Brand Canvas is a microservices-based application built on Google Cloud Platform
 - **Platform**: Google Cloud Platform (GCP)
 - **Storage**: Google Cloud Storage (GCS)
 - **AI Models**:
-  - Gemini 2.5 (text analysis, evaluation & multimodal refinement)
-  - Imagen 4 (image generation)
-  - Veo 3 (video generation)
+  - Gemini (text analysis, evaluation & multimodal refinement)
+  - Nano Banana (image generation)
+  - Veo (video generation)
 - **Authentication**: Google IAM with service accounts + IAP
 - **Monitoring**: Cloud Logging & Monitoring
 
@@ -226,13 +226,13 @@ class StorageService:
 
 ## AI Integration
 
-### Image Generation (Imagen 4)
+### Image Generation
 
 ```python
 class ImageService:
     def __init__(self):
         self.client = genai.ImageGenerationClient()
-        self.model = "imagen-4"
+        self.model = "gemini-2.5-flash-image"
 
     async def generate(self, request: ImageGenerationRequest):
         # Enhance prompt with brand guidelines
@@ -241,7 +241,7 @@ class ImageService:
             request.guideline_ids
         )
 
-        # Generate with Imagen 4
+        # Generate
         response = await self.client.generate_images(
             model=self.model,
             prompt=enhanced_prompt,
@@ -343,7 +343,7 @@ User Request → API Gateway → Asset Service
                          (fetch criteria)
                                  │
                                  ▼
-                          AI Model (Imagen/Veo)
+                          AI Model (Nano Banana / Veo)
                                  │
                                  ▼
                           Storage Service

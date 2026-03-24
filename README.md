@@ -16,7 +16,7 @@ A GenAI-powered fullstack web application that helps marketing teams create, man
 
 ## Overview
 
-Brand Canvas is a comprehensive platform designed to streamline the creation and management of brand-aligned marketing assets. The system leverages Google's latest generative AI models (Gemini 2.5, Imagen 4, Veo 3) to generate, evaluate, and refine creative content against established brand guidelines.
+Brand Canvas is a comprehensive platform designed to streamline the creation and management of brand-aligned marketing assets. The system leverages Google's latest generative AI models (Gemini, Nano Banana, Veo) to generate, evaluate, and refine creative content against established brand guidelines.
 
 ### Core Workflow
 
@@ -29,7 +29,7 @@ Brand Canvas is a comprehensive platform designed to streamline the creation and
 
 ## Features
 
-- **Multi-modal Asset Generation** - Create images (Imagen 4) and videos (Veo 3) with AI
+- **Multi-modal Asset Generation** - Create images and videos with AI
 - **Brand Guideline Management** - Upload PDFs and extract evaluation criteria automatically or create guidelines manually
 - **Campaign Organization** - Group assets and link them to specific brand guidelines
 - **Bulk Asset Upload** - Drag-and-drop support for uploading multiple assets with auto-categorization

@@ -207,15 +207,15 @@ class ImageGenerationRequest(BaseModel):
   image_mime_types: list[str] | None = Field(None, description="MIME types for the input images")
   aspect_ratio: str = Field(
     "1:1",
-    description="Aspect ratio for generated image (only for Imagen text-to-image)",
+    description="Aspect ratio for generated image (only for text-to-image)",
   )
   resolution: str = Field(
     "1024x1024",
-    description="Output resolution (only for Imagen text-to-image)",
+    description="Output resolution (only for text-to-image)",
   )
   number_of_images: int = Field(1, ge=1, le=8, description="Number of images to generate (1-8)")
   negative_prompt: str | None = Field(None, description="What to avoid in the generated image")
-  output_mime_type: str = Field("image/jpeg", description="MIME type of generated image (for Imagen)")
+  output_mime_type: str = Field("image/jpeg", description="MIME type of generated image")
   person_generation: str = Field("allow_all", description="Person generation policy")
   safety_filter_level: str = Field("block_few", description="Safety filter level")
   add_watermark: bool = Field(True, description="Add watermark to generated images")

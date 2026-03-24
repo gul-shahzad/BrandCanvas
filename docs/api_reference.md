@@ -41,7 +41,7 @@ Currently using session-based authentication. Future versions will support OAuth
 
 ### Generate Image
 
-Create a new AI-generated image using Imagen.
+Create a new AI-generated image.
 
 **Endpoint:** `POST /v1/images`
 

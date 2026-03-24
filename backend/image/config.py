@@ -22,11 +22,11 @@ class ModelConfig:
   """Model configuration settings."""
 
   # Imagen model settings
-  imagen_model: str = "imagen-4.0-fast-generate-001"  # "imagen-4.0-generate-001"
+  imagen_model: str = "gemini-2.5-flash-image"
   # Note: All user-configurable parameters are now in ImageGenerationRequest
 
   # Gemini model settings (no customizable resolution/aspect ratio)
-  gemini_model: str = "gemini-2.5-flash-image-preview"
+  gemini_model: str = "gemini-2.5-flash-image"
   gemini_temperature: float = 0.3
   gemini_top_p: float = 0.9
   gemini_max_output_tokens: int = 8192
