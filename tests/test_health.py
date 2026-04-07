@@ -22,7 +22,7 @@ client = TestClient(app)
 def test_root():
   response = client.get("/")
   assert response.status_code == 200
-  assert response.json() == {"message": "Welcome to Brand Aligner API"}
+  assert response.json() == {"message": "Welcome to Brand Canvas API"}
 
 
 def test_health_check():
@@ -31,10 +31,10 @@ def test_health_check():
   data = response.json()
   assert data["status"] == "healthy"
   assert "timestamp" in data
-  assert data["service"] == "Brand Aligner API"
+  assert data["service"] == "Brand Canvas API"
 
 
 def test_hello_world():
   response = client.get("/api/v1/health/hello")
   assert response.status_code == 200
-  assert response.json() == {"message": "Hello, World! This is the Brand Aligner API."}
+  assert response.json() == {"message": "Hello, World! This is the Brand Canvas API."}

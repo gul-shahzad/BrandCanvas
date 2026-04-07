@@ -1,4 +1,4 @@
-# Brand Canvas (aka Brand Aligner 2.0)
+# Brand Canvas
 
 A GenAI-powered fullstack web application that helps marketing teams create, manage, and assess creative assets against brand guidelines using Google Cloud's generative AI models.
 

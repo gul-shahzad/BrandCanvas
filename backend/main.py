@@ -79,4 +79,4 @@ app.include_router(uploads.router, prefix="/api/v1")
 @app.get("/")
 async def root() -> dict[str, str]:
   logger.info("Root endpoint accessed")
-  return {"message": "Welcome to Brand Aligner API"}
+  return {"message": "Welcome to Brand Canvas API"}

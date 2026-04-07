@@ -36,7 +36,7 @@ async def health_check() -> dict[str, Any]:
   return {
     "status": "healthy",
     "timestamp": datetime.now(UTC).isoformat(),
-    "service": "Brand Aligner API",
+    "service": "Brand Canvas API",
   }
 
 
@@ -47,4 +47,4 @@ async def health_check() -> dict[str, Any]:
 )
 async def hello_world() -> dict[str, str]:
   logger.info("Hello world endpoint accessed")
-  return {"message": "Hello, World! This is the Brand Aligner API."}
+  return {"message": "Hello, World! This is the Brand Canvas API."}
