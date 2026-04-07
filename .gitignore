@@ -210,5 +210,5 @@ terraform/backend.tf
 cloudbuild.yaml
 gcs-cors.json
 
-agents/.agent_engine_resource.json
+bc-agents/.agent_engine_resource.json
 .gemini

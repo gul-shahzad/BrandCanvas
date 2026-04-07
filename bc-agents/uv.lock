@@ -196,7 +196,7 @@ wheels = [
 ]
 
 [[package]]
-name = "brand-canvas-agents"
+name = "bc-agents"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [

@@ -1,5 +1,5 @@
 [project]
-name = "brand-canvas-agents"
+name = "bc-agents"
 version = "0.1.0"
 description = "Brand Canvas Agents"
 requires-python = ">=3.12"
